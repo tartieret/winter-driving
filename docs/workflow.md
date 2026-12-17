@@ -17,11 +17,13 @@ own **Git worktree, branch and draft PR**, and merges a PR only when it passes t
 agent's task list is only a temporary queue.
 
 Every PR of a project targets the project's **integration branch** (section 3), never `main`.
-`main` is what gets deployed, and only the product owner merges into it.
+`main` is what gets deployed (Netlify, W13). The owner gave the lead full control of the
+repository (W13): the lead merges into `main` too, through a PR that passes the same merge gate.
+`main` has no branch protection.
 
-**Delegated authority.** Because nothing reaches the public site until the owner merges the
-integration branch into `main`, the lead merges every PR into the integration branch that passes the
-merge gate and keeps the work moving. It does not wait for the owner on decisions: it takes the
+**Delegated authority.** The lead merges every PR into the integration branch that passes the
+merge gate and keeps the work moving, and merges the integration branch into `main` when the
+project's goal document says so. It does not wait for the owner on decisions: it takes the
 decision, records it in [`docs/owner-review.md`](owner-review.md), and carries on. The owner reviews
 that document from the integration branch and adjusts as a second step. A few actions stay
 off-limits whatever the delegation (the hard stops in section 10).
@@ -51,8 +53,8 @@ disagreements about interfaces.
 
 | Role               | Responsibilities                                                                                                   | Authority                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| Product owner      | Scope, physics validation targets, coaching wording, look and feel, hosting, release acceptance                    | Reviews delegated decisions in `docs/owner-review.md`; merges into `main`; can veto or revert any merge           |
-| Lead               | Picks ready issues, writes contracts and briefs, creates worktrees, assigns, tracks dependencies, integrates, merges | Commits and pushes branches, opens PRs, merges every PR into the integration branch that passes the gate; never into `main` |
+| Product owner      | Scope, physics validation targets, coaching wording, look and feel, hosting, release acceptance                    | Reviews delegated decisions in `docs/owner-review.md`; can veto or revert any merge                              |
+| Lead               | Picks ready issues, writes contracts and briefs, creates worktrees, assigns, tracks dependencies, integrates, merges | Commits and pushes branches, opens PRs, merges every PR that passes the gate, into the integration branch or `main` (W13) |
 | Implementers       | Implement one bounded issue at a time with tests, open a draft PR, report                                          | Their assigned worktree and branch only                                                                           |
 | Reviewers          | Review a PR against its issue, the spec, the decision log and the project rules; post a verdict                     | Read-only; never edit the implementation branch, never merge                                                      |
 | Physics reviewer   | Reviews every change to `src/physics/` and `tests/validation/` against the spec and published data (section 8)      | Read-only                                                                                                         |
@@ -115,8 +117,8 @@ One-shot agents are better for research, a single review, or a driver test.
   example `mvp/12-magic-formula` from `origin/feat/mvp`. (A branch cannot be named
   `feat/mvp/...`, because `feat/mvp` already exists as a branch.)
 - **Fixes on `main`** (Phase "Fix on main", once something is deployed) start from `origin/main`,
-  branch `fix/<N>-<slug>`, PR into `main`. The product owner merges them; they reach the project
-  when the lead merges `main` into the integration branch.
+  branch `fix/<N>-<slug>`, PR into `main`. The lead merges them after the merge gate; they reach
+  the project when the lead merges `main` into the integration branch.
 - Location `.claude/worktrees/issue-<N>` (git-ignored), created by the lead:
 
   ```bash
@@ -296,7 +298,8 @@ branch**, and only when:
 7. every commit message follows the commit style (`feat: ...`, `fix: ...`, `chore: ...`).
 
 Implementers and reviewers never merge. PRs into `main`, including the final merge of the
-integration branch, are merged by the product owner.
+integration branch, are merged by the lead under the same gate (W13); since `main` deploys, the
+lead merges the integration branch only when the goal document allows it.
 
 ## 9. Driver tests and security review
 
@@ -360,10 +363,10 @@ issue needs no entry.
 **Hard stops.** The lead never does these, whatever the delegation. It records the issue in
 `docs/owner-review.md` under "Blocked", labels it `blocked-by-owner`, and moves on:
 
-- merging into `main`, releasing, or deploying anywhere;
+- merging into `main` outside the goal document's schedule or the merge gate;
 - anything that needs money, an external account, a domain, DNS, or credentials it doesn't have;
-- creating or changing a hosting project, GitHub Pages settings, repository settings, branch
-  protection or secrets;
+- creating or changing the Netlify site, its settings or secrets (the repository's `netlify.toml`
+  is ordinary code);
 - adding analytics, error tracking or any third-party service that receives data from users;
 - changing the licence;
 - changing permission settings, or bypassing a permission denial.
@@ -380,8 +383,8 @@ issue needs no entry.
   to a blanket allow rule.
 - **Deny rules are a guard, not a sandbox.** They match the command an agent types, not what a child
   process does. They prevent mistakes, not determined misuse.
-- **Branch protection.** The repository is public, so GitHub offers branch protection for free. The
-  owner enables it on `main` (require a PR and the CI check). Agents never change it.
+- **No branch protection** (owner's choice, W13). The merge gate (section 8) is the rule: the lead
+  merges only through PRs that pass it, never by pushing to `main` or the integration branch.
 - **Never bypass a permission denial**, never modify settings to grant yourself permissions, and
   never use an unrestricted permission bypass mode to make a run unattended.
 - **No secrets in the repository.** The app needs none. If hosting ever needs a token, it lives in
@@ -450,4 +453,4 @@ section 7). Without it, PRs into the branch run no CI at all.
 - [x] The setup issue: `package.json`, Vite, TypeScript, ESLint, Prettier, Vitest, Playwright,
       `.nvmrc`, `vite.config.ts` reading `VITE_PORT` with `strictPort`. Then update the Commands
       section of `CLAUDE.md`.
-- [ ] Owner: branch protection on `main`, and the hosting choice.
+- [x] Owner: no branch protection on `main`; hosting on Netlify (W13).
