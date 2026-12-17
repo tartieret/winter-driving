@@ -1,7 +1,7 @@
 /**
  * The interface between the vehicle step and the driver aids, ABS, TCS and ESC (docs/spec.md,
- * sections 4.5 and 5). The MVP aids (#15 to #17) implement `DriverAids`; until they merge the
- * vehicle runs with `NO_AIDS`, which never intervenes.
+ * sections 4.5 and 5). The car's aids are `createDriverAids` (./driverAids); a vehicle built
+ * without them runs with `NO_AIDS`, which never intervenes.
  *
  * Aids act only as a real car's do (spec 4.5, Product Rule 2): through the brake pressure of each
  * wheel (`AidsBrakeCommand.setOverride`, with the hydraulic rate limit of ../brakes) and through an
@@ -14,14 +14,23 @@
  * `enabled` flag from the driver's switches, then calls `update` once. The brakes and the
  * drivetrain then act on what the aids set, in the same step.
  *
- * One `DriverAids` object holds ABS, TCS and ESC together (#15 to #17 each add their part to it),
- * and its single `update` settles any conflict before it touches the brakes, because the last
- * `setOverride` on a wheel wins. The rule, per wheel and per step:
- * - TCS and ESC requests combine as the highest pressure target of the two (and of the pedal).
- * - ABS has the last word on a wheel it is regulating: in release or hold, its target caps that
- *   wheel's pressure, whoever asked for more. A locked wheel gives no lateral force, which is what
- *   ESC brakes a wheel for, so a build that would lock the wheel is never let through (the usual
- *   arrangement in production systems, where slip control sits under the stability control).
+ * One `DriverAids` object holds ABS, TCS and ESC together (./driverAids: ABS from #15, a slot each
+ * for #16 and #17), and its single `update` settles any conflict before it touches the brakes,
+ * because the last `setOverride` on a wheel wins. The rule, per wheel and per step:
+ * - **Demand.** TCS and ESC requests combine with the pedal as the highest pressure target of the
+ *   three. ESC may also lower a wheel's target below the pedal and below any request (a pressure
+ *   ceiling, to release a wheel for its yaw moment): the lowest ceiling wins over the highest
+ *   request. Production stability control sits above the slip controllers and changes their
+ *   targets both ways (van Zanten, "Bosch ESP Systems: 5 Years of Experience", SAE 2000-01-1633).
+ * - **ABS has the last word on every wheel that has pressure, whatever its source** (the pedal,
+ *   TCS or ESC, with the pedal up as well): in release or hold, its target caps that wheel's
+ *   demand, so a build that would lock the wheel is never let through. ESC brakes a wheel for the
+ *   yaw moment of its longitudinal force (and, at the rear, for the lateral force the wheel gives
+ *   up); a locked wheel's force follows its slide, so the moment is lost. ESC may ask ABS for a
+ *   lower release slip on a wheel ABS controls (`absSlipLimit`); the lower slip limit wins.
+ * - **ABS off, ESC or TCS on.** Nothing then caps their builds: each limits its own request by the
+ *   wheel's slip, or the combination can lock a wheel (spec 4.5: off means off, nothing replaces
+ *   ABS).
  * - The engine torque cut is the largest of TCS's and ESC's (the vehicle applies the larger).
  * So each aid computes its request first, then the object calls `setOverride` once per wheel with
  * the settled target.
@@ -53,6 +62,8 @@ export interface AidsSensors {
    * of a production ESC's body-slip estimator (which fuses yaw rate, lateral acceleration, wheel
    * speeds and steering), so ESC can apply its body slip rule (spec 4.5: above 6°) as
    * atan2(lateralSpeed, |forwardSpeed|) without integrating `lateralAcceleration`, which drifts.
+   * It is the true value: a production estimate is worst on low friction, so ESC (#17) should not
+   * tune its threshold on it so tightly that it catches slides a production system would miss.
    */
   lateralSpeed: number;
   /** Yaw rate, rad/s, +left (vehicle frame z). */
@@ -95,7 +106,7 @@ export interface DriverAids {
   update(sensors: Readonly<AidsSensors>, brakes: AidsBrakeCommand, state: AidsState): void;
 }
 
-/** Aids that never intervene: the default until ABS, TCS and ESC (#15 to #17) are wired in. */
+/** Aids that never intervene: the vehicle's default when it is built without `createDriverAids`. */
 export const NO_AIDS: DriverAids = {
   reset(): void {},
   update(_sensors: Readonly<AidsSensors>, _brakes: AidsBrakeCommand, state: AidsState): void {
@@ -108,15 +119,30 @@ export const NO_AIDS: DriverAids = {
  * ESC's friction estimate as they are.
  */
 export function clearAidActivity(state: AidsState): void {
+  clearAbsActivity(state);
+  clearTcsActivity(state);
+  clearEscActivity(state);
+}
+
+/** ABS's part of `clearAidActivity`: no wheel regulated, every phase off. */
+export function clearAbsActivity(state: AidsState): void {
   clearWheels(state.abs.wheels);
-  clearWheels(state.tcs.wheels);
-  clearWheels(state.esc.wheels);
   const phase = state.abs.phase as unknown as AbsPhase[];
   for (let i = 0; i < 4; i++) phase[i] = 'off';
   state.abs.active = false;
+}
+
+/** TCS's part of `clearAidActivity`. */
+export function clearTcsActivity(state: AidsState): void {
+  clearWheels(state.tcs.wheels);
   state.tcs.active = false;
-  state.esc.active = false;
   state.tcs.torqueCut = 0;
+}
+
+/** ESC's part of `clearAidActivity`; its friction estimate stays. */
+export function clearEscActivity(state: AidsState): void {
+  clearWheels(state.esc.wheels);
+  state.esc.active = false;
   state.esc.torqueCut = 0;
 }
 

@@ -343,7 +343,7 @@ describe('the assembled sedan', () => {
       );
     });
 
-    it('does nothing by default (no aids until #15 to #17)', () => {
+    it('does nothing by default (`NO_AIDS`, without `createDriverAids`)', () => {
       const ground = new FlatGround(0, 'packedSnow');
       const v = settled(ground, 20);
       const all = { abs: true, tcs: true, esc: true };
@@ -351,7 +351,7 @@ describe('the assembled sedan', () => {
       const a = v.state.aids;
       expect([a.abs.enabled, a.tcs.enabled, a.esc.enabled]).toEqual([true, true, true]);
       expect([a.abs.active, a.tcs.active, a.esc.active]).toEqual([false, false, false]);
-      // No ABS yet: the wheels lock on snow.
+      // No ABS: the wheels lock on snow.
       expect(v.state.wheels[0].slipRatio).toBeLessThan(-0.9);
     });
   });

@@ -53,6 +53,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
   in `src/render/cameras.ts`, R10) or lower the cowl in `src/render/sedan.ts`. Why: tests check
   the interpolation and camera placement, not how the motion feels on real displays.
 
+- **ABS stops (#15, once a drill with braking is wired in).** On snow and on dry asphalt, brake
+  fully from 50 and 100 km/h with ABS on, then off, on the keyboard and with a pad. With ABS on,
+  check the HUD's ABS light and per-wheel activity flicker while the wheels cycle and stop below
+  walking pace, the car keeps turning when you steer during the stop, and any rumble or sound
+  pulses rather than buzzing constantly; with ABS off, check the wheels lock and the car barely
+  turns. Why: the tests check cycle rates, lock times and stopping distances, not whether the
+  pulsing reads as ABS to a driver.
+
 - **Pulling away and gear changes (#13, once the vehicle model and a drill are wired in).** On dry
   asphalt and on snow, pull away gently and at full throttle, on the flat and up the 8 % grade at
   light throttle (spec 11 V10), climb a 7 % grade at a steady pedal, cruise at 50 and 90 km/h,
