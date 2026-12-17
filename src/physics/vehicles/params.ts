@@ -119,7 +119,8 @@ export interface VehicleParams {
   engineDragTorqueAtRevLimit: number;
   /**
    * Launch clutch (no torque converter, spec 4.4): engine speed at which the clutch starts to take
-   * up drive when pulling away, rpm. Below it the clutch transmits nothing.
+   * up drive when pulling away with the pedal barely pressed, rpm (raised with the pedal by
+   * `clutchLaunchRpmRise`). Below it the clutch transmits nothing.
    */
   clutchEngageRpm: number;
   /**
@@ -130,8 +131,27 @@ export interface VehicleParams {
   clutchLockRpm: number;
   /** Largest torque the launch clutch transmits, N·m, at the crankshaft. */
   clutchTorqueCapacity: number;
+  /**
+   * Rise of the launch clutch's engagement and lock speeds at full pedal, rpm, linear in the pedal:
+   * a gentle launch takes up drive just above idle, a full-throttle launch lets the engine rev
+   * toward its torque peak first (an automatic's launch map). Rolling, the clutch closes on the
+   * gearbox input speed instead (`clutchEngageRpm` to `clutchLockRpm`), whatever the pedal.
+   */
+  clutchLaunchRpmRise: number;
+  /**
+   * Engine speed at which part-throttle torque is the pedal's share of full-throttle torque, rpm.
+   * Below it a part-open throttle already gives a larger share (the cylinders fill at low speed),
+   * above it a smaller one.
+   */
+  partThrottleReferenceRpm: number;
   /** Time a gear change takes, s, during which no drive torque reaches the wheels. */
   shiftTime: number;
+  /**
+   * Shortest time in a gear before the gearbox reverses its last shift, s (a downshift after an
+   * upshift or the other way round), unless the engine would fall below the closed-throttle
+   * downshift point or past the upshift point. Stops 1-2-1-2 cycling on a steady climb.
+   */
+  minTimeInGear: number;
   /** Driven axle. The MVP sedan has an open front differential. */
   drivenAxle: 'front' | 'rear';
 

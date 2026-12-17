@@ -4,20 +4,26 @@
  *
  * **Engine.** Torque = combustion share × full-throttle curve - drag share × closed-throttle drag:
  *
- *   T_e = max((1 - cut)·θ, θ_idle)·T_full(rpm)·limiter(rpm) - (1 - max(θ, θ_idle))·T_drag(rpm)
+ *   T_e = max((1 - cut)·s(θ), s(θ_idle))·T_full(rpm)·limiter(rpm)
+ *         - (1 - max(s(θ), s(θ_idle)))·T_drag(rpm)
  *
- * with θ the accelerator pedal, `cut` the engine torque cut of TCS and ESC (0..1), θ_idle the idle
- * governor's own opening (it rises over `IDLE_GOVERNOR_BAND_RPM` below idle, so the engine never
- * stalls), and the rev limiter fading combustion out over `REV_LIMITER_BAND_RPM` below the limit.
+ * with θ the accelerator pedal, s the throttle map (`throttleShare`: at low engine speed a small
+ * opening already gives a large share of full-throttle torque, as in a real engine), `cut` the
+ * engine torque cut of TCS and ESC (0..1), θ_idle the idle governor's own opening (it rises over
+ * `IDLE_GOVERNOR_BAND_RPM` below idle, so the engine never stalls), and the rev limiter fading
+ * combustion out over `REV_LIMITER_BAND_RPM` below the limit.
  * A torque cut removes combustion torque only: a full cut at full throttle gives no drive and no
  * extra engine braking, and it never stalls the engine. The drag rises linearly from idle to the
  * limiter (spec 4.4 parameters) and falls to zero at a standstill.
  *
- * **Launch clutch** (spec 4.4: no torque converter). Its torque capacity rises linearly with engine
- * speed from 0 at `clutchEngageRpm` to `clutchTorqueCapacity` at `clutchLockRpm`. Slipping, it
- * passes its capacity in the direction of the speed difference. Locked, it passes what keeps the
- * engine and the gearbox input together, and opens again as soon as that exceeds the capacity
- * (pulling away, hard braking, the engine falling toward idle).
+ * **Launch clutch** (spec 4.4: no torque converter). Its torque capacity (`clutchCapacity`) rises
+ * linearly with engine speed from 0 at `clutchEngageRpm` to `clutchTorqueCapacity` at
+ * `clutchLockRpm`, both raised with the pedal (`clutchLaunchRpmRise`), so a gentle launch takes up
+ * drive just above idle and a full-throttle one near the torque peak; rolling in gear, the same
+ * ramp on the gearbox input speed closes it whatever the engine does. Slipping, it passes its
+ * capacity in the direction of the speed difference. Locked, it passes what keeps the engine and
+ * the gearbox input together, and opens again as soon as that exceeds the capacity (pulling away,
+ * hard braking, the car slowing to a stop).
  *
  * **Gearbox.** Six forward gears, a fixed shift schedule on road speed and the accelerator pedal:
  * shift up when the engine speed the current gear would give at the road speed passes an upshift
@@ -25,8 +31,11 @@
  * (`upshiftRpm`, `downshiftRpm`). Road speed is the mean spin of the undriven wheels, as a modern
  * gearbox controller reads it from the ABS wheel speed sensors: spinning the driven wheels on snow
  * does not upshift (it would then shift straight back down once they grip, over and over), and the
- * engine runs into the rev limiter instead, as it does in a real car. Every upshift lands above the new gear's downshift point, so the
- * gearbox never hunts at a steady speed (`validateShiftSchedule`). A shift takes `shiftTime`,
+ * engine runs into the rev limiter instead, as it does in a real car. A downshift is refused if
+ * the fastest wheel says it would over-rev the engine (`selectGear`). Every upshift lands above the
+ * new gear's downshift point, so the gearbox never hunts at a steady speed
+ * (`validateShiftSchedule`); at a steady pedal a shift is not reversed within `minTimeInGear`
+ * (no 1-2-1-2 cycling on a climb). A shift takes `shiftTime`,
  * during which no torque crosses the gearbox and the gearbox controls the engine speed, moving it
  * linearly toward the new gear's speed (as a real automatic does with spark retard and its
  * clutches); at the end the launch clutch is locked again if the speeds match.
@@ -84,6 +93,12 @@ export const REV_LIMITER_BAND_RPM = 100;
  */
 export const SHIFT_HYSTERESIS_MIN_MARGIN = 0.05;
 
+/**
+ * Pedal change since the last shift, 0..1, that lifts the minimum time in gear (calibration,
+ * owner-review R12): the hold is for a steady pedal, not for a driver asking for more or less.
+ */
+export const SHIFT_HOLD_PEDAL_CHANGE = 0.1;
+
 /** A per-wheel value; NaN for a missing entry, so a short array shows up instead of reading as 0. */
 const at = (values: ArrayLike<number>, i: number): number => values[i] ?? NaN;
 
@@ -128,18 +143,63 @@ export function engineTorque(
   torqueCut: number,
 ): number {
   const rpm = Math.max(engineRpm, 0);
-  const pedal = clamp01(throttle);
-  const idle = clamp01((p.idleRpm - rpm) / IDLE_GOVERNOR_BAND_RPM);
+  const pedal = throttleShare(p, throttle, rpm);
+  const idle = throttleShare(p, (p.idleRpm - rpm) / IDLE_GOVERNOR_BAND_RPM, rpm);
   const combustion = Math.max((1 - clamp01(torqueCut)) * pedal, idle);
   const limiter = clamp01((p.revLimitRpm - rpm) / REV_LIMITER_BAND_RPM);
   const drag = 1 - Math.max(pedal, idle);
   return combustion * fullThrottleTorque(p, rpm) * limiter - drag * engineDragTorque(p, rpm);
 }
 
-/** Launch clutch torque capacity at an engine speed, N·m, ≥ 0. */
-export function clutchCapacity(p: Readonly<VehicleParams>, engineRpm: number): number {
-  const t = (engineRpm - p.clutchEngageRpm) / (p.clutchLockRpm - p.clutchEngageRpm);
-  return p.clutchTorqueCapacity * clamp01(t);
+/**
+ * Share of full-throttle torque a throttle opening gives at an engine speed, 0..1 (the throttle
+ * map). A throttled engine fills its cylinders well at low speed, where little air is needed, and
+ * poorly at high speed:
+ *
+ *   s(θ, n) = θ / (θ + (1 - θ)·n / n_ref),   n_ref = `partThrottleReferenceRpm`
+ *
+ * so s = θ at n_ref, more below it and less above it; s(0) = 0 and s(1) = 1 at every speed. The
+ * engine speed is floored at idle, so a slow or stalled engine does not read as fully open.
+ *
+ * @param throttle throttle opening, 0..1 (clamped)
+ * @param engineRpm engine speed, rpm
+ */
+export function throttleShare(
+  p: Readonly<VehicleParams>,
+  throttle: number,
+  engineRpm: number,
+): number {
+  const t = clamp01(throttle);
+  if (t === 0 || t === 1) return t;
+  const x = Math.max(engineRpm, p.idleRpm) / p.partThrottleReferenceRpm;
+  return t / (t + (1 - t) * x);
+}
+
+/**
+ * Launch clutch torque capacity, N·m, ≥ 0: the larger of the launch map and the rolling map.
+ *
+ * - Launch map: rises linearly with engine speed from 0 at `clutchEngageRpm` to full at
+ *   `clutchLockRpm`, both raised by the pedal times `clutchLaunchRpmRise`, so a harder launch lets
+ *   the engine rev higher before the clutch takes up drive (an automatic's launch control).
+ * - Rolling map: the same ramp on the gearbox input speed (unraised), so that rolling in gear the
+ *   clutch closes and pulls the engine up to the gearbox speed, whatever the pedal, and opens again
+ *   only as the car slows toward a stop.
+ *
+ * @param engineRpm engine speed, rpm
+ * @param throttle accelerator pedal, 0..1
+ * @param inputRpm gearbox input speed (the engaged gear times the differential carrier's spin), rpm
+ */
+export function clutchCapacity(
+  p: Readonly<VehicleParams>,
+  engineRpm: number,
+  throttle = 0,
+  inputRpm = 0,
+): number {
+  const span = p.clutchLockRpm - p.clutchEngageRpm;
+  const rise = clamp01(throttle) * p.clutchLaunchRpmRise;
+  const launch = clamp01((engineRpm - p.clutchEngageRpm - rise) / span);
+  const rolling = clamp01((inputRpm - p.clutchEngageRpm) / span);
+  return p.clutchTorqueCapacity * Math.max(launch, rolling);
 }
 
 /** Engine speed above which the gearbox shifts up at this throttle, rpm. */
@@ -171,22 +231,32 @@ function inputRpm(p: Readonly<VehicleParams>, gear: number, roadSpin: number): n
  * at the road speed is above the upshift point, down while it is below the downshift point; it can
  * skip gears (a stop in sixth asks for first).
  *
+ * Over-rev guard: a downshift is refused if, at the guard speed, it would put the gearbox input
+ * past the upshift point (which never exceeds the rev limit). With the guard speed taken from the
+ * fastest wheel, rear wheels stopped by the handbrake (or slowed by ABS or ESC) can no longer drop
+ * the box to a gear the still-rolling driven wheels would drive past the limiter.
+ *
  * @param gear current forward gear, 1..n
  * @param roadSpin road speed as a wheel spin rate, rad/s: the mean spin of the undriven wheels
  *   (see the module doc)
  * @param throttle accelerator pedal, 0..1
+ * @param guardSpin spin rate for the over-rev guard, rad/s: the fastest wheel (defaults to
+ *   `roadSpin`)
  */
 export function selectGear(
   p: Readonly<VehicleParams>,
   gear: number,
   roadSpin: number,
   throttle: number,
+  guardSpin = roadSpin,
 ): number {
   const up = upshiftRpm(p, throttle);
   const down = downshiftRpm(p, throttle);
   let g = gear;
   while (g < p.gearRatios.length && inputRpm(p, g, roadSpin) > up) g++;
-  if (g === gear) while (g > 1 && inputRpm(p, g, roadSpin) < down) g--;
+  if (g === gear) {
+    while (g > 1 && inputRpm(p, g, roadSpin) < down && inputRpm(p, g - 1, guardSpin) <= up) g--;
+  }
   return g;
 }
 
@@ -237,6 +307,12 @@ export class Drivetrain {
   private shiftTimeLeft = 0;
   /** Engine speed when the current shift started, rad/s. */
   private shiftStartEngineSpeed = 0;
+  /** Time since the last shift started, s (`minTimeInGear`). */
+  private timeInGear = Infinity;
+  /** Direction of the last shift: +1 up, -1 down, 0 none since the reset. */
+  private lastShiftDirection = 0;
+  /** Accelerator pedal when the last shift started, 0..1. */
+  private lastShiftThrottle = 0;
 
   private readonly d0: number;
   private readonly d1: number;
@@ -276,10 +352,12 @@ export class Drivetrain {
     }
     this.gear = selectGear(p, 1, spin, 0);
     this.shiftTimeLeft = 0;
+    this.timeInGear = Infinity;
+    this.lastShiftDirection = 0;
     const synced = overallRatio(p, this.gear) * spin;
     this.clutchLocked = radiansPerSecondToRpm(synced) >= p.clutchEngageRpm;
     this.engineSpeed = this.clutchLocked ? synced : this.idleSpeed;
-    this.publish(engineTorque(p, radiansPerSecondToRpm(this.engineSpeed), 0, 0));
+    this.publish(engineTorque(p, radiansPerSecondToRpm(this.engineSpeed), 0, 0), 0);
   }
 
   /**
@@ -328,14 +406,20 @@ export class Drivetrain {
     const res1 = at(brakeTorque, d1) + at(rollingResistance, d1) * R;
     const outputSpeed = 0.5 * (s0 + s1);
 
+    this.timeInGear += dt;
     if (this.shiftTimeLeft <= 0) {
       const roadSpin = 0.5 * (at(spin, this.f0) + at(spin, this.f1));
-      const target = selectGear(p, this.gear, roadSpin, throttle);
-      if (target !== this.gear) {
+      const fastest = Math.max(at(spin, 0), at(spin, 1), at(spin, 2), at(spin, 3));
+      const target = selectGear(p, this.gear, roadSpin, throttle, fastest);
+      const direction = Math.sign(target - this.gear);
+      if (direction !== 0 && this.allowShift(direction, roadSpin, throttle)) {
         this.gear = target;
         this.shiftTimeLeft = p.shiftTime;
         this.shiftStartEngineSpeed = this.engineSpeed;
         this.clutchLocked = false;
+        this.timeInGear = 0;
+        this.lastShiftDirection = direction;
+        this.lastShiftThrottle = throttle;
       }
     }
 
@@ -365,7 +449,7 @@ export class Drivetrain {
         this.shiftStartEngineSpeed + (target - this.shiftStartEngineSpeed) * progress;
       if (this.shiftTimeLeft === 0) this.clutchLocked = synced >= this.idleSpeed;
     } else {
-      const capacity = clutchCapacity(p, rpm);
+      const capacity = clutchCapacity(p, rpm, throttle, radiansPerSecondToRpm(G * outputSpeed));
       // Speeds already equal with the clutch open: try to carry the torque locked.
       if (!this.clutchLocked && capacity > 0 && this.engineSpeed === G * outputSpeed) {
         this.clutchLocked = true;
@@ -406,11 +490,25 @@ export class Drivetrain {
         // within the step: lock, conserving angular momentum about the carrier. (Testing the sign
         // of `after` against the torque, not against the speed difference before the step, keeps
         // a clutch that has just let go from locking again at once.)
-        if (clutchTorque !== 0 && after * clutchTorque <= 0) {
-          const merged = (2 * Iw * carrier + Ie * G * engine) / (2 * Iw + Ie * G * G);
-          pair.spin0 += merged - carrier;
-          pair.spin1 += merged - carrier;
-          engine = G * merged;
+        // A driven wheel its brake has just held at zero stays held (./wheel): only the other
+        // wheel takes part in the merge, so a brake never turns its wheel, even in this step. With
+        // both held the clutch stays open (locking would stop the engine).
+        const held0 = pair.spin0 === 0 && res0 > 0;
+        const held1 = pair.spin1 === 0 && res1 > 0;
+        if (clutchTorque !== 0 && after * clutchTorque <= 0 && !(held0 && held1)) {
+          if (held0 || held1) {
+            // ω_c = ω_free / 2: momentum Iw·ω_free + Ie·(G/2)·ω_e on inertia Iw + Ie·G²/4.
+            const free = held0 ? pair.spin1 : pair.spin0;
+            const merged = (Iw * free + 0.5 * Ie * G * engine) / (Iw + 0.25 * Ie * G * G);
+            if (held0) pair.spin1 = merged;
+            else pair.spin0 = merged;
+            engine = 0.5 * G * merged;
+          } else {
+            const merged = (2 * Iw * carrier + Ie * G * engine) / (2 * Iw + Ie * G * G);
+            pair.spin0 += merged - carrier;
+            pair.spin1 += merged - carrier;
+            engine = G * merged;
+          }
           this.clutchLocked = true;
         }
         spin[d0] = pair.spin0;
@@ -422,10 +520,35 @@ export class Drivetrain {
     const wheelDrive = 0.5 * G * clutchTorque;
     this.driveTorque[d0] = wheelDrive;
     this.driveTorque[d1] = wheelDrive;
-    this.publish(Te);
+    this.publish(Te, throttle);
   }
 
-  private publish(Te: number): void {
+  /**
+   * Whether a shift the schedule asks for may start now. At a steady pedal, a shift that reverses
+   * the last one waits until `minTimeInGear` has passed since it, unless the current gear would put
+   * the engine below the closed-throttle downshift point (a downshift) or past the full-throttle
+   * upshift point (an upshift). A pedal moved by more than `SHIFT_HOLD_PEDAL_CHANGE` since the
+   * last shift lifts the hold, so a kickdown answers at once.
+   *
+   * @param direction +1 for an upshift, -1 for a downshift
+   * @param roadSpin road speed as a wheel spin rate, rad/s
+   * @param throttle accelerator pedal, 0..1
+   */
+  private allowShift(direction: number, roadSpin: number, throttle: number): boolean {
+    const p = this.params;
+    if (direction !== -this.lastShiftDirection || this.timeInGear >= p.minTimeInGear) return true;
+    if (Math.abs(throttle - this.lastShiftThrottle) > SHIFT_HOLD_PEDAL_CHANGE) return true;
+    const rpm = inputRpm(p, this.gear, roadSpin);
+    return direction < 0 ? rpm < p.shiftDownRpm : rpm > p.shiftUpRpm;
+  }
+
+  /** Gearbox input speed, rpm: the engaged gear times the driven wheels' mean spin. */
+  private inputRpm(): number {
+    const carrier = 0.5 * (at(this.spinRate, this.d0) + at(this.spinRate, this.d1));
+    return inputRpm(this.params, this.gear, carrier);
+  }
+
+  private publish(Te: number, throttle: number): void {
     const p = this.params;
     const rpm = radiansPerSecondToRpm(this.engineSpeed);
     this.state.engineRpm = rpm;
@@ -436,6 +559,6 @@ export class Drivetrain {
         ? 0
         : this.clutchLocked
           ? 1
-          : clutchCapacity(p, rpm) / p.clutchTorqueCapacity;
+          : clutchCapacity(p, rpm, throttle, this.inputRpm()) / p.clutchTorqueCapacity;
   }
 }

@@ -3,7 +3,9 @@
  * brakes and tire model, for the drivetrain and brake tests. Not used by the app.
  *
  * The body is a point mass on a line (no pitch, static corner loads, no lateral motion), so the
- * tests isolate the wheel spin, drivetrain and brake behaviour.
+ * tests isolate the wheel spin, drivetrain and brake behaviour. An optional constant grade (uphill
+ * positive) adds the weight's component along the slope and scales the corner loads by the cosine
+ * of the slope angle; the load transfer a slope causes is left out.
  *
  * STAND-IN FOR #11 AND #14: the slip ratio here is the STATIC one,
  * κ = (ω·R - Vx) / max(|Vx|, ε), not the transient (relaxation-length) slip of spec 4.2 that #11
@@ -16,6 +18,7 @@ import { Drivetrain } from '../drivetrain';
 import { SURFACES } from '../surfaces';
 import { computeTireForces, createTireForces, type TireForces } from '../tire';
 import type { SurfaceId } from '../types';
+import { GRAVITY } from '../units';
 import type { VehicleParams } from '../vehicles/params';
 import { deriveChassis } from '../vehicles/params';
 import { SEDAN } from '../vehicles/sedan';
@@ -36,6 +39,8 @@ export interface StraightLineInput {
   throttle: number;
   brake: number;
   torqueCut: number;
+  /** Whether the handbrake is pulled (default false). */
+  handbrake?: boolean;
 }
 
 export class StraightLineCar {
@@ -48,13 +53,19 @@ export class StraightLineCar {
   readonly rolling: number[] = [0, 0, 0, 0];
   readonly tires: TireForces[] = [0, 1, 2, 3].map(() => createTireForces());
   private readonly loads: number[];
+  private readonly slopeSin: number;
 
   constructor(
     readonly surfaces: readonly [SurfaceId, SurfaceId, SurfaceId, SurfaceId],
     speed = 0,
     readonly params: Readonly<VehicleParams> = SEDAN,
+    /** Road grade, rise over run (0.08 for 8 %), positive uphill in the direction of travel. */
+    readonly grade = 0,
   ) {
-    this.loads = deriveChassis(params).corners.map((c) => c.staticLoad);
+    const angle = Math.atan(grade);
+    this.slopeSin = Math.sin(angle);
+    const cos = Math.cos(angle);
+    this.loads = deriveChassis(params).corners.map((c) => c.staticLoad * cos);
     this.drivetrain = new Drivetrain(params);
     this.brakes = new Brakes(params);
     this.speed = speed;
@@ -77,7 +88,7 @@ export class StraightLineCar {
       this.rolling[i] = tire.rollingResistance;
       force += tire.fx;
     }
-    this.brakes.update(input.brake, false, DT);
+    this.brakes.update(input.brake, input.handbrake ?? false, DT);
     this.drivetrain.step(
       input.throttle,
       input.torqueCut,
@@ -87,7 +98,8 @@ export class StraightLineCar {
       DT,
     );
     const drag = 0.5 * AIR_DENSITY * p.dragArea * this.speed * Math.abs(this.speed);
-    this.speed += (DT * (force - drag)) / p.mass;
+    const weight = p.mass * GRAVITY * this.slopeSin;
+    this.speed += (DT * (force - drag - weight)) / p.mass;
   }
 
   run(seconds: number, input: StraightLineInput, each?: (car: StraightLineCar) => void): void {

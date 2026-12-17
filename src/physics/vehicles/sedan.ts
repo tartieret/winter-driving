@@ -88,8 +88,16 @@ export const SEDAN: Readonly<VehicleParams> = {
   clutchLockRpm: 1800,
   // (estimate, calibration) 1.5 times the peak engine torque: it never slips once locked.
   clutchTorqueCapacity: 300,
+  // (estimate, calibration) At full pedal the clutch takes up drive from 3000 rpm, so a full-throttle
+  // launch pulls away near 3500 rpm, close to the torque peak; at 0.3 pedal near 1800 rpm.
+  clutchLaunchRpmRise: 2000,
+  // (estimate, calibration) At 0.3 pedal: about 60 % of full-throttle torque at 1200 rpm, 30 % at
+  // 4000 rpm, 22 % at 6000 rpm, as a throttled engine fills its cylinders well only at low speed.
+  partThrottleReferenceRpm: 4000,
   // (estimate, calibration) Torque interruption of a conventional automatic's shift.
   shiftTime: 0.3,
+  // (estimate, calibration) Long enough to stop 1-2-1-2 cycling on a 7 to 8 % climb at a steady pedal.
+  minTimeInGear: 5,
   drivenAxle: 'front', // open front differential (spec 4.4)
 
   brakeTorqueMaxFront: 1700, // N·m per wheel (spec 4.4, calibration)

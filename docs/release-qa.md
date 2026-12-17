@@ -42,8 +42,9 @@ the checks under `Unreleased`, then rename that heading to the release version.
   shadows appear at medium and high only, and the view stays smooth. Why: headless tests use
   software WebGL and cannot judge the look or the frame rate on real GPUs.
 - **Pulling away and gear changes (#13, once the vehicle model and a drill are wired in).** On dry
-  asphalt and on snow, pull away gently and at full throttle, cruise at 50 and 90 km/h, then brake
-  to a stop. Check the engine sound or rev display rises smoothly while the clutch takes up, the
-  shifts come at sensible moments, the car never shifts back and forth at a steady speed, and the
-  engine settles at idle when stopped. Why: the shift schedule and launch clutch are calibration
+  asphalt and on snow, pull away gently and at full throttle, on the flat and up the 8 % grade at
+  light throttle (spec 11 V10), climb a 7 % grade at a steady pedal, cruise at 50 and 90 km/h,
+  then brake to a stop. Check the engine sound or rev display rises smoothly while the clutch takes
+  up, the shifts come at sensible moments, the car never shifts back and forth at a steady speed or
+  on the climb, and the engine settles at idle when stopped. Why: the shift schedule and launch clutch are calibration
   values (owner review R12) that only a driver can judge.
