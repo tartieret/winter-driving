@@ -27,7 +27,22 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 ## Pending review
 
-None yet.
+### R1. Axle friction use is load-weighted
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #4 ·
+**PR:** #64
+
+- **Decided:** the "front axle friction use" that spec 8.2 uses for skid onset (and its rear
+  counterpart) is the axle's total tire force over its total available friction,
+  (|F_L| + |F_R|) / (μ(Fz_L)·Fz_L + μ(Fz_R)·Fz_R).
+- **Alternatives:** the higher of the two wheels' friction use; the mean of the two.
+- **Why:** in a corner the inner wheel carries little load and saturates first. Taking the higher
+  wheel would report a front-wheel skid while the axle still has grip, and coach the driver too
+  early.
+- **Where:** `src/physics/types.ts` (`frontFrictionUse`, `rearFrictionUse`); the vehicle model
+  computes it.
+- **To reverse:** change the definition there and in the model; the coach thresholds (0.95, 0.9)
+  may need recalibrating.
 
 ## Blocked
 
