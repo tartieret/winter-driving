@@ -65,8 +65,13 @@ export interface InputDisplay {
 export interface InputState {
   source: InputSource;
   smoothed: SmoothedInput;
-  /** Previous frame's gamepad values after dead zone and curve, null when none was connected. */
-  prevPad: SmoothedInput | null;
+  /**
+   * Gamepad values (after dead zone and curve) the next pad values are compared with to detect a
+   * move: while the gamepad drives, the previous frame's values; while the keyboard drives, the
+   * values saved when it took over, kept until the gamepad takes back. Null when no pad was
+   * connected (counts as neutral).
+   */
+  padBaseline: SmoothedInput | null;
   /** Previous frame's held keys, to detect a newly pressed key. */
   prevKeys: KeyboardFrame;
 }
@@ -84,7 +89,7 @@ const NO_KEYS: KeyboardFrame = {
 export const INITIAL_INPUT_STATE: InputState = {
   source: 'keyboard',
   smoothed: NEUTRAL,
-  prevPad: null,
+  padBaseline: null,
   prevKeys: NO_KEYS,
 };
 
@@ -153,21 +158,35 @@ export function mapKeyboard(
 }
 
 /**
- * Whether the driver moved the gamepad since the previous frame: a shaped value changed by more
+ * Whether the driver moved the gamepad away from `baseline`: a shaped value differs from it by more
  * than `epsilon`. A value merely held (a worn stick resting past the dead zone, a trigger resting
- * slightly pressed) is not a move. A pad that was not connected counts as neutral before.
+ * slightly pressed) is not a move. Comparing with a baseline rather than the previous frame sees a
+ * slow squeeze at any frame rate. A null baseline (no pad connected before) counts as neutral.
  */
 export function gamepadMoved(
-  prev: SmoothedInput | null,
+  baseline: SmoothedInput | null,
   pad: SmoothedInput,
   epsilon: number,
 ): boolean {
-  const p = prev ?? NEUTRAL;
+  const p = baseline ?? NEUTRAL;
   return (
     Math.abs(pad.steer - p.steer) > epsilon ||
     Math.abs(pad.throttle - p.throttle) > epsilon ||
     Math.abs(pad.brake - p.brake) > epsilon
   );
+}
+
+/**
+ * The same state with its gamepad baseline set to `pad`'s current values (after dead zone and
+ * curve): a value held at that moment will not count as a move. Used when the page regains the
+ * focus, so a trigger resting pressed does not take over from the keyboard.
+ */
+export function withPadBaseline(
+  state: InputState,
+  pad: GamepadFrame | null,
+  tuning: InputTuning,
+): InputState {
+  return { ...state, padBaseline: pad ? mapGamepad(pad, tuning) : null };
 }
 
 /** Whether a driving key (steering or pedal; Shift alone drives nothing) was pressed this frame. */
@@ -224,8 +243,8 @@ export function stepKeyboardPedal(
  * `maxFrameIntervalS`); `speed` is the car's speed, m/s, used only for the keyboard steering range.
  *
  * The source is the device used most recently, switched on a change, never on a held value: the
- * gamepad takes over when its shaped values move by more than `switchEpsilon` between frames, the
- * keyboard when a driving key is newly pressed; otherwise the source stays (the keyboard if the
+ * gamepad takes over when its shaped values differ by more than `switchEpsilon` from the baseline
+ * (the values saved when the keyboard took over), the keyboard when a driving key is newly pressed; otherwise the source stays (the keyboard if the
  * gamepad disconnects). Smoothing continues from the current smoothed values, so the steering
  * continues without a jump; the gamepad pedals are not ramped, so they follow the triggers at once.
  */
@@ -241,7 +260,7 @@ export function stepInput(
   const padRaw = frame.gamepad ? mapGamepad(frame.gamepad, tuning) : null;
 
   let source = state.source;
-  if (padRaw && gamepadMoved(state.prevPad, padRaw, tuning.gamepad.switchEpsilon)) {
+  if (padRaw && gamepadMoved(state.padBaseline, padRaw, tuning.gamepad.switchEpsilon)) {
     source = 'gamepad';
   } else if (keyNewlyPressed(state.prevKeys, frame.keyboard)) source = 'keyboard';
   else if (source === 'gamepad' && !padRaw) source = 'keyboard';
@@ -267,8 +286,16 @@ export function stepInput(
     };
   }
 
+  // The gamepad drives: track it. The keyboard took over this frame: save the pad's values. The
+  // keyboard keeps driving: keep the saved values (a slow squeeze builds up against them).
+  let padBaseline: SmoothedInput | null = null;
+  if (padRaw) {
+    padBaseline =
+      source === 'gamepad' || state.source === 'gamepad' ? padRaw : (state.padBaseline ?? NEUTRAL);
+  }
+
   return {
-    state: { source, smoothed, prevPad: padRaw, prevKeys: { ...frame.keyboard } },
+    state: { source, smoothed, padBaseline, prevKeys: { ...frame.keyboard } },
     display: {
       source,
       raw,

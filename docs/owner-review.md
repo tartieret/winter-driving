@@ -97,9 +97,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   release from full in 0.2 s. On the gamepad, the dead zone (0.05, rescaled so the output still
   runs from 0 to 1) and the `|x|^1.5` curve apply to the stick and both triggers; only steering is
   rate limited, the triggers are not ramped. The device used last drives the car, switched on a
-  change, never on a held value: the gamepad takes over when a stick or trigger value moves by
-  more than 0.01 (after dead zone and curve) between frames, the keyboard when a driving key is
-  newly pressed. The steering continues from its current value without a jump; the gamepad
+  change, never on a held value: the gamepad takes over when a stick or trigger value differs by
+  more than 0.01 (after dead zone and curve) from its value when the keyboard took over (so a slow
+  squeeze counts at any frame rate, and a stick resting off centre does not), the keyboard when a
+  driving key is newly pressed. The steering continues from its current value without a jump; the gamepad
   pedals are not ramped, so a switch to a trigger sets the pedal to the trigger's value at once.
   Only pads with the browser's standard mapping are used, and the gamepad reads neutral while the
   page is unfocused or hidden. Default keys: arrows or WASD (physical positions, so

@@ -19,8 +19,9 @@ export interface InputTuning {
     /** Steering wheel rate limit, degrees per second at the wheel (spec 7). */
     steeringWheelRateDegPerS: number;
     /**
-     * Change between two frames of any shaped gamepad value (after dead zone and curve) beyond
-     * which the gamepad takes over from the keyboard. Dimensionless. A held value never switches.
+     * Difference of any shaped gamepad value (after dead zone and curve) from the values saved when
+     * the keyboard took over, beyond which the gamepad takes back. Dimensionless. A held value never
+     * switches.
      */
     switchEpsilon: number;
   };

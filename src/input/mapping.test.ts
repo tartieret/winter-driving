@@ -321,6 +321,40 @@ describe('stepInput', () => {
     expect(s.smoothed.steer).toBe(1); // 1 s of ramp (0.75 s to full lock)
   });
 
+  for (const hz of [60, 144]) {
+    it(`sees a slow 3 s trigger squeeze and stick move after a key press, at ${hz} Hz`, () => {
+      const dt = 1 / hz;
+      const n = 3 * hz;
+      // A pad at rest; Up pressed and released once, so the keyboard drives.
+      let s = run(INITIAL_INPUT_STATE, { keyboard: NO_KEYS, gamepad: PAD_IDLE }, 0, dt, 5);
+      s = run(s, { keyboard: keys({ throttle: true }), gamepad: PAD_IDLE }, 0, dt, 5);
+      s = run(s, { keyboard: NO_KEYS, gamepad: PAD_IDLE }, 0, dt, 5);
+      expect(s.source).toBe('keyboard');
+      // Right trigger squeezed linearly from 0 to 1 over 3 s: far less than the epsilon per frame.
+      let tookOverAt = -1;
+      for (let i = 1; i <= n; i++) {
+        const pad = { ...PAD_IDLE, throttle: i / n };
+        s = stepInput(s, { keyboard: NO_KEYS, gamepad: pad }, 0, dt, T).state;
+        if (tookOverAt < 0 && s.source === 'gamepad') tookOverAt = i / n;
+      }
+      expect(s.source).toBe('gamepad');
+      expect(s.smoothed.throttle).toBe(1);
+      // Taken over early in the squeeze (shaped 0.01 at about 0.09 of travel), whatever the rate.
+      expect(tookOverAt).toBeGreaterThan(0);
+      expect(tookOverAt).toBeLessThan(0.1);
+      // Back to the keyboard, trigger still held; then the stick pushed left slowly over 3 s.
+      const held = { ...PAD_IDLE, throttle: 1 };
+      s = stepInput(s, { keyboard: keys({ brake: true }), gamepad: held }, 0, dt, T).state;
+      expect(s.source).toBe('keyboard');
+      for (let i = 1; i <= n; i++) {
+        const pad = { ...held, steerAxis: -i / n };
+        s = stepInput(s, { keyboard: keys({ brake: true }), gamepad: pad }, 0, dt, T).state;
+      }
+      expect(s.source).toBe('gamepad');
+      expect(s.smoothed.steer).toBe(1);
+    });
+  }
+
   it('switches on a change only: a newly pressed key takes over from the gamepad', () => {
     const padLeft: GamepadFrame = { steerAxis: -0.5, throttle: 0.4, brake: 0 };
     let s = run(INITIAL_INPUT_STATE, { keyboard: NO_KEYS, gamepad: padLeft }, 0, 1 / 60, 3);

@@ -14,7 +14,7 @@ import type { InputBindings } from './bindings';
 import type { GetGamepads } from './gamepad';
 import { readGamepad } from './gamepad';
 import type { GamepadFrame, InputDisplay, InputState, KeyboardFrame } from './mapping';
-import { INITIAL_INPUT_STATE, stepInput } from './mapping';
+import { INITIAL_INPUT_STATE, stepInput, withPadBaseline } from './mapping';
 import type { InputTuning } from './tuning';
 
 /** Settings the input passes through unchanged. Drills set the aids (spec 4.5). */
@@ -37,7 +37,8 @@ export interface InputControllerDeps {
   /**
    * Whether the page is visible and focused (`browserPageActive`). While it is not, the gamepad is
    * held at neutral: browsers differ (some freeze the last values), and the car must not keep
-   * steering or accelerating on a pad the driver cannot see the effect of. Defaults to always.
+   * steering or accelerating on a pad the driver cannot see the effect of. Defaults to
+   * `browserPageActive`; tests pass a stand-in.
    */
   pageActive?: () => boolean;
   bindings: InputBindings;
@@ -61,6 +62,7 @@ export function makeInputMessage(input: DriverInput, sampledAtMs: number): Input
 export class InputController {
   private state: InputState = INITIAL_INPUT_STATE;
   private lastMs: number | null = null;
+  private wasActive = true;
 
   constructor(private readonly deps: InputControllerDeps) {}
 
@@ -78,6 +80,7 @@ export class InputController {
   reset(): void {
     this.state = INITIAL_INPUT_STATE;
     this.lastMs = null;
+    this.wasActive = true;
   }
 
   /**
@@ -88,12 +91,17 @@ export class InputController {
     const dt = this.lastMs === null ? 0 : (nowMs - this.lastMs) / 1000;
     this.lastMs = nowMs;
     const pad = readGamepad(this.deps.getGamepads, this.deps.bindings.gamepad);
-    const active = this.deps.pageActive ? this.deps.pageActive() : true;
-    const frame = {
-      keyboard: this.deps.keyboard(),
-      gamepad: pad && !active ? NEUTRAL_PAD : pad,
-    };
-    const { state, display } = stepInput(this.state, frame, speed, dt, this.deps.tuning);
+    const active = (this.deps.pageActive ?? browserPageActive)();
+    const gamepad = pad && !active ? NEUTRAL_PAD : pad;
+    // While unfocused, and on the first frame back, the pad's current values become the baseline:
+    // the forced neutral, then a trigger resting pressed, never count as a move.
+    const before =
+      !active || !this.wasActive
+        ? withPadBaseline(this.state, gamepad, this.deps.tuning)
+        : this.state;
+    this.wasActive = active;
+    const frame = { keyboard: this.deps.keyboard(), gamepad };
+    const { state, display } = stepInput(before, frame, speed, dt, this.deps.tuning);
     this.state = state;
     const a = this.deps.settings.aids;
     const input: DriverInput = {

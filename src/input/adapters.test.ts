@@ -272,6 +272,36 @@ describe('InputController', () => {
     // Steering returns to centre at the rate limit, without a jump.
     expect(s.input.steer).toBe(0);
   });
+
+  it('keeps the keyboard driving when the page regains focus with a trigger resting pressed', () => {
+    let active = true;
+    let held = {
+      steerLeft: false,
+      steerRight: false,
+      throttle: false,
+      brake: false,
+      halfPedal: false,
+    };
+    const c = new InputController({
+      keyboard: () => held,
+      getGamepads: () => [pad([0, 0], 0.3, 0)],
+      pageActive: () => active,
+      bindings: DEFAULT_BINDINGS,
+      tuning: INPUT_TUNING,
+      settings,
+    });
+    c.sample(0, 0);
+    expect(c.sample(16, 0).display.source).toBe('gamepad');
+    held = { ...held, brake: true };
+    expect(c.sample(32, 0).display.source).toBe('keyboard');
+    active = false;
+    c.sample(48, 0);
+    c.sample(64, 0);
+    active = true;
+    const back = c.sample(80, 0);
+    expect(back.display.source).toBe('keyboard');
+    expect(c.sample(96, 0).display.source).toBe('keyboard');
+  });
 });
 
 describe('src/input reads no vehicle state but the speed', () => {
