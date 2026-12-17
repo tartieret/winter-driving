@@ -85,6 +85,37 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** make 64-bit the default in `encodeReplay` and raise the size budget, or reduce
   the snapshot rate.
 
+### R4. Keyboard and gamepad smoothing rates the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #26 ·
+**PR:** #76
+
+- **Decided:** keyboard steering ramps from centre to the current range in 0.75 s and returns to
+  centre in 0.4 s from it, both capped at 720°/s at the steering wheel (the gamepad's limit), so a
+  return from full lock at parking speed takes 0.73 s. The range shrinks linearly with speed
+  between 20 km/h (full lock) and 100 km/h (25 %). Keyboard pedals reach full in 0.5 s (spec) and
+  release from full in 0.2 s. On the gamepad, the dead zone (0.05, rescaled so the output still
+  runs from 0 to 1) and the `|x|^1.5` curve apply to the stick and both triggers; only steering is
+  rate limited, the triggers are not ramped. The device used last drives the car, switched on a
+  change, never on a held value: the gamepad takes over when a stick or trigger value differs by
+  more than 0.01 (after dead zone and curve) from its value when the keyboard took over (so a slow
+  squeeze counts at any frame rate, and a stick resting off centre does not), the keyboard when a
+  driving key is newly pressed. The steering continues from its current value without a jump; the gamepad
+  pedals are not ramped, so a switch to a trigger sets the pedal to the trigger's value at once.
+  Only pads with the browser's standard mapping are used, and the gamepad reads neutral while the
+  page is unfocused or hidden. Default keys: arrows or WASD (physical positions, so
+  ZQSD on an AZERTY keyboard), Shift for the 50 % cap; gamepad left stick, right trigger
+  throttle, left trigger brake.
+- **Alternatives:** steering rates in absolute units (the same wheel speed at every speed, so the
+  small high-speed range would be reached almost at once); a pedal release as slow as the apply
+  (0.5 s), which delays easing off the brake in a skid; the curve on the stick only.
+- **Why:** range-relative ramps keep the keyboard equally fine at every speed; the 720°/s cap keeps
+  the keyboard no faster than a gamepad; a quick release lets the driver ease off as the coaching
+  asks; the curve on the triggers gives finer control at light pressure for progressive braking.
+- **Where:** `src/input/tuning.ts` (`INPUT_TUNING`, every value in one place), `src/input/bindings.ts`
+  (`DEFAULT_BINDINGS`).
+- **To reverse:** change the values there; `src/input/mapping.test.ts` states the expected timings.
+
 ### R5. Look of the scene and the generic sedan
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #28 ·
@@ -106,6 +137,86 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   body shape), `src/render/quality.ts` (`QUALITY_PRESETS`).
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
+
+### R6. Floor on the friction coefficient under extreme load
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #10 ·
+**PR:** #79
+
+- **Decided:** the load-sensitive friction coefficient μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0) of spec
+  4.2 never drops below 10% of μ0. With kμ = 0.1 the linear law only gets there at about 10 times
+  the static corner load, which a car on the road never reaches; the floor only stops a numerical
+  spike (a crash, a bad ray cast) from flipping the sign of the grip.
+- **How the peak force behaves with load:** the peak force is D = μ(Fz)·Fz. Under the spec's linear
+  law it grows with load up to about 5.5 times the static load (D about 3.0 μ0 times the static
+  load), then falls as the load rises further, down to μ0 times the static load at 10 times the
+  static load. There the floor takes over and D grows again in proportion to the load (1.2 μ0 times
+  the static load at 12 times). That shape comes from the spec's law, not from this decision, and
+  sits far outside normal driving (a car on the road stays below about 2 times the static load).
+- **Alternatives:** no floor (μ turns negative past 11 times the static load and the tire would push
+  the wrong way); a floor at 0; clamping the load at 5.5 times the static load in the μ law, so the
+  peak force never drops as the load rises.
+- **Why:** keeps the tire model well defined for any input without changing any load the car sees
+  in normal driving. A floor at 0 would leave a tire with zero grip at a large load, which is no
+  more physical and makes friction use undefined.
+- **Where:** `src/physics/tire.ts` (`MU_FLOOR_FRACTION`, `frictionCoefficient`).
+- **To reverse:** change `MU_FLOOR_FRACTION`; no other code depends on its value.
+
+### R7. Sedan parameters the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** #80
+
+- **Decided:** starting values, all calibration, for what spec 4.4 leaves open: roll inertia
+  550 kg·m²; pitch inertia 2200 kg·m² (below the spec's 2400 kg·m² yaw inertia, as measured on
+  most cars, and close enough to mass times the two axle distances that the front and rear still
+  ride near their own frequencies); total roll stiffness 100 kN·m/rad (a roll gradient near 5° per
+  g with the roll centres at ground level, see R8), split 60 % front as the spec sets, with
+  anti-roll bars making up what the springs lack; suspension travel 0.20 m from full droop to the
+  bump stop, with a bump stop 10 times the spring rate. For the drivetrain issue (#13): torque
+  curve 120 N·m at 1000 rpm rising to the spec's 200 N·m at 4000 rpm and 165 N·m at 6500 rpm; gear
+  ratios 4.46, 2.51, 1.56, 1.14, 0.85, 0.67 with a 3.32 final drive (about 55 km/h at the limiter
+  in first); idle 800 rpm; shifts up at 5800 rpm and down at 1500 rpm, each shift cutting drive for
+  0.3 s; engine inertia 0.15 kg·m²; engine braking with the throttle closed of 15 N·m at idle
+  rising to 45 N·m at the limiter; a launch clutch that starts to take up drive at 1000 rpm and
+  holds its full 300 N·m by 1800 rpm. The spec's front wheel inertia of 1.2 kg·m² "incl.
+  driveline" is taken as the wheel, tire, brake and half-shaft alone: the engine, reflected
+  through the gearbox, adds about 33 kg·m² at the front axle in first and under 1 kg·m² in sixth,
+  so no single value fits every gear. The drivetrain (#13) adds it through the engaged gear, so
+  wheel spin and lock-up on snow depend on the gear, as in a real car.
+- **Alternatives:** a stiffer roll setup (flatter, more nervous on snow); softer (more body roll
+  than a typical sedan); taller or shorter gearing; a fixed wheel inertia including an average
+  engine share (wrong in every gear but one); a softer or later launch clutch (slower pull-away);
+  longer shifts.
+- **Why:** values typical of a mid-size front-drive sedan, consistent with the spec's numbers, to
+  be tuned against the validation targets.
+- **Where:** `src/physics/vehicles/sedan.ts` (fields described in `src/physics/vehicles/params.ts`).
+- **To reverse:** change the values in that file; the tests derive their expectations from them.
+
+### R8. Suspension load acts along the road normal at the contact point
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** #80
+
+- **Decided:** each corner's compression is measured along the suspension axis (spec 4.1), and the
+  resulting load pushes on the body at the tire's contact point, along the road's normal, as the
+  ground's reaction does through the wheel and its links. With the tire forces applied at the same
+  point, the roll and pitch centres sit at ground level: the suspension links move no load
+  themselves (no geometric load transfer) and do not lift or squat the body under cornering or
+  braking forces (no jacking). All load transfer goes through the springs, dampers and anti-roll
+  bars, so the body leans a little more, and settles a little later, than on a car with raised
+  roll centres. The 100 kN·m/rad roll stiffness of R7 was chosen on that basis. A ground hit at
+  more than about 72° to the suspension axis (a curb face or a snowbank wall) does not count as
+  a contact: the car's collider handles those.
+- **Alternatives:** push along the body's own tilted suspension axis. When the body rolls or
+  pitches relative to the road, that adds a sideways push nobody applied (about 8 % of the
+  cornering force at 0.3 g). Or model roll centre heights (link geometry), which the spec does not
+  give.
+- **Why:** correct physics for a simple model: the road's reaction is what loads the car; weight
+  transfer then matches the textbook steady-state values within 1 %, and the front axle takes the
+  spec's 60 % of the roll moment directly.
+- **Where:** `src/physics/suspension.ts` (`applyForces`, `MIN_CONTACT_COSINE`).
+- **To reverse:** apply the force along the body's z axis at the hardpoint in `applyForces`.
 
 ### R9. Look of the roads and terrain
 
