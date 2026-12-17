@@ -2,7 +2,7 @@
 
 Decisions the lead took under delegated authority, and issues parked at a hard stop, for the product
 owner to review from the project's integration branch (see `docs/workflow.md`, sections 1 and 10).
-An entry ships when the lead merges that branch into `main` (W13).
+An entry ships when `main` is merged into `release/web`, the release branch (W14).
 
 Entries are numbered R1, R2, ... across projects; blocked issues are B1, B2, ...
 
@@ -44,6 +44,26 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the definition there and in the model; the coach thresholds (0.95, 0.9)
   may need recalibrating.
 
+### R2. The technique checks a drill can score
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #6 ·
+**PR:** #69
+
+- **Decided:** the "Correct technique" part of the score (spec 8.4) is a list of named checks that
+  each drill picks from: brake progressively (drill 1), gentle throttle when pulling away (1, 4),
+  press and hold the brake with ABS (2), do not pump ABS (2), steer around the obstacle (2), ease
+  off a locked brake to steer with ABS off (3), ease off in a skid (5 to 7), no added steering in
+  understeer (5), brake released in a rear-wheel skid (6), look and steer where you want to go
+  (6, 7), straighten the wheels as the car straightens (7).
+- **Alternatives:** only the four checks spec 8.4 names (no pumping, brake released in a rear skid,
+  steering toward the intended path, no added lock in understeer), which leave drills 1, 3 and 4
+  without a technique check; free-form checks written per drill.
+- **Why:** each drill scores the technique it teaches, in the official wording (ICBC Learn to Drive
+  Smart, Canada Safety Council, Manitoba Public Insurance), and the scoring (#46) has a fixed list
+  to implement and test.
+- **Where:** `src/scenarios/types.ts` (`TECHNIQUE_CHECK_IDS`); the scoring implements them.
+- **To reverse:** edit the list; the validator and the drills that use a removed check follow.
+
 ## Blocked
 
 ### B1. Hosting for the public site
@@ -52,8 +72,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 - **Decided:** Netlify (W13). The lead adds `netlify.toml` (build command, publish folder,
   headers) in #56.
-- **Needed:** the owner creates the Netlify site and links it to this repository, deploying from
-  `main` (needs the owner's Netlify account).
+- **Needed:** the owner creates the Netlify site and links it to this repository, with
+  `release/web` as the production branch (W14; in progress on 2026-12-17).
 
 ### B2. Release QA and closed beta
 

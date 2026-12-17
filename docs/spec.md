@@ -123,7 +123,7 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
 
 | Surface     | μ0 (peak) | Longitudinal B, C, E       | Lateral (slip angle in rad)                 | Basis |
 | ----------- | --------- | -------------------------- | ------------------------------------------- | ----- |
-| Dry asphalt | 0.95      | 10, 1.9, 0.97 (peak κ ≈ 0.1) | C 1.3, E 0, B so the peak sits near 7°    | Longitudinal shape: MathWorks "dry tarmac" (sourced); μ0 calibrated to V1 |
+| Dry asphalt | 0.95      | 10, 1.9, 0.97 (peak κ ≈ 0.18) | C 1.3, E 0, B so the peak sits near 7°    | Longitudinal shape: MathWorks "dry tarmac" (sourced); μ0 calibrated to V1 |
 | Packed snow | 0.38      | 5, 2.0, 1.0 (peak κ ≈ 0.3)   | C 1.3, E 0, B so the peak sits near 10°   | Longitudinal shape: MathWorks "snow" (sourced); μ0 from Svendenius 2007, calibrated to V2 |
 
 The MathWorks table gives longitudinal shapes only, so the lateral shapes and peak slip angles are
@@ -369,7 +369,7 @@ Sources:
   another origin.
 - Settings, scores and replays stay in the browser (`localStorage`, IndexedDB), with a "clear my
   data" button.
-- **Hosting:** Netlify, deployed from `main` (W13), with its headers (Content Security Policy) in
+- **Hosting:** Netlify, deployed from the release branch `release/web` (W13, W14), with its headers (Content Security Policy) in
   `netlify.toml`. Creating the Netlify site needs the owner's account.
 - The disclaimer (practice aid, not instruction or certification) shows on first launch and stays
   reachable from the menu, with links to ICBC winter driving guidance and DriveBC.

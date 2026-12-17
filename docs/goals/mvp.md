@@ -24,8 +24,8 @@ autonomous run builds it (`docs/workflow.md`, section 13).
 - [ ] The security review gate of `docs/workflow.md`, section 9, is met.
 - [ ] `docs/release-qa.md` lists every manual check the owner must run before release.
 - [ ] The report `docs/reports/mvp.md` is merged (section 8 below).
-- [ ] A PR from `feat/mvp` into `main` passes the merge gate and is merged by the lead after the
-      owner's stop after Ship (section 6), which deploys the site (W13).
+- [ ] `feat/mvp` is merged into `main` (through a PR that passes the merge gate), and a PR from
+      `main` into `release/web` is open for the owner's go: merging it releases the site (W14).
 
 ## 2. Read first
 
@@ -78,8 +78,9 @@ merge gate, and takes alone, recording each in `docs/owner-review.md`:
 **Not delegated:** widening a validation range, changing a "(sourced)" value, adding a dependency
 beyond Three.js, Rapier and the Setup toolchain without a recorded decision, and every hard stop of
 section 10 (accounts, the Netlify site's settings, money, domains, analytics, licence,
-permissions). Those park the issue with `blocked-by-owner`. Merging into `main` is delegated (W13)
-but waits for the owner's stop after Ship.
+permissions). Those park the issue with `blocked-by-owner`. Merging `feat/mvp` into `main` is
+delegated, at each phase boundary (W13, W14); merging into `release/web` releases the site and
+waits for the owner's go.
 
 ## 5. Team
 

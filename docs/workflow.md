@@ -17,13 +17,14 @@ own **Git worktree, branch and draft PR**, and merges a PR only when it passes t
 agent's task list is only a temporary queue.
 
 Every PR of a project targets the project's **integration branch** (section 3), never `main`.
-`main` is what gets deployed (Netlify, W13). The owner gave the lead full control of the
-repository (W13): the lead merges into `main` too, through a PR that passes the same merge gate.
-`main` has no branch protection.
+`main` holds the finished, integrated work; the release branch `release/web` is what gets
+deployed (Netlify, W14). The owner gave the lead full control of the repository (W13): the lead
+merges into `main` too, through a PR that passes the same merge gate. No branch has protection.
+**A merge into `release/web` is a release** and waits for the owner's go (section 10).
 
 **Delegated authority.** The lead merges every PR into the integration branch that passes the
-merge gate and keeps the work moving, and merges the integration branch into `main` when the
-project's goal document says so. It does not wait for the owner on decisions: it takes the
+merge gate and keeps the work moving, and merges the integration branch into `main` at each phase
+boundary (W14). It does not wait for the owner on decisions: it takes the
 decision, records it in [`docs/owner-review.md`](owner-review.md), and carries on. The owner reviews
 that document from the integration branch and adjusts as a second step. A few actions stay
 off-limits whatever the delegation (the hard stops in section 10).
@@ -298,8 +299,8 @@ branch**, and only when:
 7. every commit message follows the commit style (`feat: ...`, `fix: ...`, `chore: ...`).
 
 Implementers and reviewers never merge. PRs into `main`, including the final merge of the
-integration branch, are merged by the lead under the same gate (W13); since `main` deploys, the
-lead merges the integration branch only when the goal document allows it.
+integration branch, are merged by the lead under the same gate (W13), at phase boundaries (W14).
+Merging into `release/web` releases the site: the lead does it only after the owner says go.
 
 ## 9. Driver tests and security review
 
@@ -363,7 +364,8 @@ issue needs no entry.
 **Hard stops.** The lead never does these, whatever the delegation. It records the issue in
 `docs/owner-review.md` under "Blocked", labels it `blocked-by-owner`, and moves on:
 
-- merging into `main` outside the goal document's schedule or the merge gate;
+- merging into `release/web` (a release) without the owner's go, or into `main` outside the merge
+  gate;
 - anything that needs money, an external account, a domain, DNS, or credentials it doesn't have;
 - creating or changing the Netlify site, its settings or secrets (the repository's `netlify.toml`
   is ordinary code);
