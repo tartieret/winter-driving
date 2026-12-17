@@ -107,6 +107,43 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
 
+### R6. Sedan parameters the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** see the PR for issue #12
+
+- **Decided:** starting values, all calibration, for what spec 4.4 leaves open: roll inertia
+  550 kg·m²; pitch inertia 2500 kg·m² (close to mass times the two axle distances, so the front and
+  rear ride at their own frequencies, as on most cars); total roll stiffness 100 kN·m/rad (a roll
+  gradient near 5° per g), split 60 % front as the spec sets, with anti-roll bars making up what
+  the springs lack; suspension travel 0.20 m from full droop to the bump stop, with a bump stop
+  10 times the spring rate. For the drivetrain issue: torque curve 120 N·m at 1000 rpm rising to
+  the spec's 200 N·m at 4000 rpm and 165 N·m at 6500 rpm; gear ratios 4.46, 2.51, 1.56, 1.14,
+  0.85, 0.67 with a 3.32 final drive (about 55 km/h at the limiter in first); idle 800 rpm; shifts
+  up at 5800 rpm and down at 1500 rpm.
+- **Alternatives:** a stiffer roll setup (flatter, more nervous on snow); softer (more body roll
+  than a typical sedan); taller or shorter gearing.
+- **Why:** values typical of a mid-size front-drive sedan, consistent with the spec's numbers, to
+  be tuned against the validation targets.
+- **Where:** `src/physics/vehicles/sedan.ts`.
+- **To reverse:** change the values in that file; the tests derive their expectations from them.
+
+### R7. Suspension load acts along the road normal at the contact point
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** see the PR for issue #12
+
+- **Decided:** each corner's compression is measured along the suspension axis (spec 4.1), and the
+  resulting load pushes on the body at the tire's contact point, along the road's normal, as the
+  ground's reaction does through the wheel and its links.
+- **Alternatives:** push along the body's own tilted suspension axis. When the body rolls or
+  pitches, that adds a sideways push nobody applied (about 8 % of the cornering force at 0.3 g) and
+  makes a parked car creep sideways on level ground.
+- **Why:** correct physics: the road's reaction is what loads the car; weight transfer then matches
+  the textbook steady-state values within 1 %.
+- **Where:** `src/physics/suspension.ts` (`applyForces`).
+- **To reverse:** apply the force along the body's z axis at the hardpoint in `applyForces`.
+
 ## Blocked
 
 ### B1. Hosting for the public site
