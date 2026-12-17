@@ -17,9 +17,11 @@
  * (dimensionless) and curvatures are 1/m.
  *
  * Road frame:
- * - **Station:** distance along a road's centreline from its start, m, 0 at the start pose.
- * - **Offset:** lateral distance from the centreline, m, positive to the left when facing the
- *   direction of increasing station (ISO 8855 sign, as the vehicle frame's y).
+ * - **Station:** distance along a road's centreline from its start, m, 0 at the start pose,
+ *   measured in plan (on the horizontal projection, so a grade is rise over station).
+ * - **Offset:** lateral distance from the centreline, m, measured horizontally, positive to the
+ *   left when facing the direction of increasing station (ISO 8855 sign, as the vehicle frame's
+ *   y). `./geometry.ts` turns stations and offsets into world points.
  * - **Heading** (start pose): world-frame yaw, rad, 0 facing world -Z, positive counter-clockwise
  *   seen from above, as `VehicleState.heading` (src/physics/types.ts).
  * - **Relative heading** (objects, start state): angle from the road's tangent at that station,
