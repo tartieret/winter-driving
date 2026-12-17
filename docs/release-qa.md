@@ -16,6 +16,12 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Physics worker rate (#20).** On the reference laptop in Chrome, Firefox and Safari, open
+  `/?worker&seconds=30` (on a build: `npm run build && npm run preview`) and wait for the result
+  line. It should read 990 to 1010 steps per second, with no running-slow report. Repeat with
+  another heavy tab open. Why: CI measures the rate on a fast runner only; the 1000 Hz budget
+  (spec 5 and 10) must hold on a weak laptop.
+
 - **Keyboard and gamepad feel** (#76, once the HUD and a drill are wired in). On the
   keyboard: tap and hold left and right at low speed and at 100 km/h; the steering should ramp
   smoothly to full lock (low speed) or a quarter of lock (100 km/h) and return to centre without a

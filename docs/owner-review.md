@@ -532,6 +532,81 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change them there; `src/physics/vehicle.test.ts`, `slip.test.ts` and
   `drivetrain.test.ts` check each behaviour.
 
+### R16. Physics worker: snapshot schedule, running-slow flag, recording cap and start details
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #20 ·
+**PR:** pending
+
+- **Decided:**
+  - **Snapshots on a simulation-time grid.** The worker posts a snapshot at step 0, at the first
+    step of every 1/60 s of simulation time (steps 17, 34, 50, 67, ..., exactly 60 per 1000 steps)
+    and at the last step of a run. The replay record holds the same states, so a replay shows
+    exactly what the driver saw, and a run of N steps holds 1 + floor(0.06·N) snapshots, plus one
+    when the last step is off the grid. When the worker runs slow, fewer arrive per second of wall
+    time; never more than 60 per second of simulation.
+  - **Running slow.** "Behind" means the worker owed more than the 100 ms catch-up cap at a timer
+    tick and dropped the excess (spec 2). The flag goes up after 1 s behind at every tick and comes
+    down after 1 s without being behind, so it does not flicker at the edge. A single stall (a
+    garbage collection, a hidden tab) drops time once and raises nothing.
+  - **Recording cap: 10 minutes.** A run ends with reason `recordLimit` after 600,000 steps. The
+    recorder keeps about 30 KB per second and decodes every snapshot once when the run ends; without
+    a cap a free drive left running would grow without bound.
+  - **Aid switches fixed by the drill.** When a scenario does not let the driver change the aids,
+    the worker applies the scenario's switches whatever the input says. Nothing else of the input
+    is changed.
+  - **Start details.** The car starts with the brakes released (pedal at 0 in `settleVehicle`), and
+    the start state's `gear` is not applied: the automatic gearbox picks the gear from the start
+    speed.
+  - **A non-finite state** stops the run with an `internal` error and no replay; only `reset` or
+    `loadScenario` go on from there.
+- **Alternatives:** snapshots at the wall-clock frame rate (the replay would then depend on the
+  machine); a ring buffer of the last minutes for long drives (needs a replay format change); no
+  cap; a hysteresis-free slow flag (flickers on a machine at the edge).
+- **Why:** each keeps the run deterministic and the worker's memory bounded, and follows spec 2,
+  5 and 8.3 where they speak.
+- **Where:** `src/worker/stepClock.ts`, `src/worker/recorder.ts` (`isSnapshotStep`,
+  `MAX_RECORDED_STEPS`), `src/worker/loop.ts`, `src/worker/placement.ts`.
+- **To reverse:** change the constants or rules there; `stepClock.test.ts`, `recorder.test.ts` and
+  `loop.test.ts` check each one.
+
+### R16. How the validation suite measures a run
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #21 ·
+**PR:** to be set
+
+- **Decided:** the conventions the validation tests (spec 11) measure with, which the spec does
+  not set:
+  - **Stopping distance** runs from the moment the brake pedal goes down to the moment the car's
+    speed falls to 0.01 m/s, along the ground path of the centre of gravity. It includes the brake
+    pressure build-up (0.15 s to full pressure, spec 4.5), as a driver's stop does. A stop "from
+    50 km/h" starts the car 1 % faster and presses the pedal the step the speed reaches 50 km/h,
+    so the brake meets the exact speed in motion rather than at a settled start.
+  - **Lateral acceleration** for a peak (V6) is either the measured acceleration averaged over
+    0.5 s (to take out suspension and tire vibration) or speed times yaw rate, the steady-state
+    value on a circle. Both are available; a test names the one it uses.
+  - **Constant-radius runs** (V6 to V9) are driven by a closed-loop test driver that steers to hold
+    the 100 m circle and works the throttle to a target speed. It exists in the tests only, is
+    never shipped, and only produces the driver's input (steering, pedals), as a person would. For
+    the lift-off runs it lets go and holds the steering wheel still, as the standard lift-off test
+    (ISO 9816) does.
+  - **Understeer gradient** (V7) is the slope of the road-wheel angle beyond the geometric angle
+    L/R against the lateral acceleration, on the constant-radius run (SAE J266).
+- **Alternatives:** measuring the stop from full brake pressure or from the first locked or
+  ABS-regulated wheel (shorter by about 2 m from 100 km/h: some magazine tests do this, and if
+  Auto Bild's 43.0 to 46.4 m (V1) is measured that way, the start point should move); ending at
+  exactly zero speed (the last centimetres take long and change nothing); a driver that steers
+  open loop (the car would drift off the circle as the speed rises, so V6 would measure a
+  different radius).
+- **Why:** a driver's stop starts when the pedal goes down; the test driver is the only way to hold
+  a radius while the speed rises; the two lateral acceleration measures agree on a steady circle
+  and differ only in noise.
+- **Where:** `tests/validation/harness/metrics.ts` (`stoppingDistance`, `maxLateralAcceleration`,
+  `centripetalAcceleration`, `understeerGradient`), `tests/validation/harness/driver.ts`,
+  `tests/validation/straightLineStop.test.ts`, `tests/validation/README.md`.
+- **To reverse:** pass `from` to `stoppingDistance` (for instance the first sample at full
+  pressure, through a probe), or change the default there; the synthetic tests in
+  `harness/metrics.test.ts` pin each definition.
+
 ### R16. ABS: control cycle, reference speed and how it shares the brakes with TCS and ESC
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #15
