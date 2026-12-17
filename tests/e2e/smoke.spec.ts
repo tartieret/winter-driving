@@ -42,3 +42,28 @@ test('the ?scene view renders the car on snow without console errors', async ({ 
   }
   expect(errors).toEqual([]);
 });
+
+test('the ?scene view cycles the driver, chase and top-down cameras with C', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?scene');
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-scene', /^(ready|no-webgl)$/);
+  test.skip(
+    (await app.getAttribute('data-scene')) === 'no-webgl',
+    'WebGL unavailable: covered by the scene test',
+  );
+  for (const camera of ['driver', 'chase', 'topDown']) {
+    await expect(app).toHaveAttribute('data-camera', camera);
+    if (process.env.SCENE_SCREENSHOT_DIR) {
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${process.env.SCENE_SCREENSHOT_DIR}/camera-${camera}.png` });
+    }
+    await page.keyboard.press('c');
+  }
+  await expect(app).toHaveAttribute('data-camera', 'driver');
+  await page.keyboard.press(']');
+  await expect(page.locator('.scene-label')).toContainText('field of view 65°');
+  expect(errors).toEqual([]);
+});
