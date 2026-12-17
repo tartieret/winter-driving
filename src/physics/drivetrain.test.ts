@@ -14,7 +14,16 @@ import {
   upshiftRpm,
   validateShiftSchedule,
 } from './drivetrain';
+import {
+  createRelaxationLengths,
+  createTransientSlip,
+  lowSpeedSlip,
+  lowSpeedSpinDampingRate,
+  stepTireSlip,
+} from './slip';
+import { SURFACES } from './surfaces';
 import { DT, StraightLineCar, type StraightLineInput } from './testing/straightLineCar';
+import { computeTireForces, createTireForces } from './tire';
 import type { SurfaceId } from './types';
 import { kmhToMetresPerSecond, radiansPerSecondToRpm, rpmToRadiansPerSecond } from './units';
 import { SEDAN } from './vehicles/sedan';
@@ -409,6 +418,53 @@ describe('shift schedule', () => {
     }
   });
 
+  it('never flares the engine past the upshift point after a 2 to 4 s four-wheel lock on snow', () => {
+    // A lock longer than a 1.2 g stop from the speed drops the box to first while the car still
+    // rolls; on release the gearbox shifts on into the right gear instead of revving the engine to
+    // first-gear speed (PR #86 review).
+    for (let speedKmh = 60; speedKmh <= 130; speedKmh += 10) {
+      for (const lock of [2, 3, 4]) {
+        for (const throttle of [0, 0.5, 1]) {
+          const car = new StraightLineCar(snow, kmhToMetresPerSecond(speedKmh));
+          const startRpm = car.drivetrain.state.engineRpm;
+          // With the pedal pressed the fronts may spin on snow, and the engine then runs toward the
+          // limiter by design (road speed from the rear wheels, owner-review R12): the bound is the
+          // limiter there, the upshift point with the throttle closed.
+          const bound = throttle === 0 ? Math.max(startRpm, upshiftRpm(p, 0)) : p.revLimitRpm;
+          let maxRpm = 0;
+          const track = (c: StraightLineCar) => {
+            maxRpm = Math.max(maxRpm, c.drivetrain.state.engineRpm);
+          };
+          car.run(lock, { throttle: 0, brake: 1, torqueCut: 0 }, track);
+          car.run(2, { throttle, brake: 0, torqueCut: 0 }, track);
+          const label = `${speedKmh} km/h, lock ${lock} s, throttle ${throttle}`;
+          expect(maxRpm, label).toBeLessThanOrEqual(bound);
+        }
+      }
+    }
+  });
+
+  it('shifts on into a higher gear during a shift when the driven wheels speed up', () => {
+    // Drivetrain alone: a downshift to first starts, then the wheels jump to 50 km/h.
+    const d = new Drivetrain(p);
+    d.reset(0);
+    const zero = [0, 0, 0, 0];
+    d.spinRate.fill(spinAt(50));
+    d.step(0, 0, zero, zero, zero, DT);
+    let maxRpm = 0;
+    for (let k = 0; k < 1000; k++) {
+      d.spinRate.fill(spinAt(50));
+      d.step(0, 0, zero, zero, zero, DT);
+      maxRpm = Math.max(maxRpm, d.state.engineRpm);
+    }
+    expect(d.state.gear).toBeGreaterThan(1);
+    expect(radiansPerSecondToRpm(spinAt(50) * overallRatio(p, d.state.gear))).toBeLessThanOrEqual(
+      upshiftRpm(p, 0),
+    );
+    expect(maxRpm).toBeLessThanOrEqual(upshiftRpm(p, 0));
+    expect(d.state.clutch).toBe(1);
+  });
+
   it('lets an upshift after a downshift made while braking skip the minimum time in gear', () => {
     // Drivetrain alone, wheel speeds scripted: third at 2000 rpm, then a slower road speed (with
     // or without a brake) asks for second, then a rising one asks for third again.
@@ -619,6 +675,54 @@ describe('open differential', () => {
     const [fl, fr] = car.drivetrain.spinRate;
     expect(fr).toBe(0);
     expect(fl).toBeGreaterThan(spinAt(10));
+  });
+});
+
+describe('low-speed tire damping on the wheel spin', () => {
+  // A free rear wheel on a car at rest, set spinning at 1 rad/s, with no brake and no rolling
+  // resistance: only the tire acts on it. At the 2 ms fallback step (spec 5) the explicit damper's
+  // decay factor is about 1.9 for the rear wheel, so it flips its spin every step (PR #85 review);
+  // passing the damping rate to the drivetrain integrates it implicitly.
+  const run = (dt: number, implicit: boolean) => {
+    const d = new Drivetrain(p);
+    const surface = SURFACES.dryAsphalt;
+    const Fz = (p.mass * (1 - p.frontLoadShare) * 9.81) / 2;
+    const Cx = p.tireCarcassStiffnessLong;
+    const Cy = p.tireCarcassStiffnessLat;
+    const tau = p.lowSpeedSlipDampingTime;
+    const slip = createTransientSlip();
+    const damped = createTransientSlip();
+    const L = createRelaxationLengths();
+    const tire = createTireForces();
+    const fx = [0, 0, 0, 0];
+    const zero = [0, 0, 0, 0];
+    const rates = [0, 0, 0, 0];
+    d.spinRate[2] = 1;
+    let flips = 0;
+    for (let k = 0; k < Math.round(2 / dt); k++) {
+      const omega = d.spinRate[2] ?? 0;
+      stepTireSlip(slip, 0, 0, omega, R, surface, Fz, Fz, Cx, Cy, dt, L);
+      lowSpeedSlip(slip, 0, 0, omega, R, surface, L, tau, damped);
+      computeTireForces(surface, Fz, Fz, damped.kappa, 0, tire);
+      fx[2] = tire.fx;
+      rates[2] = lowSpeedSpinDampingRate(0, R, Cx, tau, Fz);
+      d.step(0, 0, fx, zero, zero, dt, implicit ? rates : undefined);
+      const next = d.spinRate[2] ?? NaN;
+      if (next * omega < 0 && Math.abs(omega) > 1e-4) flips++;
+    }
+    return { flips, spin: Math.abs(d.spinRate[2] ?? NaN) };
+  };
+
+  it('settles a free wheel without chatter at the 1 ms and 2 ms steps', () => {
+    for (const dt of [0.001, 0.002]) {
+      const r = run(dt, true);
+      expect(r.flips, `dt ${dt}`).toBeLessThanOrEqual(2);
+      expect(r.spin, `dt ${dt}`).toBeLessThan(1e-6);
+    }
+  });
+
+  it('chatters at 2 ms when the damping is integrated explicitly', () => {
+    expect(run(0.002, false).flips).toBeGreaterThan(100);
   });
 });
 
