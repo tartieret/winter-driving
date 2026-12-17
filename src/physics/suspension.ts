@@ -14,8 +14,16 @@
  * Fz acts on the body at the contact point along the road normal, as the ground's reaction does
  * through the wheel: the suspension links carry the part of the reaction across the suspension
  * axis. Applying Fz along the tilted body axis instead would push a rolled or pitched body sideways
- * by Fz·sin(angle) with nothing on the road to cause it (about 8 % of the cornering force at 0.3 g),
- * and would make a parked car creep. The tire forces (in the road plane, at the same point) add to it.
+ * by Fz·sin(angle) with nothing on the road to cause it (about 8 % of the cornering force at 0.3 g).
+ * The tire forces (in the road plane, at the same point) add to it. With every ground force at the
+ * contact point, the roll and pitch centres are at ground level: no geometric (link) load transfer
+ * and no jacking; all load transfer goes through the springs, dampers and anti-roll bars
+ * (docs/owner-review.md, R8).
+ *
+ * A hit whose normal is within `MIN_CONTACT_COSINE` of perpendicular to the suspension axis (a curb
+ * face, a snowbank wall, a mesh edge) is not a contact: the ray length h/(up·n) and the compression
+ * rate both blow up there, and Fz along a near-horizontal normal would shove the car sideways. Such
+ * faces are the body collider's job (W4).
  *
  * Nothing here allocates during a step.
  */
@@ -33,7 +41,10 @@ export interface SuspensionCorner {
   compression: number;
   /** Rate of compression, m/s, positive when compressing; 0 when off the ground. */
   compressionRate: number;
-  /** Vertical tire load Fz, N, ≥ 0: the suspension force along the body's z axis. */
+  /**
+   * Tire normal load Fz, N, ≥ 0: the suspension force, measured along the suspension axis; it acts
+   * on the body along the road normal at the contact point.
+   */
   load: number;
   /** Road point under the wheel, m, world frame; the ray's end at full droop when off the ground. */
   contactPoint: Vec3;
@@ -56,6 +67,13 @@ function corner(): SuspensionCorner {
     inContact: false,
   };
 }
+
+/**
+ * Smallest cosine between the suspension axis and the road normal for a hit to count as contact
+ * (about 72.5°). Below it the corner is treated as off the ground. On any road the car can drive
+ * (a 30 % grade is 17°, plus a few degrees of body roll or pitch) the cosine stays above 0.9.
+ */
+export const MIN_CONTACT_COSINE = 0.3;
 
 /** Body z axis in vehicle coordinates. */
 const UP_VEHICLE: Readonly<Vec3> = { x: 0, y: 0, z: 1 };
@@ -92,13 +110,17 @@ export class Suspension {
         this.hardpointWorld,
       );
       const hit = this.hit;
-      if (ground.castRay(hp, this.down, s.maxLength, hit)) {
+      const n = hit.normal;
+      if (
+        ground.castRay(hp, this.down, s.maxLength, hit) &&
+        up.x * n.x + up.y * n.y + up.z * n.z >= MIN_CONTACT_COSINE
+      ) {
         c.inContact = true;
         c.compression = s.maxLength - hit.distance;
         // The ray length d = h / (up·n), with h the hardpoint's height above the road plane;
         // dx/dt = -dd/dt = -(v·n) / (up·n), the axis' own turning neglected (second order).
+        // up·n ≥ MIN_CONTACT_COSINE, so the division stays bounded.
         const v = body.pointVelocityWorld(hp, this.pointVelocity);
-        const n = hit.normal;
         const cosine = up.x * n.x + up.y * n.y + up.z * n.z;
         c.compressionRate = -(v.x * n.x + v.y * n.y + v.z * n.z) / cosine;
         c.contactPoint.x = hit.point.x;

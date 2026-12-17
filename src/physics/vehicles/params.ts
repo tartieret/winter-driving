@@ -47,7 +47,11 @@ export interface VehicleParams {
   // Wheels
   /** Tire rolling radius, m. */
   rollingRadius: number;
-  /** Spin inertia of one front wheel, including its share of the driveline, kg·m². */
+  /**
+   * Spin inertia of one front wheel, kg·m²: wheel, tire, hub, brake disc and half-shaft. The
+   * engine and gearbox are not in it: the drivetrain reflects `engineInertia` through the engaged
+   * gear (times the squared overall ratio), which in first is far larger than the wheel itself.
+   */
   wheelInertiaFront: number;
   /** Spin inertia of one rear wheel, kg·m². */
   wheelInertiaRear: number;
@@ -91,6 +95,33 @@ export interface VehicleParams {
   shiftUpRpm: number;
   /** Automatic gearbox: shift down below this engine speed, rpm. */
   shiftDownRpm: number;
+  /**
+   * Spin inertia of the engine's rotating parts (crankshaft, flywheel, clutch input), kg·m², about
+   * the crankshaft. The drivetrain reflects it to the driven wheels through the engaged gear.
+   */
+  engineInertia: number;
+  /** Closed-throttle drag torque of the engine at idle speed, N·m (≥ 0, opposes rotation). */
+  engineDragTorqueAtIdle: number;
+  /**
+   * Closed-throttle drag torque at the rev limiter, N·m (≥ 0). Linear in engine speed between idle
+   * and the limiter: engine braking on the driven wheels.
+   */
+  engineDragTorqueAtRevLimit: number;
+  /**
+   * Launch clutch (no torque converter, spec 4.4): engine speed at which the clutch starts to take
+   * up drive when pulling away, rpm. Below it the clutch transmits nothing.
+   */
+  clutchEngageRpm: number;
+  /**
+   * Engine speed at which the launch clutch reaches its full torque capacity, rpm. The capacity
+   * rises linearly from 0 at `clutchEngageRpm`; the clutch slips while the torque across it
+   * exceeds the capacity and locks once the engine and gearbox input speeds meet.
+   */
+  clutchLockRpm: number;
+  /** Largest torque the launch clutch transmits, N·m, at the crankshaft. */
+  clutchTorqueCapacity: number;
+  /** Time a gear change takes, s, during which no drive torque reaches the wheels. */
+  shiftTime: number;
   /** Driven axle. The MVP sedan has an open front differential. */
   drivenAxle: 'front' | 'rear';
 

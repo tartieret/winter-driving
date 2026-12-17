@@ -6,7 +6,7 @@ import type { Vec3 } from './types';
 import { GRAVITY } from './units';
 
 const DT = 0.001;
-const I: Vec3 = { x: 550, y: 2500, z: 2400 };
+const I: Vec3 = { x: 550, y: 2200, z: 2400 };
 
 describe('RigidBody', () => {
   it('falls under gravity alone: v = g·t, x ≈ g·t²/2 (semi-implicit Euler)', () => {
@@ -62,8 +62,10 @@ describe('RigidBody', () => {
   it('conserves angular momentum and energy when tumbling freely', () => {
     const b = new RigidBody(1000, I);
     orientationFromEuler(0.3, -0.2, 0.4, b.orientation);
+    // Spin about all three axes, so every gyroscopic term of ω × (I·ω) is active. Pitch is the
+    // intermediate axis here (550 < 2200 < 2400), so its small part exchanges with the others.
     b.angularVelocity.x = 0.8;
-    b.angularVelocity.y = 0.05; // near the unstable intermediate axis
+    b.angularVelocity.y = 0.05;
     b.angularVelocity.z = 0.6;
     const momentum = () => {
       const w = b.angularVelocity;

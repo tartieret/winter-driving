@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { RigidBody } from './body';
-import { eulerFromOrientation, orientationFromEuler, vehicleToWorldVector } from './frames';
+import {
+  eulerFromOrientation,
+  orientationFromEuler,
+  vehicleToWorldPosition,
+  vehicleToWorldVector,
+} from './frames';
 import { FlatGround, PlaneGround, type GroundQuery } from './ground';
 import { copyQuat, lengthVec3, vec3 } from './math';
-import { Suspension } from './suspension';
+import { MIN_CONTACT_COSINE, Suspension } from './suspension';
 import type { Vec3 } from './types';
 import { GRAVITY } from './units';
 import { deriveChassis, type Chassis, type VehicleParams } from './vehicles/params';
@@ -172,6 +177,52 @@ describe('on a grade', () => {
     expect(Math.hypot(a.y, a.z) / (GRAVITY * Math.sin(theta))).toBeCloseTo(1, 3);
     expect(a.z).toBeGreaterThan(0);
     expect(Math.abs(car.body.position.x)).toBeLessThan(1e-9);
+  });
+});
+
+describe('grazing hits', () => {
+  /**
+   * A plane through a point 0.3 m straight below the front-left hardpoint of a level car, its normal
+   * tilted from vertical by `tilt` toward the car's left (world -X).
+   */
+  function steepFace(car: Car, tilt: number): PlaneGround {
+    const hp = vehicleToWorldPosition(
+      car.body.position,
+      car.body.orientation,
+      car.chassis.corners[0].hardpoint,
+      vec3(),
+    );
+    return new PlaneGround(
+      { x: hp.x, y: hp.y - 0.3, z: hp.z },
+      { x: -Math.sin(tilt), y: Math.cos(tilt), z: 0 },
+    );
+  }
+
+  it('ignores a face too steep for the suspension (up·n below the threshold)', () => {
+    const car = makeCar();
+    car.body.velocity.x = 3; // moving into the face: v·n ≠ 0
+    const tilt = (80 * Math.PI) / 180; // cosine 0.17
+    expect(Math.cos(tilt)).toBeLessThan(MIN_CONTACT_COSINE);
+    car.body.clearForces();
+    car.suspension.update(car.body, steepFace(car, tilt));
+    const fl = car.suspension.corners[0];
+    expect(fl.inContact).toBe(false);
+    expect(fl.load).toBe(0);
+    expect(fl.compressionRate).toBe(0);
+  });
+
+  it('keeps a steep but drivable face, with a bounded compression rate', () => {
+    const car = makeCar();
+    car.body.velocity.x = 3;
+    const tilt = (60 * Math.PI) / 180; // cosine 0.5
+    car.body.clearForces();
+    car.suspension.update(car.body, steepFace(car, tilt));
+    const fl = car.suspension.corners[0];
+    expect(fl.inContact).toBe(true);
+    expect(fl.compression).toBeCloseTo(car.chassis.corners[0].maxLength - 0.3, 12);
+    // dx/dt = -(v·n)/(up·n) = -(3·(-sin 60°))/cos 60°.
+    expect(fl.compressionRate).toBeCloseTo((3 * Math.sin(tilt)) / Math.cos(tilt), 9);
+    expect(Number.isFinite(fl.load)).toBe(true);
   });
 });
 
