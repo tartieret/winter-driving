@@ -1,0 +1,356 @@
+[
+  {
+    "number": 3,
+    "title": "Scaffold the app: Vite, strict TypeScript, lint, Vitest, Playwright",
+    "phase": "Setup",
+    "size": "M"
+  },
+  {
+    "number": 4,
+    "title": "Contract: vehicle state and driver input types",
+    "phase": "Setup",
+    "size": "S"
+  },
+  {
+    "number": 5,
+    "title": "Contract: physics worker message protocol",
+    "phase": "Setup",
+    "size": "S"
+  },
+  {
+    "number": 6,
+    "title": "Contract: scenario format for drills and roads",
+    "phase": "Setup",
+    "size": "S"
+  },
+  {
+    "number": 7,
+    "title": "Contract: replay record format",
+    "phase": "Setup",
+    "size": "S"
+  },
+  {
+    "number": 8,
+    "title": "Contract: surface parameters with sources",
+    "phase": "Setup",
+    "size": "S"
+  },
+  {
+    "number": 9,
+    "title": "Frame and unit conversions between ISO 8855 and the world frame",
+    "phase": "Physics",
+    "size": "S"
+  },
+  {
+    "number": 10,
+    "title": "Tire model: Magic Formula, load sensitivity and combined slip",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 11,
+    "title": "Transient slip with relaxation lengths and low-speed damping",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 12,
+    "title": "Sprung body, suspension corners and anti-roll bars",
+    "phase": "Physics",
+    "size": "L"
+  },
+  {
+    "number": 13,
+    "title": "Drivetrain, wheel spin and brakes",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 14,
+    "title": "Assemble the sedan and the fixed-step vehicle update",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 15,
+    "title": "ABS",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 16,
+    "title": "Traction control",
+    "phase": "Physics",
+    "size": "S"
+  },
+  {
+    "number": 17,
+    "title": "Electronic stability control",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 18,
+    "title": "Rapier world: road colliders, wheel ray casts and terrain",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 19,
+    "title": "Collision response with static objects",
+    "phase": "Physics",
+    "size": "S"
+  },
+  {
+    "number": 20,
+    "title": "Physics worker: fixed-step loop, snapshots and replay recorder",
+    "phase": "Physics",
+    "size": "M"
+  },
+  {
+    "number": 21,
+    "title": "Validation harness: scripted manoeuvres on test worlds",
+    "phase": "Validation",
+    "size": "M"
+  },
+  {
+    "number": 22,
+    "title": "Validate and calibrate braking: V1 to V5",
+    "phase": "Validation",
+    "size": "M"
+  },
+  {
+    "number": 23,
+    "title": "Validate handling: V6 to V9",
+    "phase": "Validation",
+    "size": "M"
+  },
+  {
+    "number": 24,
+    "title": "Validate hill start and standstill: V10 and V12",
+    "phase": "Validation",
+    "size": "S"
+  },
+  {
+    "number": 25,
+    "title": "Validate determinism, frame-rate independence and the physics budget",
+    "phase": "Validation",
+    "size": "M"
+  },
+  {
+    "number": 26,
+    "title": "Keyboard and gamepad input with visible smoothing",
+    "phase": "Client",
+    "size": "M"
+  },
+  {
+    "number": 27,
+    "title": "Mouse steering and remappable bindings",
+    "phase": "Client",
+    "size": "S"
+  },
+  {
+    "number": 28,
+    "title": "Three.js scene, generic sedan model and quality presets",
+    "phase": "Client",
+    "size": "M"
+  },
+  {
+    "number": 29,
+    "title": "Road and terrain mesh builder from scenario data",
+    "phase": "Client",
+    "size": "M"
+  },
+  {
+    "number": 30,
+    "title": "Interpolated rendering and cameras",
+    "phase": "Client",
+    "size": "M"
+  },
+  {
+    "number": 31,
+    "title": "App shell: boot, main loop and menus",
+    "phase": "Client",
+    "size": "M"
+  },
+  {
+    "number": 32,
+    "title": "Disclaimer, desktop-only notice and clear my data",
+    "phase": "Client",
+    "size": "S"
+  },
+  {
+    "number": 33,
+    "title": "HUD: grip meter, aid lights, inputs and heading inset",
+    "phase": "Client",
+    "size": "M"
+  },
+  {
+    "number": 34,
+    "title": "Audio cues and gamepad rumble",
+    "phase": "Client",
+    "size": "M"
+  },
+  {
+    "number": 35,
+    "title": "Scenario runtime: start state, run rules and run results",
+    "phase": "Drills",
+    "size": "M"
+  },
+  {
+    "number": 36,
+    "title": "Training area: pad, 100 m curve, lane-change lane and 8 % grade",
+    "phase": "Drills",
+    "size": "M"
+  },
+  {
+    "number": 37,
+    "title": "Drill 1: feel the grip",
+    "phase": "Drills",
+    "size": "S"
+  },
+  {
+    "number": 38,
+    "title": "Drill 2: ABS emergency stop",
+    "phase": "Drills",
+    "size": "S"
+  },
+  {
+    "number": 39,
+    "title": "Drill 3: ABS off",
+    "phase": "Drills",
+    "size": "S"
+  },
+  {
+    "number": 40,
+    "title": "Drill 4: gentle start on a hill",
+    "phase": "Drills",
+    "size": "S"
+  },
+  {
+    "number": 41,
+    "title": "Drill 5: too fast into a curve (understeer)",
+    "phase": "Drills",
+    "size": "S"
+  },
+  {
+    "number": 42,
+    "title": "Drill 6: lift-off in a curve (oversteer)",
+    "phase": "Drills",
+    "size": "S"
+  },
+  {
+    "number": 43,
+    "title": "Drill 7: overcorrection",
+    "phase": "Drills",
+    "size": "S"
+  },
+  {
+    "number": 44,
+    "title": "Mountain highway for free drive",
+    "phase": "Drills",
+    "size": "L"
+  },
+  {
+    "number": 45,
+    "title": "Coach events: skid onset, reaction, recovery, overcorrection, pumping",
+    "phase": "Coaching",
+    "size": "M"
+  },
+  {
+    "number": 46,
+    "title": "Scoring out of 100",
+    "phase": "Coaching",
+    "size": "M"
+  },
+  {
+    "number": 47,
+    "title": "Coaching messages and drill prompts with sources",
+    "phase": "Coaching",
+    "size": "S"
+  },
+  {
+    "number": 48,
+    "title": "Post-run screen: score, feedback and retry",
+    "phase": "Coaching",
+    "size": "S"
+  },
+  {
+    "number": 49,
+    "title": "Replay viewer and telemetry strip",
+    "phase": "Coaching",
+    "size": "L"
+  },
+  {
+    "number": 50,
+    "title": "Store best scores, settings and last replays",
+    "phase": "Coaching",
+    "size": "S"
+  },
+  {
+    "number": 51,
+    "title": "Record reference input traces for drills 1 to 7",
+    "phase": "Coaching",
+    "size": "S"
+  },
+  {
+    "number": 52,
+    "title": "Browser smoke tests on the full app",
+    "phase": "Ship",
+    "size": "M"
+  },
+  {
+    "number": 53,
+    "title": "Performance and download budget on the reference laptop",
+    "phase": "Ship",
+    "size": "M"
+  },
+  {
+    "number": 54,
+    "title": "Driver test round with the four personas",
+    "phase": "Ship",
+    "size": "M"
+  },
+  {
+    "number": 55,
+    "title": "Security review of the MVP",
+    "phase": "Ship",
+    "size": "S"
+  },
+  {
+    "number": 56,
+    "title": "Deploy workflow for the chosen static host",
+    "phase": "Ship",
+    "size": "S"
+  },
+  {
+    "number": 57,
+    "title": "Release QA and closed beta",
+    "phase": "Ship",
+    "size": "M"
+  },
+  {
+    "number": 58,
+    "title": "Phase 2: fresh snow, slush and black ice, with drill 8",
+    "phase": "Later",
+    "size": "L"
+  },
+  {
+    "number": 59,
+    "title": "Phase 2: drill 9, ESC on versus off",
+    "phase": "Later",
+    "size": "M"
+  },
+  {
+    "number": 60,
+    "title": "Phase 2: city hill, random events, night and falling snow",
+    "phase": "Later",
+    "size": "L"
+  },
+  {
+    "number": 61,
+    "title": "Phase 3: French translation",
+    "phase": "Later",
+    "size": "M"
+  }
+]

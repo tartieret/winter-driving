@@ -31,4 +31,18 @@ None yet.
 
 ## Blocked
 
-None yet.
+### B1. Hosting for the public site
+
+**Status:** Blocked, waits for the owner · **Date:** 2026-12-17 · **Issue:** #56
+
+- **Needed:** choose GitHub Pages (proposed, W8) or Cloudflare Pages, and enable it. Creating the
+  hosting is a hard stop (`docs/workflow.md`, section 10).
+- **Then:** the lead adds the deploy workflow and records the choice in `docs/decisions.md`.
+
+### B2. Release QA and closed beta
+
+**Status:** Blocked, waits for the owner · **Date:** 2026-12-17 · **Issue:** #57
+
+- **Needed:** the owner runs `docs/release-qa.md` and invites the closed beta (drivers who have
+  taken a skid-control course; spec, section 14, question 2).
+- **Then:** the lead turns the feedback into issues or decision log entries.
