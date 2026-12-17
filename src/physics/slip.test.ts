@@ -5,10 +5,12 @@ import {
   KAPPA_MIN,
   LOW_SPEED_DAMPING_SPEED,
   SIGMA_MIN,
+  carryCarcassDeflection,
   createRelaxationLengths,
   createTransientSlip,
   lowSpeedDampingWeight,
   lowSpeedSlip,
+  lowSpeedSpinDampingRate,
   magicFormulaSlope,
   relaxationLengths,
   resetTransientSlip,
@@ -327,6 +329,33 @@ describe('stepTireSlip', () => {
     }
   });
 
+  it('unloads a combined slide in the direction s moves, with the current relaxation lengths', () => {
+    // A combined slide on snow (s = √2, past the peak) where the motion spins the wheel up
+    // (κ' toward one peak) and swings the slip angle back hard (α' toward minus two peaks). Past
+    // the peak both current lengths are at the floor, so s falls: the carcass unloads. Weighted by
+    // the zero-slip lengths instead (σy0 about three times σx0 on snow), the same motion reads as
+    // loading and the slide would go on (the case the #14 review fixed).
+    const surface = SURFACES.packedSnow;
+    const kappaPeak = surface.longitudinalPeakSlip;
+    const alphaPeak = surface.lateralPeakSlipAngle;
+    const s: TransientSlip = { kappa: kappaPeak, alpha: alphaPeak };
+    const L = relaxationLengths(surface, FZ_FRONT, FZ_FRONT, CX, CY, s, createRelaxationLengths());
+    expect(L.sigmaX).toBe(SIGMA_MIN);
+    expect(L.sigmaY).toBe(SIGMA_MIN);
+    const Vx = 1;
+    const ux = kappaPeak * Vx; // ω·R - Vx
+    const uy = -2 * alphaPeak * Vx; // -Vy
+    const rate = (sx: number, sy: number) => ux / (sx * kappaPeak) + uy / (sy * alphaPeak);
+    expect(rate(L.sigmaX, L.sigmaY)).toBeLessThan(0); // current lengths: unloading
+    expect(rate(L.sigmaX0, L.sigmaY0)).toBeGreaterThan(0); // zero-slip lengths: loading
+    stepTireSlip(s, Vx, -uy, (Vx + ux) / R, R, surface, FZ_FRONT, FZ_FRONT, CX, CY, DT, L);
+    // Unloaded onto the rising side: both states scaled back together, then relaxed 1 mm over the
+    // rising-side lengths. A slide left alone would keep κ' at its peak (κ' already equals the
+    // kinematic slip) and only swing α' over the 2 mm floor length.
+    expect(s.kappa).toBeLessThan(0.9 * kappaPeak);
+    expect(Math.hypot(s.kappa / kappaPeak, s.alpha / alphaPeak)).toBeLessThanOrEqual(1);
+  });
+
   it('zeroes the states off the ground, and is deterministic and allocation-free', () => {
     const s = { kappa: 0.1, alpha: 0.1 };
     const L = createRelaxationLengths();
@@ -592,4 +621,98 @@ describe('a quarter car after a slide ends, on flat ground', () => {
       });
     }
   }
+});
+
+describe('carryCarcassDeflection', () => {
+  const force = (surface: SurfaceParams, Fz: number, st: TransientSlip) =>
+    computeTireForces(surface, Fz, FZ_FRONT, st.kappa, st.alpha, createTireForces());
+  const lengthsAt = (surface: SurfaceParams, Fz: number, st: TransientSlip) =>
+    relaxationLengths(surface, Fz, FZ_FRONT, CX, CY, st, createRelaxationLengths());
+
+  it('keeps the carcass force through a load change at small slip, on each surface', () => {
+    for (const id of ['dryAsphalt', 'packedSnow'] as const) {
+      const surface = SURFACES[id];
+      for (const ratio of [0.6, 0.8, 1.25, 1.6]) {
+        const st: TransientSlip = { kappa: 0.002, alpha: -0.003 };
+        const before = force(surface, FZ_FRONT, st);
+        const previous = lengthsAt(surface, FZ_FRONT, st);
+        carryCarcassDeflection(st, surface, ratio * FZ_FRONT, FZ_FRONT, CX, CY, previous);
+        const after = force(surface, ratio * FZ_FRONT, st);
+        expect(after.fx / before.fx).toBeCloseTo(1, 2);
+        expect(after.fy / before.fy).toBeCloseTo(1, 2);
+      }
+    }
+  });
+
+  it('keeps the force when the surface changes under a deflected tire', () => {
+    const st: TransientSlip = { kappa: 0.001, alpha: 0.002 };
+    const before = force(SURFACES.packedSnow, FZ_FRONT, st);
+    const previous = lengthsAt(SURFACES.packedSnow, FZ_FRONT, st);
+    carryCarcassDeflection(st, SURFACES.dryAsphalt, FZ_FRONT, FZ_FRONT, CX, CY, previous);
+    const after = force(SURFACES.dryAsphalt, FZ_FRONT, st);
+    expect(after.fx / before.fx).toBeCloseTo(1, 2);
+    expect(after.fy / before.fy).toBeCloseTo(1, 2);
+  });
+
+  it('stops at the peak when the new load cannot hold the force, and leaves a slide alone', () => {
+    const surface = SURFACES.packedSnow;
+    const st: TransientSlip = { kappa: 0.8 * surface.longitudinalPeakSlip, alpha: 0 };
+    const previous = lengthsAt(surface, FZ_FRONT, st);
+    carryCarcassDeflection(st, surface, 0.3 * FZ_FRONT, FZ_FRONT, CX, CY, previous);
+    expect(st.kappa).toBeCloseTo(surface.longitudinalPeakSlip, 12);
+    const slide: TransientSlip = { kappa: -1, alpha: 0.2 };
+    carryCarcassDeflection(slide, surface, 0.5 * FZ_FRONT, FZ_FRONT, CX, CY, previous);
+    expect(slide).toEqual({ kappa: -1, alpha: 0.2 });
+    const none = createTransientSlip();
+    carryCarcassDeflection(none, surface, FZ_FRONT, FZ_FRONT, CX, CY, createRelaxationLengths());
+    expect(none).toEqual({ kappa: 0, alpha: 0 });
+  });
+
+  it('stops a braked quarter car on a snow grade from creeping while its load swings', () => {
+    // PR #85 review: with the load forced ±20 to 40 % at 1.5 Hz the V12 quarter car kept creeping
+    // when the states were slips (the rest point of the tire spring moved with the load). Here,
+    // with the wheel held: about 0.08 mm/s as slips, 50 times less when the deflection carries.
+    const run = (carry: boolean) => {
+      const surface = SURFACES.packedSnow;
+      const theta = Math.atan(0.08);
+      const m = (SEDAN.mass * SEDAN.frontLoadShare) / 2;
+      const Fz0 = m * GRAVITY * Math.cos(theta);
+      const slip = createTransientSlip();
+      const damped = createTransientSlip();
+      const L = createRelaxationLengths();
+      const tire = createTireForces();
+      let v = 0;
+      let x = 0;
+      let xAt10 = 0;
+      for (let i = 0; i < 30000; i++) {
+        const Fz = Fz0 * (1 + 0.4 * Math.sin(2 * Math.PI * 1.5 * i * DT));
+        if (carry) carryCarcassDeflection(slip, surface, Fz, Fz0, CX, CY, L);
+        // The wheel is held by its brake: ω = 0.
+        stepTireSlip(slip, v, 0, 0, R, surface, Fz, Fz0, CX, CY, DT, L);
+        lowSpeedSlip(slip, v, 0, 0, R, surface, L, TAU, damped);
+        computeTireForces(surface, Fz, Fz0, damped.kappa, 0, tire);
+        v += (DT * (tire.fx - m * GRAVITY * Math.sin(theta))) / m;
+        x += DT * v;
+        if (i === 9999) xAt10 = x;
+      }
+      return Math.abs(x - xAt10) / 20; // mean creep speed over the last 20 s, m/s
+    };
+    const slips = run(false);
+    const deflections = run(true);
+    expect(slips).toBeGreaterThan(5e-5);
+    expect(deflections).toBeLessThan(5e-6);
+    expect(deflections).toBeLessThan(slips / 20);
+  });
+});
+
+describe('lowSpeedSpinDampingRate', () => {
+  it('is the low-speed damper on the spin, Cc,x·w·τ·R², and zero off the ground or at speed', () => {
+    expect(lowSpeedSpinDampingRate(0, R, CX, TAU, FZ_REAR)).toBeCloseTo(CX * TAU * R * R, 9);
+    expect(lowSpeedSpinDampingRate(0.25, R, CX, TAU, FZ_REAR)).toBeCloseTo(
+      0.5 * CX * TAU * R * R,
+      9,
+    );
+    expect(lowSpeedSpinDampingRate(LOW_SPEED_DAMPING_SPEED, R, CX, TAU, FZ_REAR)).toBe(0);
+    expect(lowSpeedSpinDampingRate(0, R, CX, TAU, 0)).toBe(0);
+  });
 });

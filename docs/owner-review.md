@@ -468,6 +468,70 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values there; `src/physics/slip.test.ts` checks the relaxation
   lengths, the settling on a slope, the rebound after a slide and the chatter margin.
 
+### R15. Assembled car: steering, wheel frame, settled start and behaviour the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #14 ·
+**PR:** #87
+
+- **Decided:**
+  - **Steering.** Both front wheels turn by the same angle, steer × 35° (no Ackermann geometry);
+    the steering wheel turns 15 times as far, ±525° at full lock (spec 4.4).
+  - **Tire frame and forces.** Each tire's frame lies in the road plane under it: x along the
+    wheel's heading projected onto the road, y to its left. The slips come from the wheel centre's
+    velocity in that frame (spec 4.2); the tire force acts at the contact point, in the road plane
+    (with the load, R8).
+  - **Aerodynamic drag** acts at the centre of gravity against the motion, ½·ρ·Cd·A·v² with
+    ρ = 1.225 kg/m³ (sea level, 15 °C) and Cd·A = 0.65 m² (spec 4.4). No lift.
+  - **Carcass deflection across load changes.** When the load or the surface under a tire changes,
+    its slip states are rescaled so its deflection, and so its force, carries over (a carcass at a
+    given deflection pushes the same whatever the load); if the new load cannot hold that force,
+    the tire slides at its peak. This removes the creep a swinging load caused on a braked car on a
+    slope (PR #85 review), in its small-slip, linear form.
+  - **Low-speed tire damping on the wheel spin** is integrated implicitly (the wheel update adds
+    dt times the damper rate to the wheel's inertia for the step). At the 2 ms fallback step a
+    free rear wheel otherwise flipped its spin every step; now it settles at 1 and 2 ms alike. The
+    damping time stays 0.02 s (R11).
+  - **Settled start.** `settleVehicle` stands the car on the road under it, aligned with the road,
+    and lets it sink onto its springs and tires with every wheel braked, damping its velocities
+    each step for 3 s (a start-up solve, never applied during a run). It then sets every velocity
+    to zero, starts the brakes at the pressure the run asks for, and gives the car its start speed
+    (a moving start rolls freely with undeflected tires). On an 8 % snow grade with the brake at
+    0.5 the car then holds still from the first step: in the test, under 1 µm/s and 1 µm over 60 s
+    (spec 11 V12: under 1 mm/s throughout, under 1 cm). This is the preloaded start R11 asked for.
+  - **Gear changes after a long lock** (amends R12, "During a shift"). The gearbox re-checks the
+    gear every step of a shift, not only at its end, and moves the engine toward the new gear's
+    speed but never past the upshift point at the current pedal (the limiter in sixth). After a
+    four-wheel lock of 2 to 4 s on snow, released with the throttle closed, the engine now stays at
+    or under 3000 rpm; before, it flared to between 3100 and 4700 rpm.
+  - **Yaw rate target** (spec 4.5, `VehicleState.yawRateTarget`). The understeer gradient K of
+    the linear bicycle model is computed from the car: each axle's cornering stiffness at its
+    static load on dry asphalt. With the same tire on every corner and the load sensitivity
+    referred to each corner's own static load (spec 4.2), that gives K = 0. ESC's friction estimate
+    starts at 1.0 until ESC (#17) measures its own.
+- **Observation for calibration (V7, not changed here):** the assembled car understeers, but only
+  a little in the linear range. On dry asphalt at a fixed steering input, the steer beyond the
+  geometric angle L/R grows by about 0.07°/g between 0.1 and 0.35 g and 0.23°/g between 0.35 and
+  0.55 g. The understeer comes from the front drive force and load transfer, not from the axles'
+  cornering stiffness (see the yaw rate target above). If V7 or the driver tests want more, the
+  levers are: refer the load sensitivity to one nominal tire load instead of each corner's static
+  load (the heavier front tires then have less grip per newton), or give the front and rear tires
+  different lateral shapes. Both are spec 4.2 and 4.3 changes for the validation issue.
+- **Still open:** the second half of spec 11 V10 (full throttle with TCS off accelerates less than
+  gentle throttle on an 8 % snow grade) does not hold without TCS: after 8 s, 8.4 m/s at full
+  throttle against 6.2 m/s at 0.3. It belongs with TCS (#16) or a tire calibration.
+- **Alternatives:** Ackermann steering (no driver would notice at drill speeds; adds a geometry
+  parameter); tire velocities at the contact point (a body roll rate would then show as lateral
+  slip); scaling the damping time with the step instead of an implicit update (halves the damping
+  at 2 ms); starting runs from an undeflected tire (the car sags onto its tires at about 2 cm/s,
+  failing V12's "throughout").
+- **Why:** each follows the spec where it speaks and the simplest physical model where it does not;
+  none adds grip or acts on the car during a run.
+- **Where:** `src/physics/vehicle.ts` (`AIR_DENSITY`, `INITIAL_FRICTION_ESTIMATE`,
+  `understeerGradient`, `settleVehicle`), `src/physics/slip.ts` (`carryCarcassDeflection`,
+  `lowSpeedSpinDampingRate`), `src/physics/drivetrain.ts` (shifting branch of `Drivetrain.step`).
+- **To reverse:** change them there; `src/physics/vehicle.test.ts`, `slip.test.ts` and
+  `drivetrain.test.ts` check each behaviour.
+
 ## Blocked
 
 ### B1. Hosting for the public site

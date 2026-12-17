@@ -45,9 +45,10 @@ export const SEDAN: Readonly<VehicleParams> = {
   tireCarcassStiffnessLat: 250_000, // N/m
   // (estimate, calibration) Low-speed damping time τ: a damper of rate τ·Cc beside the carcass
   // spring, the same on every surface (damping ratio about 0.3 for a corner mass on the
-  // longitudinal carcass). On a wheel's spin it acts against the equivalent mass I/R²; with an
-  // explicit spin update at 1 ms the decay factor per step is τ·Cc,x·R²·dt/I, 0.73 front and 0.97
-  // rear at 0.02 s, so a free wheel does not chatter (above 1 it would alternate sign each step).
+  // longitudinal carcass). On a wheel's spin it acts against the equivalent mass I/R², with an
+  // explicit decay factor per step of τ·Cc,x·R²·dt/I (0.97 rear at 1 ms, 1.94 at 2 ms, where a
+  // free wheel would flip its spin every step); the vehicle integrates it implicitly
+  // (../vehicle, ../drivetrain), so it is stable at any step (owner-review R15).
   lowSpeedSlipDampingTime: 0.02,
 
   suspensionFrequencyFront: 1.4, // Hz (spec 4.4, calibration)

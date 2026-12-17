@@ -14,8 +14,8 @@
  *   ABS releases with a target below the current pressure, holds with the current pressure
  *   (`pressure[wheel]`) as the target, and builds again toward the pedal. TCS and ESC build pressure
  *   on a wheel with any pedal position. The hydraulic rate limit applies to every target.
- * - `clearOverrides()` hands every wheel back to the pedal. The aids call it, then set their
- *   overrides, once per step before `update`.
+ * - `clearOverrides()` hands every wheel back to the pedal. The vehicle calls it once per step,
+ *   before the aids set their overrides and before `update` (./aids/hook).
  *
  * With every aid off nothing calls `setOverride`: the pedal alone sets the pressure (spec 4.5, "off
  * means off").

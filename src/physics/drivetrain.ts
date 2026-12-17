@@ -43,10 +43,12 @@
  * (`validateShiftSchedule`); at a steady pedal a shift is not reversed within `minTimeInGear`
  * (no 1-2-1-2 cycling on a climb), except an upshift after a downshift made while braking. A shift
  * takes `shiftTime`, during which no torque crosses the gearbox and the gearbox controls the engine
- * speed, moving it linearly toward the new gear's speed, never past the rev limit (as a real
- * automatic does with spark retard and its clutches). At the end the gearbox checks the gear again:
- * if the driven wheels would put the engine past the upshift point, it shifts up instead of
- * locking; otherwise the launch clutch locks.
+ * speed, moving it linearly toward the new gear's speed, never past the upshift point at the
+ * current pedal (the rev limit in top gear), as a real automatic does with spark retard and its
+ * clutches. Every step of the shift the gearbox checks the gear again: if the driven wheels would
+ * put the engine past the upshift point (they spun up, or the brake was released after a lock long
+ * enough to drop the box to first), it shifts on into the gear that keeps it under that point;
+ * at the end the launch clutch locks.
  *
  * **Open differential.** Equal torque to both driven wheels, which spin freely at different rates.
  *
@@ -126,6 +128,10 @@ export const ROAD_SPEED_HOLD_DECELERATION = 1.2 * GRAVITY;
 const at = (values: ArrayLike<number>, i: number): number => values[i] ?? NaN;
 
 const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
+
+/** Inertia added to a wheel for the implicit spin damping, kg·m² (`Drivetrain.step`). */
+const extraInertia = (rates: ArrayLike<number> | undefined, i: number, dt: number): number =>
+  rates ? dt * at(rates, i) : 0;
 
 /** Full-throttle engine torque at an engine speed, N·m: the curve, linear between points, flat outside. */
 export function fullThrottleTorque(p: Readonly<VehicleParams>, engineRpm: number): number {
@@ -412,6 +418,12 @@ export class Drivetrain {
    *   opposing spin)
    * @param brakeTorque brake torque per wheel, N·m, ≥ 0 (./brakes)
    * @param dt step, s
+   * @param spinDampingRate per wheel, the rate of a rotary damper on the wheel's spin that the
+   *   tire forces already contain, N·m·s/rad, ≥ 0 (the low-speed tire damping, ../slip
+   *   `lowSpeedSpinDampingRate`; default none). The tire force was computed at the spin of the step's
+   *   start; integrating that damper explicitly flips a light wheel's spin every step once
+   *   dt·rate/I passes 1. Adding dt·rate to the wheel's inertia for this step is the linearised
+   *   backward Euler step of the damper: the same impulse over a heavier wheel, never an overshoot.
    */
   step(
     throttle: number,
@@ -420,6 +432,7 @@ export class Drivetrain {
     rollingResistance: ArrayLike<number>,
     brakeTorque: ArrayLike<number>,
     dt: number,
+    spinDampingRate?: ArrayLike<number>,
   ): void {
     const p = this.params;
     const R = p.rollingRadius;
@@ -430,7 +443,7 @@ export class Drivetrain {
       const i = k === 0 ? this.f0 : this.f1;
       spin[i] = integrateWheelSpin(
         at(spin, i),
-        this.freeInertia,
+        this.freeInertia + extraInertia(spinDampingRate, i, dt),
         -at(fx, i) * R,
         at(brakeTorque, i) + at(rollingResistance, i) * R,
         dt,
@@ -500,6 +513,8 @@ export class Drivetrain {
     const G = overallRatio(p, this.gear);
     const Ie = p.engineInertia;
     const Iw = this.drivenInertia;
+    const Iw0 = Iw + extraInertia(spinDampingRate, d0, dt);
+    const Iw1 = Iw + extraInertia(spinDampingRate, d1, dt);
     const rpm = radiansPerSecondToRpm(this.engineSpeed);
     const Te = engineTorque(p, rpm, throttle, torqueCut);
     const pair = this.pair;
@@ -510,25 +525,34 @@ export class Drivetrain {
       // speed (never below idle) by the end of the shift.
       pair.spin0 = s0;
       pair.spin1 = s1;
-      integrateWheelPair(pair, Iw, 0, Iw, tq0, tq1, res0, res1, dt);
+      integrateWheelPair(pair, Iw0, 0, Iw1, tq0, tq1, res0, res1, dt);
       spin[d0] = pair.spin0;
       spin[d1] = pair.spin1;
       // Ends after exactly shiftTime / dt steps, not one more for a rounding residue.
       this.shiftTimeLeft -= dt;
       if (this.shiftTimeLeft < 1e-6 * dt) this.shiftTimeLeft = 0;
       const carrier = 0.5 * (pair.spin0 + pair.spin1);
-      const synced = G * carrier;
-      const target = Math.min(Math.max(synced, this.idleSpeed), this.revLimitSpeed);
-      const progress = 1 - this.shiftTimeLeft / p.shiftTime;
-      this.engineSpeed =
-        this.shiftStartEngineSpeed + (target - this.shiftStartEngineSpeed) * progress;
-      if (this.shiftTimeLeft === 0) {
-        this.revMatching = false;
-        // Check the gear again before locking: if the driven wheels would put the engine past the
-        // upshift point (they spun up during the shift), shift up instead.
-        const g = this.gearUnderUpshift(carrier, throttle);
-        if (g !== this.gear) this.startShift(g, throttle, false);
-        else this.clutchLocked = synced >= this.idleSpeed && synced <= this.revLimitSpeed;
+      // Check the gear every step of the shift, not only at its end: if the driven wheels would
+      // put the engine past the upshift point (they spun up during the shift, or the brake was
+      // released after a long lock that dropped the box to first), shift on into the gear that
+      // keeps it under that point, from the engine speed reached so far.
+      const g = this.gearUnderUpshift(carrier, throttle);
+      if (g !== this.gear) {
+        this.startShift(g, throttle, false);
+      } else {
+        // The engine target never passes the upshift point (the rev limit in top gear, which has
+        // no gear above it), so a closed-throttle shift never flares the engine.
+        const synced = G * carrier;
+        const top = this.gear >= p.gearRatios.length;
+        const cap = top ? this.revLimitSpeed : rpmToRadiansPerSecond(upshiftRpm(p, throttle));
+        const target = Math.min(Math.max(synced, this.idleSpeed), Math.max(cap, this.idleSpeed));
+        const progress = 1 - this.shiftTimeLeft / p.shiftTime;
+        this.engineSpeed =
+          this.shiftStartEngineSpeed + (target - this.shiftStartEngineSpeed) * progress;
+        if (this.shiftTimeLeft === 0) {
+          this.revMatching = false;
+          this.clutchLocked = synced >= this.idleSpeed && synced <= this.revLimitSpeed;
+        }
       }
     } else {
       // A slipping clutch has its launch capacity; a locked one also holds on the gearbox speed.
@@ -546,7 +570,7 @@ export class Drivetrain {
         pair.spin0 = s0;
         pair.spin1 = s1;
         const drive = 0.5 * G * Te;
-        integrateWheelPair(pair, Iw + J, J, Iw + J, drive + tq0, drive + tq1, res0, res1, dt);
+        integrateWheelPair(pair, Iw0 + J, J, Iw1 + J, drive + tq0, drive + tq1, res0, res1, dt);
         const engineNext = G * 0.5 * (pair.spin0 + pair.spin1);
         const needed = Te - (Ie * (engineNext - this.engineSpeed)) / dt;
         if (Math.abs(needed) <= capacity) {
@@ -567,7 +591,7 @@ export class Drivetrain {
         const drive = 0.5 * G * clutchTorque;
         pair.spin0 = s0;
         pair.spin1 = s1;
-        integrateWheelPair(pair, Iw, 0, Iw, drive + tq0, drive + tq1, res0, res1, dt);
+        integrateWheelPair(pair, Iw0, 0, Iw1, drive + tq0, drive + tq1, res0, res1, dt);
         let engine = Math.max(this.engineSpeed + (dt * (Te - clutchTorque)) / Ie, 0);
         const carrier = 0.5 * (pair.spin0 + pair.spin1);
         const after = engine - G * carrier;
