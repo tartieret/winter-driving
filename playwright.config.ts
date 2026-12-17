@@ -1,9 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
+import { loadEnv } from 'vite';
 
-// The preview port comes from the worktree's .env (docs/workflow.md, section 5).
-const port = Number(process.env.PREVIEW_PORT ?? 4173);
+// The preview port comes from the worktree's .env (docs/workflow.md, section 5), so a run never
+// reuses another worktree's preview server.
+const env = { ...loadEnv('production', process.cwd(), ''), ...process.env };
+const port = Number(env.PREVIEW_PORT ?? 4173);
 // A machine with a preinstalled Chromium of another Playwright version can point to it.
-const executablePath = process.env.PW_CHROMIUM_PATH;
+const executablePath = env.PW_CHROMIUM_PATH;
 
 export default defineConfig({
   testDir: 'tests/e2e',

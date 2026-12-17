@@ -57,7 +57,7 @@ npm run lint         # ESLint + Prettier check (npm run format fixes formatting)
 npm run typecheck    # tsc --noEmit
 npm test             # Vitest, including the physics validation suite
 npm run build        # typecheck, then the production build into dist/
-npm run test:e2e     # Playwright smoke tests against a production preview (PREVIEW_PORT, default 4173)
+npm run test:e2e     # Playwright smoke tests against a production preview (PREVIEW_PORT in .env, default 4173)
 ```
 
 Playwright needs its Chromium (`npx playwright install chromium`). On a machine with a

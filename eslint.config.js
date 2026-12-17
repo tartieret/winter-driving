@@ -30,7 +30,20 @@ export default tseslint.config(
           ],
         },
       ],
-      'no-restricted-globals': ['error', 'window', 'document', 'performance', 'Date'],
+      'no-restricted-globals': [
+        'error',
+        'window',
+        'self',
+        'globalThis',
+        'document',
+        'navigator',
+        'performance',
+        'Date',
+        'setTimeout',
+        'setInterval',
+        'requestAnimationFrame',
+        'postMessage',
+      ],
       'no-restricted-properties': [
         'error',
         {
