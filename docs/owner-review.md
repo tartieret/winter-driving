@@ -110,7 +110,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R6. Sedan parameters the spec does not set
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
-**PR:** see the PR for issue #12
+**PR:** #80
 
 - **Decided:** starting values, all calibration, for what spec 4.4 leaves open: roll inertia
   550 kg·m²; pitch inertia 2500 kg·m² (close to mass times the two axle distances, so the front and
@@ -131,7 +131,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R7. Suspension load acts along the road normal at the contact point
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
-**PR:** see the PR for issue #12
+**PR:** #80
 
 - **Decided:** each corner's compression is measured along the suspension axis (spec 4.1), and the
   resulting load pushes on the body at the tire's contact point, along the road's normal, as the
