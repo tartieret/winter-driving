@@ -105,7 +105,11 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
   - lateral: `σy · dα'/dt + |Vx| · α' = -Vy`
 
   where `Vx` and `Vy` are the wheel centre velocity in the wheel frame, `ω` the spin rate and `R`
-  the rolling radius. Below 0.5 m/s a damping term keeps the car still on a slope with the brake
+  the rolling radius. The relaxation length is the slip curve's local slope over the tire's
+  carcass stiffness (Pacejka, chapter 7), so it depends on the surface, the load and the slip, and
+  falls to a small floor at the peak; when a slide ends, the carcass unloads elastically from the
+  force it held, so the stored deflection never exceeds the one at the friction limit
+  (owner-review R11). Below 0.5 m/s a damping term keeps the car still on a slope with the brake
   held (V12).
 - **Pure slip forces:** the Magic Formula, `F = D·sin(C·atan(B·x - E·(B·x - atan(B·x))))`, with
   one set of `B, C, E` per surface for longitudinal and one for lateral force.

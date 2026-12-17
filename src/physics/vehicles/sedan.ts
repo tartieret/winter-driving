@@ -34,18 +34,20 @@ export const SEDAN: Readonly<VehicleParams> = {
   wheelInertiaFront: 1.2,
   wheelInertiaRear: 0.9, // kg·m² (spec 4.4, calibration)
 
-  // (estimate, calibration) Relaxation lengths of a passenger car tire: the longitudinal one is
-  // shorter than the lateral one, typically 0.1 to 0.3 m against 0.3 to 0.6 m (Pacejka, Tire and
-  // Vehicle Dynamics, 3rd ed., chapter 7). With them a braked sedan on packed snow and an 8 %
-  // grade sags about 7 mm downhill onto its tires (spec V12 allows 1 cm).
-  relaxationLengthLong: 0.2,
-  relaxationLengthLat: 0.4,
-  // (estimate, calibration) Low-speed damping time τ. Its damper rate on a wheel's spin is
-  // C·τ/σx (C the slip stiffness, about 80 kN per unit slip for a front tire on dry asphalt)
-  // against the wheel's equivalent mass I/R² (11 kg). With an explicit spin update at 1 ms, a
-  // free front wheel on dry asphalt chatters from about τ = 0.05 s at its static load, half that
-  // at twice the load (hard braking), so 0.02 s keeps a margin. On snow it settles a braked car
-  // rocking on its tires (about 2 Hz) within about 2.5 s (src/physics/slip.test.ts).
+  // (estimate, calibration) Carcass stiffnesses, from which the relaxation lengths follow as the
+  // slip stiffness over the carcass stiffness (Pacejka, Tire and Vehicle Dynamics, 3rd ed.,
+  // chapter 7; src/physics/slip.ts). Chosen so that on dry asphalt at the static load the zero-slip
+  // relaxation lengths sit in the usual passenger tire range (0.1 to 0.3 m long, 0.3 to 0.6 m
+  // lateral): σx0 0.20 m front and 0.13 m rear, σy0 0.46 m front and 0.30 m rear. On packed snow
+  // (slip curves about 5 times less steep) they are 0.04 and 0.13 m front. The deflection at the
+  // friction limit, μ·Fz/Cc, is about 1.0 cm long and 1.6 cm lateral on dry asphalt for a front tire.
+  tireCarcassStiffnessLong: 400_000, // N/m
+  tireCarcassStiffnessLat: 250_000, // N/m
+  // (estimate, calibration) Low-speed damping time τ: a damper of rate τ·Cc beside the carcass
+  // spring, the same on every surface (damping ratio about 0.3 for a corner mass on the
+  // longitudinal carcass). On a wheel's spin it acts against the equivalent mass I/R²; with an
+  // explicit spin update at 1 ms the decay factor per step is τ·Cc,x·R²·dt/I, 0.73 front and 0.97
+  // rear at 0.02 s, so a free wheel does not chatter (above 1 it would alternate sign each step).
   lowSpeedSlipDampingTime: 0.02,
 
   suspensionFrequencyFront: 1.4, // Hz (spec 4.4, calibration)
