@@ -69,7 +69,7 @@ describe('validateScenario: valid data', () => {
 });
 
 describe('validateScenario: invalid data', () => {
-  it.each([null, 42, 'scenario', [], new Map()])('rejects a non-object (%s)', (value) => {
+  it.each([[null], [42], ['scenario'], [[]], [new Map()]])('rejects a non-object (%o)', (value) => {
     const errors = errorsOf(value);
     expect(errors[0]?.path).toBe('');
   });
