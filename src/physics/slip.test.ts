@@ -329,6 +329,33 @@ describe('stepTireSlip', () => {
     }
   });
 
+  it('unloads a combined slide in the direction s moves, with the current relaxation lengths', () => {
+    // A combined slide on snow (s = √2, past the peak) where the motion spins the wheel up
+    // (κ' toward one peak) and swings the slip angle back hard (α' toward minus two peaks). Past
+    // the peak both current lengths are at the floor, so s falls: the carcass unloads. Weighted by
+    // the zero-slip lengths instead (σy0 about three times σx0 on snow), the same motion reads as
+    // loading and the slide would go on (the case the #14 review fixed).
+    const surface = SURFACES.packedSnow;
+    const kappaPeak = surface.longitudinalPeakSlip;
+    const alphaPeak = surface.lateralPeakSlipAngle;
+    const s: TransientSlip = { kappa: kappaPeak, alpha: alphaPeak };
+    const L = relaxationLengths(surface, FZ_FRONT, FZ_FRONT, CX, CY, s, createRelaxationLengths());
+    expect(L.sigmaX).toBe(SIGMA_MIN);
+    expect(L.sigmaY).toBe(SIGMA_MIN);
+    const Vx = 1;
+    const ux = kappaPeak * Vx; // ω·R - Vx
+    const uy = -2 * alphaPeak * Vx; // -Vy
+    const rate = (sx: number, sy: number) => ux / (sx * kappaPeak) + uy / (sy * alphaPeak);
+    expect(rate(L.sigmaX, L.sigmaY)).toBeLessThan(0); // current lengths: unloading
+    expect(rate(L.sigmaX0, L.sigmaY0)).toBeGreaterThan(0); // zero-slip lengths: loading
+    stepTireSlip(s, Vx, -uy, (Vx + ux) / R, R, surface, FZ_FRONT, FZ_FRONT, CX, CY, DT, L);
+    // Unloaded onto the rising side: both states scaled back together, then relaxed 1 mm over the
+    // rising-side lengths. A slide left alone would keep κ' at its peak (κ' already equals the
+    // kinematic slip) and only swing α' over the 2 mm floor length.
+    expect(s.kappa).toBeLessThan(0.9 * kappaPeak);
+    expect(Math.hypot(s.kappa / kappaPeak, s.alpha / alphaPeak)).toBeLessThanOrEqual(1);
+  });
+
   it('zeroes the states off the ground, and is deterministic and allocation-free', () => {
     const s = { kappa: 0.1, alpha: 0.1 };
     const L = createRelaxationLengths();

@@ -313,6 +313,36 @@ describe('the assembled sedan', () => {
       expect(seen?.input.aids.tcs).toBe(true);
     });
 
+    it('gives the aids the lateral speed each step, for ESC’s body slip rule', () => {
+      // A slide on snow (hard steer at 60 km/h, a turn that slides): the sensors read the velocity
+      // at the start of each step, which is the state the previous step published.
+      let lateral = Number.NaN;
+      let forward = Number.NaN;
+      const aids: DriverAids = {
+        reset() {},
+        update(sensors: Readonly<AidsSensors>) {
+          lateral = sensors.lateralSpeed;
+          forward = sensors.forwardSpeed;
+        },
+      };
+      const ground = new FlatGround(0, 'packedSnow');
+      const v = settled(ground, kmhToMetresPerSecond(60), 0, aids);
+      let largest = 0;
+      for (let k = 0; k < 3000; k++) {
+        const before = { x: v.state.velocity.x, y: v.state.velocity.y };
+        stepVehicle(v, input({ steer: 0.5 }), DT, ground);
+        expect(lateral).toBe(before.y);
+        expect(forward).toBe(before.x);
+        largest = Math.max(largest, Math.abs(Math.atan2(lateral, Math.abs(forward))));
+      }
+      // The estimate gives the body slip angle the state reports, so ESC can test it (spec 4.5).
+      expect(largest).toBeGreaterThan((2 * Math.PI) / 180);
+      expect(Math.atan2(v.state.velocity.y, Math.abs(v.state.velocity.x))).toBeCloseTo(
+        v.state.bodySlipAngle,
+        12,
+      );
+    });
+
     it('does nothing by default (no aids until #15 to #17)', () => {
       const ground = new FlatGround(0, 'packedSnow');
       const v = settled(ground, 20);
@@ -339,7 +369,8 @@ describe('the assembled sedan', () => {
     for (let k = 0; k < steps; k++) stepVehicle(v, scriptedInput(5 + k * DT, inp), DT, ground);
     // eslint-disable-next-line no-restricted-globals
     const perStep = (performance.now() - t0) / steps;
-    console.log(`vehicle step: ${(perStep * 1000).toFixed(1)} µs per step on average`);
+    // Vitest's default reporter hides console output from passing tests; stdout is shown.
+    process.stdout.write(`vehicle step: ${(perStep * 1000).toFixed(1)} µs per step on average\n`);
     expect(perStep).toBeGreaterThan(0);
   });
 });

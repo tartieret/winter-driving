@@ -282,6 +282,7 @@ export class Vehicle {
       slipAngle: this.slipAngle,
       brakePressure: this.brakes.pressure,
       forwardSpeed: 0,
+      lateralSpeed: 0,
       yawRate: 0,
       lateralAcceleration: 0,
       longitudinalAcceleration: 0,
@@ -477,6 +478,7 @@ export class Vehicle {
     s.dt = dt;
     this.copyInput(input, steer, throttle, brake);
     s.forwardSpeed = vVehicle.x;
+    s.lateralSpeed = vVehicle.y;
     s.yawRate = body.angularVelocity.z;
     s.lateralAcceleration = aVehicle.y;
     s.longitudinalAcceleration = aVehicle.x;

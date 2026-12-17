@@ -14,6 +14,18 @@
  * `enabled` flag from the driver's switches, then calls `update` once. The brakes and the
  * drivetrain then act on what the aids set, in the same step.
  *
+ * One `DriverAids` object holds ABS, TCS and ESC together (#15 to #17 each add their part to it),
+ * and its single `update` settles any conflict before it touches the brakes, because the last
+ * `setOverride` on a wheel wins. The rule, per wheel and per step:
+ * - TCS and ESC requests combine as the highest pressure target of the two (and of the pedal).
+ * - ABS has the last word on a wheel it is regulating: in release or hold, its target caps that
+ *   wheel's pressure, whoever asked for more. A locked wheel gives no lateral force, which is what
+ *   ESC brakes a wheel for, so a build that would lock the wheel is never let through (the usual
+ *   arrangement in production systems, where slip control sits under the stability control).
+ * - The engine torque cut is the largest of TCS's and ESC's (the vehicle applies the larger).
+ * So each aid computes its request first, then the object calls `setOverride` once per wheel with
+ * the settled target.
+ *
  * Nothing here allocates during a step.
  */
 
@@ -36,11 +48,21 @@ export interface AidsSensors {
   brakePressure: readonly number[];
   /** Forward speed of the centre of gravity, m/s, vehicle frame x. */
   forwardSpeed: number;
+  /**
+   * Lateral speed of the centre of gravity, m/s, vehicle frame y (+left). It stands for the output
+   * of a production ESC's body-slip estimator (which fuses yaw rate, lateral acceleration, wheel
+   * speeds and steering), so ESC can apply its body slip rule (spec 4.5: above 6°) as
+   * atan2(lateralSpeed, |forwardSpeed|) without integrating `lateralAcceleration`, which drifts.
+   */
+  lateralSpeed: number;
   /** Yaw rate, rad/s, +left (vehicle frame z). */
   yawRate: number;
   /**
    * Lateral acceleration, m/s², +left: the kinematic acceleration of the centre of gravity over the
-   * last step, vehicle frame y (`VehicleState.acceleration`).
+   * last step, vehicle frame y (`VehicleState.acceleration`). Kinematic, without gravity: a real
+   * accelerometer reads specific force, which includes the cross-slope part of gravity on a crowned
+   * or banked road. Equal on the MVP's flat drills; an ESC (#17) that must work on a banked road
+   * would add that part.
    */
   lateralAcceleration: number;
   /** Longitudinal acceleration, m/s², +forward, as `lateralAcceleration`. */

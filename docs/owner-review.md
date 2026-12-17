@@ -471,7 +471,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R15. Assembled car: steering, wheel frame, settled start and behaviour the spec does not set
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #14 ·
-**PR:** #TBD
+**PR:** #87
 
 - **Decided:**
   - **Steering.** Both front wheels turn by the same angle, steer × 35° (no Ackermann geometry);
