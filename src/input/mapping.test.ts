@@ -4,6 +4,8 @@ import {
   INITIAL_INPUT_STATE,
   applyCurve,
   applyDeadZone,
+  gamepadMoved,
+  keyNewlyPressed,
   keyboardSteerRange,
   mapGamepad,
   mapKeyboard,
@@ -306,6 +308,43 @@ describe('stepInput', () => {
     // Gamepad disconnected: back to the keyboard.
     s = stepInput(s, { keyboard: NO_KEYS, gamepad: null }, 0, 0.05, T).state;
     expect(s.source).toBe('keyboard');
+  });
+
+  it('keeps the keyboard driving while a worn stick rests at 0.08 (a held value never switches)', () => {
+    const resting: GamepadFrame = { steerAxis: 0.08, throttle: 0, brake: 0 };
+    // The pad is connected and resting from the first frame; Left and Up held for 60 frames.
+    let s = run(INITIAL_INPUT_STATE, { keyboard: NO_KEYS, gamepad: resting }, 0, 1 / 60, 5);
+    const held = { keyboard: keys({ steerLeft: true, throttle: true }), gamepad: resting };
+    s = run(s, held, 0, 1 / 60, 60);
+    expect(s.source).toBe('keyboard');
+    expect(s.smoothed.throttle).toBe(1);
+    expect(s.smoothed.steer).toBe(1); // 1 s of ramp (0.75 s to full lock)
+  });
+
+  it('switches on a change only: a newly pressed key takes over from the gamepad', () => {
+    const padLeft: GamepadFrame = { steerAxis: -0.5, throttle: 0.4, brake: 0 };
+    let s = run(INITIAL_INPUT_STATE, { keyboard: NO_KEYS, gamepad: padLeft }, 0, 1 / 60, 3);
+    expect(s.source).toBe('gamepad');
+    // The stick stays where it is and Up is pressed: the keyboard drives.
+    s = stepInput(s, { keyboard: keys({ throttle: true }), gamepad: padLeft }, 0, 1 / 60, T).state;
+    expect(s.source).toBe('keyboard');
+    // A key held while the gamepad moves: the gamepad takes over, the held key does not take back.
+    const moved = { keyboard: keys({ throttle: true }), gamepad: { ...padLeft, steerAxis: -0.8 } };
+    s = run(s, moved, 0, 1 / 60, 10);
+    expect(s.source).toBe('gamepad');
+  });
+
+  it('detects a gamepad move beyond the epsilon and a newly pressed driving key', () => {
+    const a = { steer: 0.1, throttle: 0, brake: 0 };
+    expect(gamepadMoved(a, { ...a, steer: 0.105 }, 0.01)).toBe(false);
+    expect(gamepadMoved(a, { ...a, brake: 0.02 }, 0.01)).toBe(true);
+    // A pad that was not connected counts as neutral before.
+    expect(gamepadMoved(null, { steer: 0, throttle: 0.005, brake: 0 }, 0.01)).toBe(false);
+    expect(gamepadMoved(null, { steer: 0, throttle: 0.5, brake: 0 }, 0.01)).toBe(true);
+    expect(keyNewlyPressed(NO_KEYS, keys({ brake: true }))).toBe(true);
+    expect(keyNewlyPressed(keys({ brake: true }), keys({ brake: true }))).toBe(false);
+    // Shift alone drives nothing.
+    expect(keyNewlyPressed(NO_KEYS, keys({ halfPedal: true }))).toBe(false);
   });
 
   it('is deterministic: the same frames give the same output', () => {

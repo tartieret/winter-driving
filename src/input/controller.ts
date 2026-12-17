@@ -13,7 +13,7 @@ import { PROTOCOL_VERSION } from '../worker/protocol';
 import type { InputBindings } from './bindings';
 import type { GetGamepads } from './gamepad';
 import { readGamepad } from './gamepad';
-import type { InputDisplay, InputState, KeyboardFrame } from './mapping';
+import type { GamepadFrame, InputDisplay, InputState, KeyboardFrame } from './mapping';
 import { INITIAL_INPUT_STATE, stepInput } from './mapping';
 import type { InputTuning } from './tuning';
 
@@ -34,9 +34,23 @@ export interface InputControllerDeps {
   keyboard: () => KeyboardFrame;
   /** `navigator.getGamepads`, or a stand-in. */
   getGamepads: GetGamepads;
+  /**
+   * Whether the page is visible and focused (`browserPageActive`). While it is not, the gamepad is
+   * held at neutral: browsers differ (some freeze the last values), and the car must not keep
+   * steering or accelerating on a pad the driver cannot see the effect of. Defaults to always.
+   */
+  pageActive?: () => boolean;
   bindings: InputBindings;
   tuning: InputTuning;
   settings: InputSettings;
+}
+
+const NEUTRAL_PAD: GamepadFrame = { steerAxis: 0, throttle: 0, brake: 0 };
+
+/** Whether the page is visible and has the focus, or always true without a document. */
+export function browserPageActive(): boolean {
+  if (typeof document === 'undefined') return true;
+  return document.visibilityState === 'visible' && document.hasFocus();
 }
 
 /** Builds the worker's `input` message (protocol contract, `src/worker/protocol.ts`). */
@@ -73,9 +87,11 @@ export class InputController {
   sample(nowMs: number, speed: number): InputSample {
     const dt = this.lastMs === null ? 0 : (nowMs - this.lastMs) / 1000;
     this.lastMs = nowMs;
+    const pad = readGamepad(this.deps.getGamepads, this.deps.bindings.gamepad);
+    const active = this.deps.pageActive ? this.deps.pageActive() : true;
     const frame = {
       keyboard: this.deps.keyboard(),
-      gamepad: readGamepad(this.deps.getGamepads, this.deps.bindings.gamepad),
+      gamepad: pad && !active ? NEUTRAL_PAD : pad,
     };
     const { state, display } = stepInput(this.state, frame, speed, dt, this.deps.tuning);
     this.state = state;

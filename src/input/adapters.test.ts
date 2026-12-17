@@ -4,13 +4,18 @@ import { DEFAULT_BINDINGS, type InputBindings } from './bindings';
 import { InputController } from './controller';
 import type { GamepadLike } from './gamepad';
 import { readGamepad } from './gamepad';
-import { KeyboardTracker } from './keyboard';
+import { KeyboardTracker, isEditableTarget } from './keyboard';
 import { INPUT_TUNING } from './tuning';
 
 /** A key event for a plain EventTarget (no DOM in the Node test environment). */
-function keyEvent(type: 'keydown' | 'keyup', code: string): Event & { prevented: boolean } {
+function keyEvent(
+  type: 'keydown' | 'keyup',
+  code: string,
+  mods: { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean } = {},
+): Event & { prevented: boolean } {
   const e = new Event(type) as Event & { code: string; prevented: boolean };
   e.code = code;
+  Object.assign(e, mods);
   e.prevented = false;
   e.preventDefault = () => {
     e.prevented = true;
@@ -61,6 +66,44 @@ describe('KeyboardTracker', () => {
     expect(kb.frame().brake).toBe(true);
   });
 
+  it('leaves keys typed into an editable element to the page', () => {
+    class FakeInput extends EventTarget {
+      tagName = 'INPUT';
+    }
+    const field = new FakeInput();
+    const kb = new KeyboardTracker(field, DEFAULT_BINDINGS);
+    const e = keyEvent('keydown', 'KeyW');
+    field.dispatchEvent(e);
+    expect(e.prevented).toBe(false);
+    expect(kb.frame().throttle).toBe(false);
+    expect(isEditableTarget({ tagName: 'textarea' })).toBe(true);
+    expect(isEditableTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
+    expect(isEditableTarget({ tagName: 'CANVAS' })).toBe(false);
+    expect(isEditableTarget(null)).toBe(false);
+  });
+
+  it('leaves browser shortcuts (Ctrl, Meta, Alt held) to the browser', () => {
+    const target = new EventTarget();
+    const kb = new KeyboardTracker(target, DEFAULT_BINDINGS);
+    for (const mods of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      const e = keyEvent('keydown', 'KeyA', mods);
+      target.dispatchEvent(e);
+      expect(e.prevented).toBe(false);
+    }
+    expect(kb.frame().steerLeft).toBe(false);
+  });
+
+  it('releases every key on a Meta press or release (macOS drops keyup while Cmd is held)', () => {
+    const target = new EventTarget();
+    const kb = new KeyboardTracker(target, DEFAULT_BINDINGS);
+    target.dispatchEvent(keyEvent('keydown', 'KeyW'));
+    target.dispatchEvent(keyEvent('keydown', 'MetaLeft'));
+    expect(kb.frame().throttle).toBe(false);
+    target.dispatchEvent(keyEvent('keydown', 'KeyA'));
+    target.dispatchEvent(keyEvent('keyup', 'MetaRight'));
+    expect(kb.frame().steerLeft).toBe(false);
+  });
+
   it('releases every key when the window loses focus', () => {
     const target = new EventTarget();
     const kb = new KeyboardTracker(target, DEFAULT_BINDINGS);
@@ -96,8 +139,15 @@ describe('KeyboardTracker', () => {
   });
 });
 
-const pad = (axes: number[], lt: number, rt: number, connected = true): GamepadLike => ({
+const pad = (
+  axes: number[],
+  lt: number,
+  rt: number,
+  connected = true,
+  mapping = 'standard',
+): GamepadLike => ({
   connected,
+  mapping,
   axes,
   buttons: Array.from({ length: 16 }, (_, i) => ({ value: i === 6 ? lt : i === 7 ? rt : 0 })),
 });
@@ -111,6 +161,15 @@ describe('readGamepad', () => {
     expect(frame).toEqual({ steerAxis: -0.5, throttle: 0.8, brake: 0.3 });
   });
 
+  it('uses only pads with the standard mapping', () => {
+    const frame = readGamepad(
+      () => [pad([0.9, 0], 1, 1, true, ''), pad([-0.25, 0], 0, 0.5)],
+      DEFAULT_BINDINGS.gamepad,
+    );
+    expect(frame).toEqual({ steerAxis: -0.25, throttle: 0.5, brake: 0 });
+    expect(readGamepad(() => [pad([1, 0], 0, 1, true, '')], DEFAULT_BINDINGS.gamepad)).toBeNull();
+  });
+
   it('returns null when no pad is connected or the API throws', () => {
     expect(readGamepad(() => [null, null], DEFAULT_BINDINGS.gamepad)).toBeNull();
     expect(
@@ -121,7 +180,12 @@ describe('readGamepad', () => {
   });
 
   it('reads missing or non-finite values as zero', () => {
-    const odd: GamepadLike = { connected: true, axes: [Number.NaN], buttons: [] };
+    const odd: GamepadLike = {
+      connected: true,
+      mapping: 'standard',
+      axes: [Number.NaN],
+      buttons: [],
+    };
     expect(readGamepad(() => [odd], DEFAULT_BINDINGS.gamepad)).toEqual({
       steerAxis: 0,
       throttle: 0,
@@ -182,6 +246,31 @@ describe('InputController', () => {
     expect(s.display.source).toBe('gamepad');
     expect(s.input.throttle).toBe(1);
     expect(s.input.steer).toBeCloseTo(0.1 * (720 / 525), 12);
+  });
+  it('holds the gamepad at neutral while the page is unfocused or hidden', () => {
+    let active = true;
+    const c = new InputController({
+      keyboard: () => ({
+        steerLeft: false,
+        steerRight: false,
+        throttle: false,
+        brake: false,
+        halfPedal: false,
+      }),
+      getGamepads: () => [pad([-1, 0], 0, 1)],
+      pageActive: () => active,
+      bindings: DEFAULT_BINDINGS,
+      tuning: INPUT_TUNING,
+      settings,
+    });
+    c.sample(0, 0);
+    expect(c.sample(100, 0).input.throttle).toBe(1);
+    active = false;
+    const s = c.sample(200, 0);
+    expect(s.display.raw).toEqual({ steer: 0, throttle: 0, brake: 0 });
+    expect(s.input.throttle).toBe(0);
+    // Steering returns to centre at the rate limit, without a jump.
+    expect(s.input.steer).toBe(0);
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * Input calibration values (docs/spec.md, section 7). Every smoothing rate, dead zone and curve of
  * the input layer lives here, in one place. Values the spec does not set are recorded in
- * `docs/owner-review.md` (R3); change them there and here together.
+ * `docs/owner-review.md` (R4); change them there and here together.
  *
  * Steering is in normalised units: 1 = full lock, the steering wheel at
  * `FULL_LOCK_STEERING_WHEEL_DEG` (spec 4.4: steering ratio 15:1 times 35° of road-wheel angle).
@@ -18,6 +18,11 @@ export interface InputTuning {
     curveExponent: number;
     /** Steering wheel rate limit, degrees per second at the wheel (spec 7). */
     steeringWheelRateDegPerS: number;
+    /**
+     * Change between two frames of any shaped gamepad value (after dead zone and curve) beyond
+     * which the gamepad takes over from the keyboard. Dimensionless. A held value never switches.
+     */
+    switchEpsilon: number;
   };
   keyboard: {
     /** Time for the steering to ramp from centre to the current range, s. */
@@ -51,6 +56,7 @@ export const INPUT_TUNING: InputTuning = {
     deadZone: 0.05,
     curveExponent: 1.5,
     steeringWheelRateDegPerS: 720,
+    switchEpsilon: 0.01,
   },
   keyboard: {
     steerRampTimeS: 0.75,

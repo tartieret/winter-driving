@@ -21,7 +21,9 @@ the checks under `Unreleased`, then rename that heading to the release version.
   smoothly to full lock (low speed) or a quarter of lock (100 km/h) and return to centre without a
   snap; the HUD should show the requested and the actual steering and pedals; Shift should hold the
   pedals at half. Switch to another window while holding a key: the car must not keep steering or
-  accelerating. With a real Xbox and a PlayStation pad: the car should not drift with the stick
-  released (dead zone), small stick and trigger movements should give fine control, and a full
-  flick of the stick should turn the wheel visibly but not instantly (720°/s). Why: smoothing rates
-  and the curve are calibration values (owner review R3) that only a driver can judge.
+  accelerating, with the keys or the pad. Typing in a text field and browser shortcuts (Ctrl, Cmd,
+  Alt) must work as usual; on macOS, pressing Cmd releases the driving keys. With a pad connected
+  and left untouched, the keyboard must still drive. With a real Xbox and a PlayStation pad: the
+  car should not drift with the stick released (dead zone), small stick and trigger movements
+  should give fine control, and a full flick of the stick should turn the wheel visibly but not instantly (720°/s). Why: smoothing rates
+  and the curve are calibration values (owner review R4) that only a driver can judge.

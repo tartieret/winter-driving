@@ -65,11 +65,27 @@ export interface InputDisplay {
 export interface InputState {
   source: InputSource;
   smoothed: SmoothedInput;
+  /** Previous frame's gamepad values after dead zone and curve, null when none was connected. */
+  prevPad: SmoothedInput | null;
+  /** Previous frame's held keys, to detect a newly pressed key. */
+  prevKeys: KeyboardFrame;
 }
+
+const NEUTRAL: SmoothedInput = { steer: 0, throttle: 0, brake: 0 };
+
+const NO_KEYS: KeyboardFrame = {
+  steerLeft: false,
+  steerRight: false,
+  throttle: false,
+  brake: false,
+  halfPedal: false,
+};
 
 export const INITIAL_INPUT_STATE: InputState = {
   source: 'keyboard',
-  smoothed: { steer: 0, throttle: 0, brake: 0 },
+  smoothed: NEUTRAL,
+  prevPad: null,
+  prevKeys: NO_KEYS,
 };
 
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
@@ -136,13 +152,32 @@ export function mapKeyboard(
   };
 }
 
-/** Whether the gamepad shows any input after its dead zone. */
-function gamepadActive(raw: SmoothedInput): boolean {
-  return raw.steer !== 0 || raw.throttle !== 0 || raw.brake !== 0;
+/**
+ * Whether the driver moved the gamepad since the previous frame: a shaped value changed by more
+ * than `epsilon`. A value merely held (a worn stick resting past the dead zone, a trigger resting
+ * slightly pressed) is not a move. A pad that was not connected counts as neutral before.
+ */
+export function gamepadMoved(
+  prev: SmoothedInput | null,
+  pad: SmoothedInput,
+  epsilon: number,
+): boolean {
+  const p = prev ?? NEUTRAL;
+  return (
+    Math.abs(pad.steer - p.steer) > epsilon ||
+    Math.abs(pad.throttle - p.throttle) > epsilon ||
+    Math.abs(pad.brake - p.brake) > epsilon
+  );
 }
 
-function keyboardActive(keys: KeyboardFrame): boolean {
-  return keys.steerLeft || keys.steerRight || keys.throttle || keys.brake;
+/** Whether a driving key (steering or pedal; Shift alone drives nothing) was pressed this frame. */
+export function keyNewlyPressed(prev: KeyboardFrame, keys: KeyboardFrame): boolean {
+  return (
+    (keys.steerLeft && !prev.steerLeft) ||
+    (keys.steerRight && !prev.steerRight) ||
+    (keys.throttle && !prev.throttle) ||
+    (keys.brake && !prev.brake)
+  );
 }
 
 /**
@@ -188,9 +223,11 @@ export function stepKeyboardPedal(
  * One frame of input smoothing. `dt` is the time since the previous frame, s (clamped to
  * `maxFrameIntervalS`); `speed` is the car's speed, m/s, used only for the keyboard steering range.
  *
- * The source is the device used most recently: the gamepad when it shows input past its dead zone,
- * the keyboard when a bound key is held, otherwise the previous source. Smoothing continues from the
- * current smoothed values, so switching device never makes the input jump.
+ * The source is the device used most recently, switched on a change, never on a held value: the
+ * gamepad takes over when its shaped values move by more than `switchEpsilon` between frames, the
+ * keyboard when a driving key is newly pressed; otherwise the source stays (the keyboard if the
+ * gamepad disconnects). Smoothing continues from the current smoothed values, so the steering
+ * continues without a jump; the gamepad pedals are not ramped, so they follow the triggers at once.
  */
 export function stepInput(
   state: InputState,
@@ -204,8 +241,9 @@ export function stepInput(
   const padRaw = frame.gamepad ? mapGamepad(frame.gamepad, tuning) : null;
 
   let source = state.source;
-  if (padRaw && gamepadActive(padRaw)) source = 'gamepad';
-  else if (keyboardActive(frame.keyboard)) source = 'keyboard';
+  if (padRaw && gamepadMoved(state.prevPad, padRaw, tuning.gamepad.switchEpsilon)) {
+    source = 'gamepad';
+  } else if (keyNewlyPressed(state.prevKeys, frame.keyboard)) source = 'keyboard';
   else if (source === 'gamepad' && !padRaw) source = 'keyboard';
 
   const prev = state.smoothed;
@@ -230,7 +268,7 @@ export function stepInput(
   }
 
   return {
-    state: { source, smoothed },
+    state: { source, smoothed, prevPad: padRaw, prevKeys: { ...frame.keyboard } },
     display: {
       source,
       raw,
