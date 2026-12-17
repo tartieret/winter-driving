@@ -1,13 +1,27 @@
 /**
  * Development view of the scene, behind the `?scene` URL flag (src/main.ts): the tiny example
- * scenario's road and terrain, the sedan at rest at the scenario's start, wheels steering and
- * turning, and a slowly orbiting camera. `?quality=low|medium|high` picks a preset, `?station=120`
- * moves the car along the road. The app shell replaces this view.
+ * scenario's road and terrain, and the sedan driving along the road from the scenario's start
+ * from a synthetic 60 Hz snapshot stream (./devStream, no physics), drawn through the snapshot
+ * buffer and the cameras, as the app will draw the worker's snapshots.
+ *
+ * Keys: C cycles the camera (driver, chase, top-down), [ and ] narrow and widen the field of view.
+ * URL parameters: `quality=low|medium|high` picks a preset, `camera=driver|chase|topDown` the
+ * first camera, `station=120` where along the road the drive starts. The app shell replaces this
+ * view.
  */
-import { orientationFromEuler } from '../physics/frames';
-import type { PerWheel } from '../physics/types';
 import { tinyScenario } from '../scenarios/examples/tiny';
-import { buildRoadGeometry, roadSurfacePoint, sampleRoad } from '../scenarios/geometry';
+import { buildRoadGeometry } from '../scenarios/geometry';
+import { PROTOCOL_VERSION, type SnapshotMessage } from '../worker/protocol';
+import { encodeVehicleState } from '../worker/stateCodec';
+import {
+  CAMERA_LABELS,
+  CameraRig,
+  DEFAULT_CAMERA_MODE,
+  nextCameraMode,
+  parseCameraMode,
+} from './cameras';
+import { roadDriveState } from './devStream';
+import { SnapshotBuffer, SNAPSHOT_INTERVAL_S } from './interpolation';
 import { DEFAULT_QUALITY_PRESET, parseQualityPreset, renderSettingsFor } from './quality';
 import {
   applyRendererSettings,
@@ -17,12 +31,10 @@ import {
   focusSunOn,
 } from './scene';
 import { createScenarioWorld } from './roadMesh';
-import { GENERIC_SEDAN_DIMENSIONS, SedanModel, type SedanPose } from './sedan';
+import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
-/** Camera orbit radius and height, m, and angular speed, rad/s. */
-const ORBIT_RADIUS = 7.5;
-const ORBIT_HEIGHT = 2.4;
-const ORBIT_RATE = 0.15;
+/** Field of view change per key press, degrees. */
+const FOV_STEP_DEG = 5;
 
 export function startDevScene(host: HTMLElement, search: string): void {
   const params = new URLSearchParams(search);
@@ -50,39 +62,54 @@ export function startDevScene(host: HTMLElement, search: string): void {
   }
 
   const winter = createWinterScene();
+  const dims = GENERIC_SEDAN_DIMENSIONS;
   const world = createScenarioWorld(tinyScenario);
   winter.scene.add(world.group);
   // The placeholder ground stays as a far snowfield, just under the lowest terrain.
   winter.ground.position.y = world.minY - 0.5;
 
-  // The car at rest at the scenario's start, on the road surface (the suspension sits at its
-  // static compression, so the centre of gravity is cgHeight above the surface).
+  // The synthetic car drives the start road from the scenario's start (or `station`), at the
+  // start's offset, along the road's heading, grade and bank.
   const start = tinyScenario.start;
   const startRoad = tinyScenario.roads.find((road) => road.id === start.road);
   if (!startRoad) throw new Error(`no road "${start.road}"`);
+  const road = buildRoadGeometry(startRoad);
   const stationParam = Number(params.get('station') ?? Number.NaN);
-  const station = Number.isFinite(stationParam) ? stationParam : start.station;
-  const startSample = sampleRoad(buildRoadGeometry(startRoad), station);
-  const startPoint = roadSurfacePoint(startSample, start.offset);
-  const carPosition = {
-    x: startPoint.x,
-    y: startPoint.y + GENERIC_SEDAN_DIMENSIONS.cgHeight,
-    z: startPoint.z,
-  };
-  const carOrientation = orientationFromEuler(
-    startSample.heading + start.relativeHeading,
-    -Math.atan(startSample.grade),
-    -startSample.bank,
+  const startStation = Math.min(
+    Math.max(Number.isFinite(stationParam) ? stationParam : start.station, 0),
+    road.length,
   );
-  focusSunOn(winter, carPosition);
 
-  const car = new SedanModel(GENERIC_SEDAN_DIMENSIONS);
+  const car = new SedanModel(dims);
   winter.scene.add(car.root, car.contactShadow);
 
   const settings = renderSettingsFor(preset, window.devicePixelRatio);
   applySceneSettings(winter, settings);
   applyRendererSettings(renderer, settings);
   car.setContactShadow(settings.contactShadow);
+
+  const rig = new CameraRig(
+    winter.camera,
+    dims,
+    parseCameraMode(params.get('camera')) ?? DEFAULT_CAMERA_MODE,
+  );
+
+  const label = document.createElement('p');
+  label.className = 'scene-label';
+  view.append(label);
+  const showCamera = (): void => {
+    host.dataset['camera'] = rig.mode;
+    label.textContent = `${CAMERA_LABELS[rig.mode]} camera, field of view ${rig.fov}°. C: change camera, [ and ]: field of view.`;
+  };
+  showCamera();
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'c' || event.key === 'C') rig.setMode(nextCameraMode(rig.mode));
+    else if (event.key === '[') rig.setFov(rig.fov - FOV_STEP_DEG);
+    else if (event.key === ']') rig.setFov(rig.fov + FOV_STEP_DEG);
+    else return;
+    showCamera();
+  });
 
   const resize = (): void => {
     const width = view.clientWidth || window.innerWidth;
@@ -94,38 +121,41 @@ export function startDevScene(host: HTMLElement, search: string): void {
   window.addEventListener('resize', resize);
   resize();
 
-  const restCompression = [
-    GENERIC_SEDAN_DIMENSIONS.staticCompressionFront,
-    GENERIC_SEDAN_DIMENSIONS.staticCompressionFront,
-    GENERIC_SEDAN_DIMENSIONS.staticCompressionRear,
-    GENERIC_SEDAN_DIMENSIONS.staticCompressionRear,
-  ] as const;
-
-  const frame = (timeMs: number): void => {
-    const t = timeMs / 1000;
-    const steerAngle = 0.35 * Math.sin(t * 0.8);
-    const spinAngle = (t * 2) % (2 * Math.PI);
-    const pose: SedanPose = {
-      position: carPosition,
-      orientation: carOrientation,
-      wheels: restCompression.map((suspensionCompression, i) => ({
-        steerAngle: i < 2 ? steerAngle : 0,
-        spinAngle,
-        suspensionCompression,
-      })) as unknown as PerWheel<SedanPose['wheels'][0]>,
+  // The synthetic "worker": a snapshot about every 1/60 s, its time on a 1 ms step grid like the
+  // physics worker's, sent as an encoded snapshot message.
+  const runId = 1;
+  const buffer = new SnapshotBuffer();
+  buffer.startRun(runId);
+  const startMs = performance.now();
+  const post = (): void => {
+    const step = Math.floor(performance.now() - startMs);
+    const state = roadDriveState(step / 1000, step, dims, road, startStation, start.offset);
+    const message: SnapshotMessage = {
+      type: 'snapshot',
+      v: PROTOCOL_VERSION,
+      runId,
+      time: state.time,
+      step,
+      state: encodeVehicleState(state),
     };
-    car.applyVehicleState(pose);
+    buffer.pushMessage(message, performance.now() / 1000);
+  };
+  post();
+  window.setInterval(post, SNAPSHOT_INTERVAL_S * 1000);
 
-    const angle = t * ORBIT_RATE + 0.8;
-    winter.camera.position.set(
-      carPosition.x + ORBIT_RADIUS * Math.sin(angle),
-      startPoint.y + ORBIT_HEIGHT,
-      carPosition.z + ORBIT_RADIUS * Math.cos(angle),
-    );
-    winter.camera.lookAt(carPosition.x, startPoint.y + 0.6, carPosition.z);
-
-    renderer.render(winter.scene, winter.camera);
-    host.dataset['scene'] = 'ready';
+  let lastS: number | undefined;
+  const frame = (timeMs: number): void => {
+    const nowS = timeMs / 1000;
+    const dtS = lastS === undefined ? 0 : nowS - lastS;
+    lastS = nowS;
+    const state = buffer.sample(nowS);
+    if (state) {
+      car.applyVehicleState(state);
+      focusSunOn(winter, state.position);
+      rig.update(state, dtS);
+      renderer.render(winter.scene, winter.camera);
+      host.dataset['scene'] = 'ready';
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
