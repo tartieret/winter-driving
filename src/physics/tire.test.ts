@@ -11,6 +11,9 @@ import { SURFACE_IDS } from './types';
 /** A static corner load for the tests, N (about a quarter of a 1500 kg car). */
 const FZ0 = 3700;
 
+/** Every output at zero. */
+const ZERO = { fx: 0, fy: 0, mu: 0, frictionUse: 0, slipNorm: 0, rollingResistance: 0 };
+
 describe('frictionCoefficient', () => {
   it('is μ0 at the reference load and falls with load (kμ = 0.1)', () => {
     const s = SURFACES.dryAsphalt;
@@ -78,6 +81,7 @@ describe('computeTireForces', () => {
         expect(out.fx).toBe(0);
         expect(out.fy).toBe(0);
         expect(out.frictionUse).toBe(0);
+        expect(out.slipNorm).toBe(0);
         expect(out.mu).toBeCloseTo(surface.mu0, 12);
         expect(out.rollingResistance).toBeCloseTo(surface.rollingResistance * FZ0, 9);
       });
@@ -86,8 +90,64 @@ describe('computeTireForces', () => {
         const out = createTireForces();
         for (const Fz of [0, -100, Number.NaN, Number.POSITIVE_INFINITY]) {
           computeTireForces(surface, Fz, FZ0, -1, 0.3, out);
-          expect(out).toEqual({ fx: 0, fy: 0, mu: 0, frictionUse: 0, rollingResistance: 0 });
+          expect(out).toEqual(ZERO);
         }
+      });
+
+      it('gives zero everything, not NaN, for a denormal load', () => {
+        const out = computeTireForces(surface, 5e-324, FZ0, -1, 0.3, createTireForces());
+        for (const v of Object.values(out)) expect(Number.isFinite(v)).toBe(true);
+        expect(out.frictionUse).toBeGreaterThanOrEqual(0);
+        expect(out.frictionUse).toBeLessThanOrEqual(1);
+      });
+
+      it('gives zero forces for a non-finite slip ratio or slip angle, whatever the other slip', () => {
+        const out = createTireForces();
+        const bad = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+        const cases: [number, number][] = [];
+        for (const b of bad) {
+          for (const other of [0, 0.05, -1]) {
+            cases.push([b, other], [other, b]);
+          }
+          for (const b2 of bad) cases.push([b, b2]);
+        }
+        cases.push([1e308, 0], [0, 1e308]); // finite, but the normalised slip overflows
+        for (const [kappa, alpha] of cases) {
+          computeTireForces(surface, FZ0, FZ0, kappa, alpha, out);
+          expect(out.fx).toBe(0);
+          expect(out.fy).toBe(0);
+          expect(out.frictionUse).toBe(0);
+          expect(out.slipNorm).toBe(0);
+          expect(out.mu).toBeCloseTo(surface.mu0, 12);
+          expect(out.rollingResistance).toBeCloseTo(surface.rollingResistance * FZ0, 9);
+        }
+      });
+
+      it('reports the combined normalised slip, so a sliding tire reads past the peak', () => {
+        const out = createTireForces();
+        const kp = surface.longitudinalPeakSlip;
+        const ap = surface.lateralPeakSlipAngle;
+        computeTireForces(surface, FZ0, FZ0, 0.6 * kp, 0.8 * ap, out);
+        expect(out.slipNorm).toBeCloseTo(1, 12);
+        computeTireForces(surface, FZ0, FZ0, 0.3 * kp, -0.4 * ap, out);
+        expect(out.slipNorm).toBeCloseTo(0.5, 12);
+        // A locked wheel is far past the peak: frictionUse falls below 1, slipNorm says why.
+        computeTireForces(surface, FZ0, FZ0, -1, 0, out);
+        expect(out.frictionUse).toBeLessThan(1);
+        expect(out.slipNorm).toBeCloseTo(1 / kp, 9);
+        expect(out.slipNorm).toBeGreaterThan(1);
+        // Same frictionUse below and past the peak, told apart by slipNorm.
+        const lockedUse = out.frictionUse;
+        let lo = 0;
+        let hi = kp;
+        for (let i = 0; i < 60; i++) {
+          const mid = (lo + hi) / 2;
+          computeTireForces(surface, FZ0, FZ0, -mid, 0, out);
+          if (out.frictionUse < lockedUse) lo = mid;
+          else hi = mid;
+        }
+        expect(out.frictionUse).toBeCloseTo(lockedUse, 6);
+        expect(out.slipNorm).toBeLessThan(1);
       });
 
       it('uses all the friction (frictionUse 1) on the unit combined slip circle', () => {
