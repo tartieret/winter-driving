@@ -67,13 +67,43 @@ export interface SurfaceParams {
   longitudinal: MagicFormulaShape;
   /** Pure lateral force shape, x = slip angle α in rad. */
   lateral: MagicFormulaShape;
-  /** Slip angle at which the lateral curve peaks, rad. `lateral.B` is derived from it. */
+  /**
+   * Slip ratio κ at which the longitudinal curve peaks, dimensionless, found from the curve itself
+   * (`magicFormulaPeakX`). ABS (#16) and combined slip (#10) take κpeak from here, never from a
+   * table.
+   */
+  longitudinalPeakSlip: number;
+  /**
+   * Slip angle at which the lateral curve peaks, rad. `lateral.B` is derived from it (exact only
+   * while lateral E is 0).
+   */
   lateralPeakSlipAngle: number;
   /** Rolling resistance coefficient, force / Fz, dimensionless (spec 4.2). */
   rollingResistance: number;
 }
 
 const DEG = Math.PI / 180;
+
+/**
+ * Where a Magic Formula shape peaks on x > 0, found by a coarse scan then golden-section refinement
+ * on [0, xMax]. Deterministic; used once at load time, not in the step loop.
+ */
+export function magicFormulaPeakX(shape: MagicFormulaShape, xMax = 1): number {
+  const f = (x: number) => magicFormula(x, shape.B, shape.C, 1, shape.E);
+  const n = 1000;
+  let best = 0;
+  for (let i = 1; i <= n; i++) if (f((i * xMax) / n) > f((best * xMax) / n)) best = i;
+  let lo = (Math.max(best - 1, 0) * xMax) / n;
+  let hi = (Math.min(best + 1, n) * xMax) / n;
+  const g = (Math.sqrt(5) - 1) / 2;
+  for (let i = 0; i < 60; i++) {
+    const a = hi - g * (hi - lo);
+    const b = lo + g * (hi - lo);
+    if (f(a) < f(b)) lo = a;
+    else hi = b;
+  }
+  return (lo + hi) / 2;
+}
 
 /** Lateral shape factor C on both MVP surfaces (calibration, spec 4.3). */
 const LATERAL_C = 1.3;
@@ -89,13 +119,16 @@ const SNOW_LATERAL_PEAK = 10 * DEG;
  */
 export const SURFACES: Readonly<Record<SurfaceId, Readonly<SurfaceParams>>> = {
   dryAsphalt: {
-    // (calibration) tuned to V1, 100 to 0 km/h in 43.0 to 46.4 m (Auto Bild 2024 winter tire test, W7).
+    // (calibration) starting value, to be tuned to V1, 100 to 0 km/h in 43.0 to 46.4 m (Auto Bild
+    // 2024 winter tire test, W7).
     mu0: 0.95,
     // (calibration) spec 4.2.
     loadSensitivity: 0.1,
-    // (sourced) MathWorks, Simscape Driveline "Tire (Magic Formula)", coefficients for dry tarmac:
+    // (sourced) MathWorks, "Tire-Road Interaction (Magic Formula)", coefficients for dry tarmac:
     // B 10, C 1.9, E 0.97.
     longitudinal: { B: 10, C: 1.9, E: 0.97 },
+    // Peaks at κ ≈ 0.180 (spec 4.3).
+    longitudinalPeakSlip: magicFormulaPeakX({ B: 10, C: 1.9, E: 0.97 }),
     // C and E (calibration, spec 4.3); B derived so the peak sits at DRY_LATERAL_PEAK.
     lateral: { B: magicFormulaBForPeak(DRY_LATERAL_PEAK, LATERAL_C), C: LATERAL_C, E: 0 },
     lateralPeakSlipAngle: DRY_LATERAL_PEAK,
@@ -104,14 +137,16 @@ export const SURFACES: Readonly<Record<SurfaceId, Readonly<SurfaceParams>>> = {
   },
   packedSnow: {
     // (sourced, then calibration) Svendenius 2007 gives 0.36 to 0.41 for winter tires on snow
-    // (brush-model fits to measurements); 0.38 is tuned to V2, 50 to 0 km/h in 29.1 to 30.9 m
+    // (brush-model fits to measurements); 0.38 is the starting value, to be tuned to V2, 50 to 0 km/h in 29.1 to 30.9 m
     // (Auto Bild 2024 winter tire test, W7).
     mu0: 0.38,
     // (calibration) spec 4.2.
     loadSensitivity: 0.1,
-    // (sourced) MathWorks, Simscape Driveline "Tire (Magic Formula)", coefficients for snow:
+    // (sourced) MathWorks, "Tire-Road Interaction (Magic Formula)", coefficients for snow:
     // B 5, C 2, E 1.
     longitudinal: { B: 5, C: 2.0, E: 1.0 },
+    // Peaks at κ ≈ 0.311 (spec 4.3).
+    longitudinalPeakSlip: magicFormulaPeakX({ B: 5, C: 2.0, E: 1.0 }),
     // C and E (calibration, spec 4.3); B derived so the peak sits at SNOW_LATERAL_PEAK.
     lateral: { B: magicFormulaBForPeak(SNOW_LATERAL_PEAK, LATERAL_C), C: LATERAL_C, E: 0 },
     lateralPeakSlipAngle: SNOW_LATERAL_PEAK,

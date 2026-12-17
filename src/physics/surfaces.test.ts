@@ -71,10 +71,8 @@ describe('SURFACES (spec 4.3)', () => {
   });
 
   it('puts the longitudinal peak on dry asphalt at κ ≈ 0.18, with value D', () => {
-    // Spec 4.3 annotates these sourced coefficients (MathWorks dry tarmac: B 10, C 1.9, E 0.97)
-    // with "peak κ ≈ 0.1", but the curve they define peaks at κ ≈ 0.18. The values are kept as
-    // sourced and this mismatch is an open question for the physics reviewer (issue #8). This test
-    // pins the actual peak so a change to the coefficients has to update it on purpose.
+    // The sourced shape (MathWorks dry tarmac: B 10, C 1.9, E 0.97) peaks at κ ≈ 0.180; spec 4.3
+    // was corrected from "≈ 0.1" in #67. The curve is flat near the top (0.956·μ0 at κ 0.1).
     const { mu0, longitudinal } = SURFACES.dryAsphalt;
     const { xPeak, yPeak } = findPeak(longitudinal, mu0, 1, 1e-4);
     expect(Math.abs(xPeak - 0.18)).toBeLessThanOrEqual(0.02);
@@ -91,4 +89,13 @@ describe('SURFACES (spec 4.3)', () => {
     expect(Math.abs(xPeak / DEG - peakDeg)).toBeLessThanOrEqual(0.1);
     expect(yPeak).toBeCloseTo(mu0, 9);
   });
+
+  it.each(['dryAsphalt', 'packedSnow'] as const)(
+    'stores the longitudinal peak slip of %s where the curve peaks',
+    (id) => {
+      const { mu0, longitudinal, longitudinalPeakSlip } = SURFACES[id];
+      const { xPeak } = findPeak(longitudinal, mu0, 1, 1e-4);
+      expect(Math.abs(longitudinalPeakSlip - xPeak)).toBeLessThanOrEqual(2e-4);
+    },
+  );
 });
