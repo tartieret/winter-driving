@@ -441,7 +441,7 @@ section 7). Without it, PRs into the branch run no CI at all.
 - [x] Commit `.claude/settings.json` (section 11).
 - [x] Agents: `issue-implementer`, `pr-reviewer`, `physics-reviewer`, `security-reviewer`.
 - [x] CI workflow (`.github/workflows/ci.yml`), skipped until `package.json` exists.
-- [ ] The tech spec, `docs/spec.md`, with the validation targets and their sources.
+- [x] The tech spec, `docs/spec.md`, with the validation targets and their sources.
 - [ ] The GitHub project "Winter Driving MVP" with Phase and Size fields, and the MVP issues.
 - [ ] The integration branch `feat/mvp`.
 - [ ] The goal document `docs/goals/mvp.md`.

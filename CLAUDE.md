@@ -29,15 +29,18 @@ no secrets, no personal data, no private notes.
 6. **Honest about limits.** The app says it is a practice aid, not instruction or certification, and
    points to real skid-control courses.
 
-## Tech Stack (proposed, confirmed by `docs/spec.md`)
+## Tech Stack (set by `docs/spec.md`, W2 to W4)
 
 - **Language and build:** TypeScript (strict), Vite
-- **Rendering:** Three.js (WebGL)
+- **Rendering:** Three.js (WebGL renderer)
 - **Vehicle physics:** custom model in TypeScript (Pacejka Magic Formula tires, friction ellipse,
-  load sensitivity, relaxation length, sprung body, drivetrain, ABS/TCS/ESC), in a Web Worker
-- **Collisions and terrain:** Rapier (WebAssembly), for collisions and ground contact only
+  load sensitivity, relaxation length, sprung body, drivetrain, ABS/TCS/ESC), in a Web Worker at
+  a fixed 1 ms step
+- **Collisions and terrain:** Rapier (WebAssembly), in the worker, for wheel ray casts and
+  collisions only
 - **Input:** Gamepad API and keyboard events (mouse steering optional)
-- **Storage:** localStorage or IndexedDB, no accounts, no backend
+- **Storage:** localStorage (settings, scores) and IndexedDB (replays); no accounts, backend or
+  analytics
 - **Hosting:** static (GitHub Pages or Cloudflare Pages)
 - **Tests:** Vitest for unit and physics validation tests, Playwright for browser smoke tests
 
