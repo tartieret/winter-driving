@@ -64,6 +64,31 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Where:** `src/scenarios/types.ts` (`TECHNIQUE_CHECK_IDS`); the scoring implements them.
 - **To reverse:** edit the list; the validator and the drills that use a removed check follow.
 
+### R3. Keyboard and gamepad smoothing rates the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #26 ·
+**PR:** see the PR for #26
+
+- **Decided:** keyboard steering ramps from centre to the current range in 0.75 s and returns to
+  centre in 0.4 s from it, both capped at 720°/s at the steering wheel (the gamepad's limit), so a
+  return from full lock at parking speed takes 0.73 s. The range shrinks linearly with speed
+  between 20 km/h (full lock) and 100 km/h (25 %). Keyboard pedals reach full in 0.5 s (spec) and
+  release from full in 0.2 s. On the gamepad, the dead zone (0.05, rescaled so the output still
+  runs from 0 to 1) and the `|x|^1.5` curve apply to the stick and both triggers; only steering is
+  rate limited, the triggers are not ramped. The device used last drives the car, continuing from
+  the current values so a switch never jumps. Default keys: arrows or WASD (physical positions, so
+  ZQSD on an AZERTY keyboard), Shift for the 50 % cap; gamepad left stick, right trigger
+  throttle, left trigger brake.
+- **Alternatives:** steering rates in absolute units (the same wheel speed at every speed, so the
+  small high-speed range would be reached almost at once); a pedal release as slow as the apply
+  (0.5 s), which delays easing off the brake in a skid; the curve on the stick only.
+- **Why:** range-relative ramps keep the keyboard equally fine at every speed; the 720°/s cap keeps
+  the keyboard no faster than a gamepad; a quick release lets the driver ease off as the coaching
+  asks; the curve on the triggers gives finer control at light pressure for progressive braking.
+- **Where:** `src/input/tuning.ts` (`INPUT_TUNING`, every value in one place), `src/input/bindings.ts`
+  (`DEFAULT_BINDINGS`).
+- **To reverse:** change the values there; `src/input/mapping.test.ts` states the expected timings.
+
 ## Blocked
 
 ### B1. Hosting for the public site

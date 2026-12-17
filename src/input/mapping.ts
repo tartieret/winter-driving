@@ -1,0 +1,242 @@
+/**
+ * Pure input mapping and smoothing (docs/spec.md, section 7; Product Rule 2).
+ *
+ * Everything here is a function of the raw device values, the elapsed time and, for the keyboard
+ * steering range only, the car's speed. Nothing reads or reacts to any other vehicle state: the
+ * smoothing never counter-steers or stabilises, it only limits how fast the driver's own input
+ * moves, and the HUD shows both the raw and the smoothed values.
+ */
+
+import type { InputTuning } from './tuning';
+import { steeringWheelRateToSteerPerS } from './tuning';
+
+/** Which device the driver is using. */
+export type InputSource = 'keyboard' | 'gamepad';
+
+/** Keyboard state for one frame: which bound actions are held. */
+export interface KeyboardFrame {
+  steerLeft: boolean;
+  steerRight: boolean;
+  throttle: boolean;
+  brake: boolean;
+  halfPedal: boolean;
+}
+
+/** Gamepad values for one frame, as the Gamepad API reports them. */
+export interface GamepadFrame {
+  /** Steering stick, -1 (left) .. +1 (right), the Gamepad API's sign. */
+  steerAxis: number;
+  /** Throttle trigger, 0..1. */
+  throttle: number;
+  /** Brake trigger, 0..1. */
+  brake: number;
+}
+
+/** The raw device state for one frame. `gamepad` is null when none is connected. */
+export interface RawFrame {
+  keyboard: KeyboardFrame;
+  gamepad: GamepadFrame | null;
+}
+
+/** The smoothed inputs the physics receives, in `DriverInput` units and signs. */
+export interface SmoothedInput {
+  /** -1..1, +1 full left (ISO 8855). */
+  steer: number;
+  /** 0..1. */
+  throttle: number;
+  /** 0..1. */
+  brake: number;
+}
+
+/** What the HUD shows of the smoothing: where the driver asks to go, and where the input is. */
+export interface InputDisplay {
+  source: InputSource;
+  /** Raw request, before rate limits and ramps, in `DriverInput` units and signs. */
+  raw: SmoothedInput;
+  /** Smoothed value sent to the physics. */
+  smoothed: SmoothedInput;
+  /** Keyboard steering range at the current speed, share of full lock, 0.25..1. */
+  keyboardSteerRange: number;
+  /** Whether the Shift cap is active (keyboard only). */
+  halfPedal: boolean;
+}
+
+/** State the smoothing carries from one frame to the next. */
+export interface InputState {
+  source: InputSource;
+  smoothed: SmoothedInput;
+}
+
+export const INITIAL_INPUT_STATE: InputState = {
+  source: 'keyboard',
+  smoothed: { steer: 0, throttle: 0, brake: 0 },
+};
+
+const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
+
+/**
+ * Dead zone: magnitudes under `deadZone` read as 0; above it the value is rescaled so the output
+ * still runs continuously from 0 to 1 (no jump at the edge of the dead zone).
+ */
+export function applyDeadZone(x: number, deadZone: number): number {
+  const m = Math.abs(x);
+  if (m <= deadZone) return 0;
+  return (Math.sign(x) * (Math.min(m, 1) - deadZone)) / (1 - deadZone);
+}
+
+/** Response curve y = sign(x)·|x|^exponent (spec 7). */
+export function applyCurve(x: number, exponent: number): number {
+  return Math.sign(x) * Math.abs(x) ** exponent;
+}
+
+/** Moves `current` toward `target` by at most `maxDelta` (≥ 0). */
+export function moveToward(current: number, target: number, maxDelta: number): number {
+  const d = target - current;
+  if (Math.abs(d) <= maxDelta) return target;
+  return current + Math.sign(d) * maxDelta;
+}
+
+/**
+ * Keyboard steering range, share of full lock, from the speed (m/s): full lock up to
+ * `fullRangeUpToKmh`, `minRange` from `minRangeFromKmh`, linear in speed in between.
+ */
+export function keyboardSteerRange(speed: number, tuning: InputTuning): number {
+  const k = tuning.keyboard;
+  const speedKmh = Math.abs(speed) * 3.6;
+  if (!Number.isFinite(speedKmh) || speedKmh <= k.fullRangeUpToKmh) return 1;
+  if (speedKmh >= k.minRangeFromKmh) return k.minRange;
+  const t = (speedKmh - k.fullRangeUpToKmh) / (k.minRangeFromKmh - k.fullRangeUpToKmh);
+  return 1 + t * (k.minRange - 1);
+}
+
+/** Gamepad axes after dead zone and curve, in `DriverInput` signs (steer +1 = full left). */
+export function mapGamepad(pad: GamepadFrame, tuning: InputTuning): SmoothedInput {
+  const g = tuning.gamepad;
+  const shape = (x: number): number => applyCurve(applyDeadZone(x, g.deadZone), g.curveExponent);
+  return {
+    // The Gamepad API reads -1 for a stick pushed left; ISO 8855 steer is +1 to the left.
+    steer: 0 - shape(clamp(pad.steerAxis, -1, 1)),
+    throttle: Math.max(0, shape(clamp(pad.throttle, 0, 1))),
+    brake: Math.max(0, shape(clamp(pad.brake, 0, 1))),
+  };
+}
+
+/** Keyboard request: steering at the edge of the current range, pedals at full or the Shift cap. */
+export function mapKeyboard(
+  keys: KeyboardFrame,
+  range: number,
+  tuning: InputTuning,
+): SmoothedInput {
+  const dir = (keys.steerLeft ? 1 : 0) - (keys.steerRight ? 1 : 0);
+  const pedal = keys.halfPedal ? tuning.keyboard.shiftCap : 1;
+  return {
+    steer: dir * range,
+    throttle: keys.throttle ? pedal : 0,
+    brake: keys.brake ? pedal : 0,
+  };
+}
+
+/** Whether the gamepad shows any input after its dead zone. */
+function gamepadActive(raw: SmoothedInput): boolean {
+  return raw.steer !== 0 || raw.throttle !== 0 || raw.brake !== 0;
+}
+
+function keyboardActive(keys: KeyboardFrame): boolean {
+  return keys.steerLeft || keys.steerRight || keys.throttle || keys.brake;
+}
+
+/**
+ * Keyboard steering step: toward the held direction at the ramp rate, back toward centre at the
+ * return rate (also when the range shrinks with speed, or the other key is pressed), both relative
+ * to the current range and capped at the keyboard's steering wheel rate limit.
+ */
+export function stepKeyboardSteer(
+  current: number,
+  target: number,
+  range: number,
+  dt: number,
+  tuning: InputTuning,
+): number {
+  const k = tuning.keyboard;
+  const cap = steeringWheelRateToSteerPerS(k.steeringWheelRateLimitDegPerS);
+  const rampRate = Math.min(range / k.steerRampTimeS, cap);
+  const returnRate = Math.min(range / k.steerReturnTimeS, cap);
+  // Moving toward or across centre: return rate until centre, then ramp rate beyond it.
+  if (current !== 0 && Math.sign(target - current) !== Math.sign(current)) {
+    const toCentre = Math.min(Math.abs(current), Math.abs(target - current));
+    const tReturn = toCentre / returnRate;
+    if (tReturn >= dt) return moveToward(current, target, returnRate * dt);
+    const atCentreOrTarget = moveToward(current, target, toCentre);
+    return moveToward(atCentreOrTarget, target, rampRate * (dt - tReturn));
+  }
+  return moveToward(current, target, rampRate * dt);
+}
+
+/** Keyboard pedal step: apply in `pedalApplyTimeS`, release in `pedalReleaseTimeS` (full travel). */
+export function stepKeyboardPedal(
+  current: number,
+  target: number,
+  dt: number,
+  tuning: InputTuning,
+): number {
+  const k = tuning.keyboard;
+  const rate = target > current ? 1 / k.pedalApplyTimeS : 1 / k.pedalReleaseTimeS;
+  return moveToward(current, target, rate * dt);
+}
+
+/**
+ * One frame of input smoothing. `dt` is the time since the previous frame, s (clamped to
+ * `maxFrameIntervalS`); `speed` is the car's speed, m/s, used only for the keyboard steering range.
+ *
+ * The source is the device used most recently: the gamepad when it shows input past its dead zone,
+ * the keyboard when a bound key is held, otherwise the previous source. Smoothing continues from the
+ * current smoothed values, so switching device never makes the input jump.
+ */
+export function stepInput(
+  state: InputState,
+  frame: RawFrame,
+  speed: number,
+  dt: number,
+  tuning: InputTuning,
+): { state: InputState; display: InputDisplay } {
+  const h = clamp(Number.isFinite(dt) ? dt : 0, 0, tuning.maxFrameIntervalS);
+  const range = keyboardSteerRange(speed, tuning);
+  const padRaw = frame.gamepad ? mapGamepad(frame.gamepad, tuning) : null;
+
+  let source = state.source;
+  if (padRaw && gamepadActive(padRaw)) source = 'gamepad';
+  else if (keyboardActive(frame.keyboard)) source = 'keyboard';
+  else if (source === 'gamepad' && !padRaw) source = 'keyboard';
+
+  const prev = state.smoothed;
+  let raw: SmoothedInput;
+  let smoothed: SmoothedInput;
+  if (source === 'gamepad' && padRaw) {
+    raw = padRaw;
+    const steerRate = steeringWheelRateToSteerPerS(tuning.gamepad.steeringWheelRateDegPerS);
+    smoothed = {
+      steer: moveToward(prev.steer, raw.steer, steerRate * h),
+      // Triggers are analog: the driver's foot sets the rate, so no pedal ramp.
+      throttle: raw.throttle,
+      brake: raw.brake,
+    };
+  } else {
+    raw = mapKeyboard(frame.keyboard, range, tuning);
+    smoothed = {
+      steer: stepKeyboardSteer(prev.steer, raw.steer, range, h, tuning),
+      throttle: stepKeyboardPedal(prev.throttle, raw.throttle, h, tuning),
+      brake: stepKeyboardPedal(prev.brake, raw.brake, h, tuning),
+    };
+  }
+
+  return {
+    state: { source, smoothed },
+    display: {
+      source,
+      raw,
+      smoothed,
+      keyboardSteerRange: range,
+      halfPedal: source === 'keyboard' && frame.keyboard.halfPedal,
+    },
+  };
+}

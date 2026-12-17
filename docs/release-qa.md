@@ -16,4 +16,12 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-None yet.
+- **Keyboard and gamepad feel** (PR for #26, once the HUD and a drill are wired in). On the
+  keyboard: tap and hold left and right at low speed and at 100 km/h; the steering should ramp
+  smoothly to full lock (low speed) or a quarter of lock (100 km/h) and return to centre without a
+  snap; the HUD should show the requested and the actual steering and pedals; Shift should hold the
+  pedals at half. Switch to another window while holding a key: the car must not keep steering or
+  accelerating. With a real Xbox and a PlayStation pad: the car should not drift with the stick
+  released (dead zone), small stick and trigger movements should give fine control, and a full
+  flick of the stick should turn the wheel visibly but not instantly (720°/s). Why: smoothing rates
+  and the curve are calibration values (owner review R3) that only a driver can judge.
