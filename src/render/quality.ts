@@ -26,12 +26,20 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
   high: { shadows: true, shadowMapSize: 2048, drawDistance: 1200, maxPixelRatio: 2 },
 };
 
-/** Share of the draw distance where the fog starts, dimensionless. */
-export const FOG_START_FRACTION = 0.1;
+/**
+ * Distance where the fog starts, m. The same for every preset, so the view up to it is identical
+ * on low, medium and high; a preset only moves where the fog becomes opaque (the draw distance).
+ */
+export const FOG_START = 60;
 
 /** The concrete renderer settings one preset gives on one display. */
 export interface RenderSettings {
   shadows: boolean;
+  /**
+   * Whether the car shows a soft dark blob on the ground under it. On when the sun casts no
+   * shadows (low), so the tires still read as touching the snow.
+   */
+  contactShadow: boolean;
   shadowMapSize: number;
   /** Fog start and end distances, m. */
   fogNear: number;
@@ -57,8 +65,9 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
   return {
     shadows: preset.shadows,
+    contactShadow: !preset.shadows,
     shadowMapSize: preset.shadowMapSize,
-    fogNear: preset.drawDistance * FOG_START_FRACTION,
+    fogNear: FOG_START,
     fogFar: preset.drawDistance,
     cameraFar: preset.drawDistance,
     pixelRatio: Math.min(deviceRatio, preset.maxPixelRatio),

@@ -8,10 +8,16 @@
 import {
   BoxGeometry,
   CylinderGeometry,
+  DataTexture,
+  Euler,
   ExtrudeGeometry,
   Group,
+  LinearFilter,
   Mesh,
+  MeshBasicMaterial,
   MeshLambertMaterial,
+  PlaneGeometry,
+  Quaternion,
   Shape,
   type BufferGeometry,
   type Material,
@@ -79,6 +85,13 @@ export const SEDAN_COLOURS = {
   taillight: 0xd21f1f,
 } as const;
 
+/** Size of the contact shadow on the ground, m: the body's footprint plus a soft margin. */
+export const CONTACT_SHADOW_SIZE = { width: 2.3, length: 5.1 } as const;
+/** Darkness of the contact shadow at its centre, 0 to 1. */
+const CONTACT_SHADOW_OPACITY = 0.55;
+/** Height of the contact shadow above the ground under the car, m, so it does not flicker. */
+const CONTACT_SHADOW_LIFT = 0.01;
+
 /** One corner of the model: three nested objects, one per motion. */
 export interface WheelRig {
   /** Positioned at the wheel centre; moves up and down with the suspension. */
@@ -110,6 +123,9 @@ export function wheelCentres(dims: SedanDimensions): PerWheel<{ x: number; y: nu
   ];
 }
 
+const headingQuaternion = new Quaternion();
+const headingEuler = new Euler();
+
 export class SedanModel {
   /** The car's root object: apply the pose here. */
   readonly root = new Group();
@@ -118,11 +134,18 @@ export class SedanModel {
   /** The four corners, in wheel order FL, FR, RL, RR. */
   readonly wheels: PerWheel<WheelRig>;
   readonly dimensions: Readonly<SedanDimensions>;
+  /**
+   * A soft dark blob on the ground under the car (quality preset low, where the sun casts no
+   * shadows). Add it to the scene beside `root`: it follows the car's position and heading but
+   * stays flat on the ground. Hidden until `setContactShadow(true)`.
+   */
+  readonly contactShadow: Mesh;
 
   private readonly restY: PerWheel<number>;
   private readonly staticCompression: PerWheel<number>;
   private readonly geometries: BufferGeometry[] = [];
   private readonly materials: Material[] = [];
+  private contactShadowTexture: DataTexture | undefined;
 
   constructor(dims: SedanDimensions = GENERIC_SEDAN_DIMENSIONS) {
     this.dimensions = { ...dims };
@@ -130,6 +153,7 @@ export class SedanModel {
     this.body.name = 'sedan-body';
     this.root.add(this.body);
     this.buildBody(dims);
+    this.contactShadow = this.buildContactShadow(dims);
 
     const centres = wheelCentres(dims);
     const tire = this.material(SEDAN_COLOURS.tire);
@@ -189,6 +213,10 @@ export class SedanModel {
     const { position: p, orientation: q } = state;
     this.root.position.set(p.x, p.y, p.z);
     this.root.quaternion.set(q.x, q.y, q.z, q.w);
+    // The blob sits on the ground under the CG and turns with the heading only.
+    headingEuler.setFromQuaternion(headingQuaternion.set(q.x, q.y, q.z, q.w), 'YXZ');
+    this.contactShadow.position.set(p.x, p.y - this.dimensions.cgHeight + CONTACT_SHADOW_LIFT, p.z);
+    this.contactShadow.rotation.set(0, headingEuler.y, 0);
     for (let i = 0; i < 4; i++) {
       const wheel = state.wheels[i as 0 | 1 | 2 | 3];
       const rig = this.wheels[i as 0 | 1 | 2 | 3];
@@ -203,10 +231,61 @@ export class SedanModel {
     }
   }
 
+  /** Shows or hides the contact shadow (`RenderSettings.contactShadow`). */
+  setContactShadow(visible: boolean): void {
+    this.contactShadow.visible = visible;
+  }
+
   /** Frees the GPU resources of the model. */
   dispose(): void {
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
+    this.contactShadowTexture?.dispose();
+  }
+
+  /** A flat rectangle under the car with an alpha that fades from the centre to the edges. */
+  private buildContactShadow(dims: SedanDimensions): Mesh {
+    const size = 32;
+    const data = new Uint8Array(size * size * 4);
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        // Rounded-rectangle distance from the centre: 0 at the centre, 1 at the edge. Full
+        // darkness out to 0.6 (under the body and the tires), then a smooth fade to the edge.
+        const u = ((i + 0.5) / size) * 2 - 1;
+        const v = ((j + 0.5) / size) * 2 - 1;
+        const r = Math.min(1, (u ** 4 + v ** 4) ** 0.25);
+        const t = Math.min(1, Math.max(0, (1 - r) / 0.4));
+        data[(j * size + i) * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+      }
+    }
+    const texture = new DataTexture(data, size, size);
+    // DataTexture samples the nearest texel by default, which shows as bands; blend instead.
+    texture.magFilter = LinearFilter;
+    texture.minFilter = LinearFilter;
+    texture.needsUpdate = true;
+    this.contactShadowTexture = texture;
+    const material = new MeshBasicMaterial({
+      color: 0x000000,
+      map: texture,
+      transparent: true,
+      opacity: CONTACT_SHADOW_OPACITY,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    this.materials.push(material);
+    const geometry = this.geometry(
+      new PlaneGeometry(CONTACT_SHADOW_SIZE.width, CONTACT_SHADOW_SIZE.length)
+        .rotateX(-Math.PI / 2)
+        // Centred under the body (see buildBody), which sits slightly behind the CG.
+        .translate(0, 0, dims.wheelbase / 2 + 0.05 - dims.cgToFrontAxle),
+    );
+    const mesh = new Mesh(geometry, material);
+    mesh.name = 'sedan-contact-shadow';
+    mesh.position.y = CONTACT_SHADOW_LIFT;
+    mesh.visible = false;
+    return mesh;
   }
 
   private material(colour: number): MeshLambertMaterial {

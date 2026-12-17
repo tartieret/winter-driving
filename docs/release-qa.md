@@ -16,7 +16,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Scene and sedan (#28, PR #TBD).** Open `/?scene`, then `/?scene&quality=low` and
+- **Scene and sedan (#28, PR #77).** Open `/?scene`, then `/?scene&quality=low` and
   `/?scene&quality=high`, on a laptop with integrated graphics in Chrome, Firefox and Safari. Check
   the car sits on the snow with all four tires touching, the front wheels steer and all four turn,
   shadows appear at medium and high only, and the view stays smooth. Why: headless tests use

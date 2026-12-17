@@ -156,3 +156,26 @@ describe('applyVehicleState', () => {
     expect(wheels).toHaveLength(4);
   });
 });
+
+describe('contact shadow', () => {
+  it('is hidden by default and follows the car flat on the ground, turning with the heading', () => {
+    const model = new SedanModel();
+    expect(model.contactShadow.visible).toBe(false);
+    model.setContactShadow(true);
+    expect(model.contactShadow.visible).toBe(true);
+    // Heading +90° with a small roll: the blob takes the heading but stays level.
+    const yaw = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2);
+    const roll = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.05);
+    const q = yaw.multiply(roll);
+    const cg = model.dimensions.cgHeight;
+    model.applyVehicleState(
+      pose({ position: { x: 3, y: cg, z: -4 }, orientation: { x: q.x, y: q.y, z: q.z, w: q.w } }),
+    );
+    expect(model.contactShadow.position.x).toBe(3);
+    expect(model.contactShadow.position.y).toBeCloseTo(0.01, 9);
+    expect(model.contactShadow.position.z).toBe(-4);
+    expect(model.contactShadow.rotation.x).toBe(0);
+    expect(model.contactShadow.rotation.z).toBe(0);
+    expect(model.contactShadow.rotation.y).toBeCloseTo(Math.PI / 2, 9);
+  });
+});

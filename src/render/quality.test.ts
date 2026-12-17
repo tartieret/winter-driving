@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FOG_START,
   QUALITY_PRESET_IDS,
   QUALITY_PRESETS,
   parseQualityPreset,
@@ -41,9 +42,22 @@ describe('quality presets', () => {
       const s = renderSettingsFor(id, 1);
       expect(s.fogFar).toBe(QUALITY_PRESETS[id].drawDistance);
       expect(s.cameraFar).toBe(QUALITY_PRESETS[id].drawDistance);
-      expect(s.fogNear).toBeGreaterThan(0);
       expect(s.fogNear).toBeLessThan(s.fogFar);
     }
+  });
+
+  it('starts the fog at the same distance on every preset', () => {
+    for (const id of QUALITY_PRESET_IDS) {
+      expect(renderSettingsFor(id, 1).fogNear).toBe(FOG_START);
+    }
+  });
+
+  it('shows the contact shadow exactly when the sun casts no shadows', () => {
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      expect(s.contactShadow).toBe(!s.shadows);
+    }
+    expect(renderSettingsFor('low', 1).contactShadow).toBe(true);
   });
 
   it('parses preset names and rejects others', () => {

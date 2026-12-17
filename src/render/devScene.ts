@@ -45,11 +45,12 @@ export function startDevScene(host: HTMLElement, search: string): void {
 
   const winter = createWinterScene();
   const car = new SedanModel(GENERIC_SEDAN_DIMENSIONS);
-  winter.scene.add(car.root);
+  winter.scene.add(car.root, car.contactShadow);
 
   const settings = renderSettingsFor(preset, window.devicePixelRatio);
   applySceneSettings(winter, settings);
   applyRendererSettings(renderer, settings);
+  car.setContactShadow(settings.contactShadow);
 
   const resize = (): void => {
     const width = view.clientWidth || window.innerWidth;
