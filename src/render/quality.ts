@@ -1,0 +1,66 @@
+/**
+ * Quality presets (docs/spec.md, section 9): they change shadows, draw distance and pixel ratio
+ * only, never the physics, the camera's field of view or what is drawn near the car.
+ */
+
+export const QUALITY_PRESET_IDS = ['low', 'medium', 'high'] as const;
+export type QualityPresetId = (typeof QUALITY_PRESET_IDS)[number];
+
+/** The default preset: the frame-rate target is set at medium (spec, section 10). */
+export const DEFAULT_QUALITY_PRESET: QualityPresetId = 'medium';
+
+export interface QualityPreset {
+  /** Whether the sun casts shadows. */
+  shadows: boolean;
+  /** Shadow map width and height, px. Ignored when `shadows` is false. */
+  shadowMapSize: number;
+  /** Distance at which the fog is opaque and the camera's far plane sits, m. */
+  drawDistance: number;
+  /** Upper bound on the renderer's pixel ratio (device pixels per CSS pixel). Dimensionless. */
+  maxPixelRatio: number;
+}
+
+export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
+  low: { shadows: false, shadowMapSize: 512, drawDistance: 300, maxPixelRatio: 1 },
+  medium: { shadows: true, shadowMapSize: 1024, drawDistance: 600, maxPixelRatio: 1.5 },
+  high: { shadows: true, shadowMapSize: 2048, drawDistance: 1200, maxPixelRatio: 2 },
+};
+
+/** Share of the draw distance where the fog starts, dimensionless. */
+export const FOG_START_FRACTION = 0.1;
+
+/** The concrete renderer settings one preset gives on one display. */
+export interface RenderSettings {
+  shadows: boolean;
+  shadowMapSize: number;
+  /** Fog start and end distances, m. */
+  fogNear: number;
+  fogFar: number;
+  /** Camera far plane, m. */
+  cameraFar: number;
+  /** Pixel ratio passed to the renderer. Dimensionless. */
+  pixelRatio: number;
+}
+
+/** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
+export function parseQualityPreset(name: string | null | undefined): QualityPresetId | undefined {
+  return QUALITY_PRESET_IDS.find((id) => id === name);
+}
+
+/**
+ * The renderer settings for a preset. `devicePixelRatio` is the display's (window.devicePixelRatio);
+ * the preset only caps it, so a low-density display is never upscaled.
+ */
+export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number): RenderSettings {
+  const preset = QUALITY_PRESETS[id];
+  const deviceRatio =
+    Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return {
+    shadows: preset.shadows,
+    shadowMapSize: preset.shadowMapSize,
+    fogNear: preset.drawDistance * FOG_START_FRACTION,
+    fogFar: preset.drawDistance,
+    cameraFar: preset.drawDistance,
+    pixelRatio: Math.min(deviceRatio, preset.maxPixelRatio),
+  };
+}

@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import {
+  QUALITY_PRESET_IDS,
+  QUALITY_PRESETS,
+  parseQualityPreset,
+  renderSettingsFor,
+} from './quality';
+
+describe('quality presets', () => {
+  it('defines low, medium and high with only shadow, draw distance and pixel ratio fields', () => {
+    expect(QUALITY_PRESET_IDS).toEqual(['low', 'medium', 'high']);
+    for (const id of QUALITY_PRESET_IDS) {
+      expect(Object.keys(QUALITY_PRESETS[id]).sort()).toEqual(
+        ['drawDistance', 'maxPixelRatio', 'shadowMapSize', 'shadows'].sort(),
+      );
+    }
+  });
+
+  it('never lowers a setting from low to medium to high', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.shadows).toBe(false);
+    expect(medium.shadows).toBe(true);
+    expect(high.shadows).toBe(true);
+    expect(low.drawDistance).toBeLessThan(medium.drawDistance);
+    expect(medium.drawDistance).toBeLessThan(high.drawDistance);
+    expect(low.maxPixelRatio).toBeLessThanOrEqual(medium.maxPixelRatio);
+    expect(medium.maxPixelRatio).toBeLessThanOrEqual(high.maxPixelRatio);
+    expect(medium.shadowMapSize).toBeLessThanOrEqual(high.shadowMapSize);
+  });
+
+  it('caps the device pixel ratio without upscaling', () => {
+    expect(renderSettingsFor('low', 2).pixelRatio).toBe(1);
+    expect(renderSettingsFor('medium', 3).pixelRatio).toBe(1.5);
+    expect(renderSettingsFor('high', 3).pixelRatio).toBe(2);
+    expect(renderSettingsFor('high', 1).pixelRatio).toBe(1);
+    expect(renderSettingsFor('high', Number.NaN).pixelRatio).toBe(1);
+  });
+
+  it('ends the fog and the camera far plane at the draw distance', () => {
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      expect(s.fogFar).toBe(QUALITY_PRESETS[id].drawDistance);
+      expect(s.cameraFar).toBe(QUALITY_PRESETS[id].drawDistance);
+      expect(s.fogNear).toBeGreaterThan(0);
+      expect(s.fogNear).toBeLessThan(s.fogFar);
+    }
+  });
+
+  it('parses preset names and rejects others', () => {
+    expect(parseQualityPreset('high')).toBe('high');
+    expect(parseQualityPreset('ultra')).toBeUndefined();
+    expect(parseQualityPreset(null)).toBeUndefined();
+  });
+});

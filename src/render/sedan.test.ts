@@ -1,0 +1,158 @@
+import { Quaternion, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import type { PerWheel, Quat } from '../physics/types';
+import {
+  GENERIC_SEDAN_DIMENSIONS,
+  SedanModel,
+  staticDeflection,
+  wheelCentres,
+  type SedanDimensions,
+  type SedanPose,
+} from './sedan';
+
+const dims = GENERIC_SEDAN_DIMENSIONS;
+
+function pose(
+  overrides: Partial<Pick<SedanPose, 'position' | 'orientation'>> = {},
+  wheel: (i: number) => Partial<SedanPose['wheels'][0]> = () => ({}),
+): SedanPose {
+  const statics = [
+    dims.staticCompressionFront,
+    dims.staticCompressionFront,
+    dims.staticCompressionRear,
+    dims.staticCompressionRear,
+  ];
+  return {
+    position: { x: 0, y: dims.cgHeight, z: 0 },
+    orientation: { x: 0, y: 0, z: 0, w: 1 },
+    ...overrides,
+    wheels: statics.map((c, i) => ({
+      steerAngle: 0,
+      spinAngle: 0,
+      suspensionCompression: c,
+      ...wheel(i),
+    })) as unknown as SedanPose['wheels'],
+  };
+}
+
+function worldPosition(model: SedanModel, i: 0 | 1 | 2 | 3): Vector3 {
+  model.root.updateMatrixWorld(true);
+  return model.wheels[i].mount.getWorldPosition(new Vector3());
+}
+
+describe('generic sedan dimensions', () => {
+  it('match docs/spec.md, section 4.4', () => {
+    expect(dims.wheelbase).toBe(2.7);
+    expect(dims.trackFront).toBe(1.57);
+    expect(dims.trackRear).toBe(1.56);
+    expect(dims.tireRadius).toBe(0.33);
+    expect(dims.cgHeight).toBe(0.55);
+    // 61 % static front axle load: the CG sits 39 % of the wheelbase behind the front axle.
+    expect(dims.cgToFrontAxle).toBeCloseTo(1.053, 6);
+  });
+
+  it('use the static deflection g / (2πf)² of each axle', () => {
+    expect(staticDeflection(1.4)).toBeCloseTo(0.1267, 4);
+    expect(dims.staticCompressionRear).toBeLessThan(dims.staticCompressionFront);
+  });
+});
+
+describe('wheel placement', () => {
+  it('puts the front wheels forward (-Z) and the left wheels at -X, in FL, FR, RL, RR order', () => {
+    const [fl, fr, rl, rr] = wheelCentres(dims);
+    expect(fl.x).toBeCloseTo(-0.785, 9);
+    expect(fr.x).toBeCloseTo(0.785, 9);
+    expect(rl.x).toBeCloseTo(-0.78, 9);
+    expect(rr.x).toBeCloseTo(0.78, 9);
+    expect(fl.z).toBeCloseTo(-dims.cgToFrontAxle, 9);
+    expect(rl.z - fl.z).toBeCloseTo(dims.wheelbase, 9);
+    expect(fr.z).toBe(fl.z);
+    expect(rr.z).toBe(rl.z);
+    for (const w of [fl, fr, rl, rr]) expect(w.y).toBeCloseTo(dims.tireRadius - dims.cgHeight, 9);
+  });
+
+  it('follows the dimensions it is given', () => {
+    const custom: SedanDimensions = {
+      ...dims,
+      wheelbase: 3,
+      trackFront: 1.6,
+      trackRear: 1.5,
+      cgToFrontAxle: 1.2,
+    };
+    const model = new SedanModel(custom);
+    const [fl, , rl, rr] = model.wheels.map((w) => w.mount.position) as unknown as Vector3[] &
+      [Vector3, Vector3, Vector3, Vector3];
+    expect(fl.x).toBeCloseTo(-0.8, 9);
+    expect(rr.x).toBeCloseTo(0.75, 9);
+    expect(fl.z).toBeCloseTo(-1.2, 9);
+    expect(rl.z).toBeCloseTo(1.8, 9);
+  });
+
+  it('sits the tires on the ground at rest', () => {
+    const model = new SedanModel();
+    model.applyVehicleState(pose());
+    for (const i of [0, 1, 2, 3] as const) {
+      expect(worldPosition(model, i).y).toBeCloseTo(dims.tireRadius, 9);
+    }
+  });
+});
+
+describe('applyVehicleState', () => {
+  it('applies position and orientation to the body directly', () => {
+    const model = new SedanModel();
+    // Heading +90°: a quarter turn about world +Y, so the car faces world -X (to its old left).
+    const half = Math.PI / 4;
+    const q: Quat = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
+    model.applyVehicleState(pose({ position: { x: 3, y: 0.6, z: -4 }, orientation: q }));
+    expect(model.root.position.toArray()).toEqual([3, 0.6, -4]);
+    const forward = new Vector3(0, 0, -1).applyQuaternion(model.root.quaternion);
+    expect(forward.x).toBeCloseTo(-1, 9);
+    expect(forward.z).toBeCloseTo(0, 9);
+    // The front left wheel is now ahead of the CG (world -X) and on the car's left (world +Z).
+    const fl = worldPosition(model, 0);
+    expect(fl.x).toBeLessThan(3);
+    expect(fl.z).toBeGreaterThan(-4);
+  });
+
+  it('turns the steer pivot +left about +Y and leaves the rear wheels straight when they are', () => {
+    const model = new SedanModel();
+    model.applyVehicleState(pose({}, (i) => ({ steerAngle: i < 2 ? 0.3 : 0 })));
+    const heading = new Vector3(0, 0, -1).applyQuaternion(
+      model.wheels[0].steer.getWorldQuaternion(new Quaternion()),
+    );
+    // Steered left: the wheel's forward direction turns toward world -X (the car's left).
+    expect(heading.x).toBeLessThan(0);
+    expect(model.wheels[0].steer.rotation.y).toBe(0.3);
+    expect(model.wheels[1].steer.rotation.y).toBe(0.3);
+    expect(model.wheels[2].steer.rotation.y).toBe(0);
+    expect(model.wheels[3].steer.rotation.y).toBe(0);
+  });
+
+  it('spins the wheel so its top moves forward (-Z) as the spin angle grows', () => {
+    const model = new SedanModel();
+    model.applyVehicleState(pose({}, () => ({ spinAngle: 0.2 })));
+    const top = new Vector3(0, 1, 0).applyQuaternion(model.wheels[2].spin.quaternion);
+    expect(top.z).toBeLessThan(0);
+    expect(top.z).toBeCloseTo(-Math.sin(0.2), 9);
+  });
+
+  it('moves a wheel up by the compression beyond static, and down when extended', () => {
+    const model = new SedanModel();
+    const rest = wheelCentres(dims);
+    model.applyVehicleState(
+      pose({}, (i) => {
+        if (i === 0) return { suspensionCompression: dims.staticCompressionFront + 0.04 };
+        if (i === 3) return { suspensionCompression: dims.staticCompressionRear - 0.03 };
+        return {};
+      }),
+    );
+    expect(model.wheels[0].mount.position.y - rest[0].y).toBeCloseTo(0.04, 9);
+    expect(model.wheels[3].mount.position.y - rest[3].y).toBeCloseTo(-0.03, 9);
+    expect(model.wheels[1].mount.position.y).toBeCloseTo(rest[1].y, 9);
+  });
+
+  it('accepts a full VehicleState shape (type-level check)', () => {
+    const wheels: PerWheel<SedanPose['wheels'][0]> = pose().wheels;
+    expect(wheels).toHaveLength(4);
+  });
+});
