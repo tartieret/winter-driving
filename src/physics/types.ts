@@ -10,6 +10,10 @@
  *   steering angle, yaw rate and lateral force turn or push the car to the left.
  * - **Wheel:** ISO 8855 axes turned by the road-wheel steer angle about the vehicle z axis: x along
  *   the wheel's heading, y to its left.
+ * - **World to vehicle:** `orientation` rotates vehicle axes into the world. At the identity
+ *   quaternion the car faces world -Z: vehicle x = world -Z, vehicle y = world -X, vehicle z =
+ *   world +Y (see `VEHICLE_AXES_AT_IDENTITY`). The renderer applies `position` and `orientation`
+ *   to the car body directly; a car model is built facing -Z.
  *
  * Conversions between the world and vehicle frames live in `src/physics/frames.ts` only.
  */
@@ -29,8 +33,23 @@ export interface Quat {
   w: number;
 }
 
-/** Surfaces of the MVP (docs/spec.md, section 4.3). Phase 2 adds more. */
-export type SurfaceId = 'dryAsphalt' | 'packedSnow';
+/**
+ * Vehicle axes, in world coordinates, when `orientation` is the identity quaternion. Right-handed:
+ * forward × left = up.
+ */
+export const VEHICLE_AXES_AT_IDENTITY = {
+  forward: { x: 0, y: 0, z: -1 },
+  left: { x: -1, y: 0, z: 0 },
+  up: { x: 0, y: 1, z: 0 },
+} as const satisfies Record<string, Vec3>;
+
+/**
+ * Surfaces of the MVP (docs/spec.md, section 4.3). Phase 2 adds more. Binary formats (worker
+ * snapshots, replays) encode a surface as its index in `SURFACE_IDS`: append new surfaces, never
+ * reorder.
+ */
+export const SURFACE_IDS = ['dryAsphalt', 'packedSnow'] as const;
+export type SurfaceId = (typeof SURFACE_IDS)[number];
 
 /** The car's driver aids. Each can be switched off in drills (docs/spec.md, section 4.5). */
 export interface AidSwitches {
@@ -78,7 +97,12 @@ export interface WheelState {
    * when driving (wheel faster than the road), negative when braking. -1 is a locked wheel.
    */
   slipRatio: number;
-  /** Transient slip angle α' (Pacejka, relaxation length), rad, in the wheel frame (ISO 8855). */
+  /**
+   * Transient slip angle α' (Pacejka, relaxation length), rad. Pacejka's sign (spec 4.2): in steady
+   * state α = -Vy/|Vx| with Vy the wheel centre's lateral velocity in the wheel frame, and a
+   * positive α gives a positive (leftward) lateral force. This is the opposite of the ISO 8855
+   * slip angle sign; `VehicleState.bodySlipAngle` follows ISO.
+   */
   slipAngle: number;
   /** Vertical tire load Fz, N, never negative. Zero when the wheel is off the ground. */
   load: number;
@@ -88,7 +112,8 @@ export interface WheelState {
   forceLat: number;
   /**
    * Share of the available friction in use, |F| / (μ(Fz)·Fz), dimensionless, 0..1 (the combined
-   * slip model never exceeds the friction ellipse). The HUD grip meter shows it (spec 8.1).
+   * slip model never exceeds the friction ellipse); 0 when the wheel is off the ground. The HUD
+   * grip meter shows it (spec 8.1).
    */
   frictionUse: number;
   /** Suspension compression from full extension, m, positive when compressed. */
@@ -97,7 +122,10 @@ export interface WheelState {
   inContact: boolean;
   /** Surface under the tire; the last one touched when airborne. */
   surface: SurfaceId;
-  /** Brake torque applied at this wheel after ABS, TCS and ESC, N·m, never negative. */
+  /**
+   * Brake torque applied at this wheel after ABS, TCS and ESC, including the handbrake on the rear
+   * wheels, N·m, never negative.
+   */
   brakeTorque: number;
   /** Drive torque delivered to this wheel by the driveline, N·m, positive forward. */
   driveTorque: number;
@@ -137,9 +165,9 @@ export interface AidsState {
 export interface PowertrainState {
   /** Engine speed, rpm (revolutions per minute). */
   engineRpm: number;
-  /** Engine torque output after TCS and ESC cuts, N·m. */
+  /** Engine torque output after TCS and ESC cuts, N·m; negative when the engine brakes the car. */
   engineTorque: number;
-  /** Current gear: -1 reverse, 0 neutral, 1..6 forward. */
+  /** Current gear: 0 neutral, 1..6 forward; -1 reverse is reserved (no MVP input selects it). */
   gear: number;
   /** Launch clutch engagement, 0..1 (1 fully engaged). Dimensionless. */
   clutch: number;
@@ -165,21 +193,33 @@ export interface VehicleState {
   velocity: Vec3;
   /** Body angular velocity, rad/s, vehicle frame (x roll, y pitch, z yaw; ISO 8855 signs). */
   angularVelocity: Vec3;
-  /** Centre of gravity acceleration, m/s², vehicle frame (gravity excluded). */
+  /**
+   * Kinematic acceleration of the centre of gravity, dv/dt of `velocityWorld` expressed in the
+   * vehicle frame, m/s². Not the specific force an accelerometer reads: a car parked on a grade
+   * has zero acceleration. V6 reads its lateral component.
+   */
   acceleration: Vec3;
   /** Speed over the ground, |velocity|, m/s. */
   speed: number;
-  /** Heading: yaw angle of the vehicle x axis in the ground plane, rad, +left (counter-clockwise from above). */
+  /**
+   * Heading: yaw angle ψ of the ISO z-y-x (yaw, pitch, roll) sequence that gives `orientation`,
+   * rad, 0 when the car faces world -Z, positive counter-clockwise seen from above (toward world
+   * -X), wrapped to (-π, π].
+   */
   heading: number;
-  /** Body slip angle β = atan2(vy, vx), rad, +left; 0 below 1 m/s. */
+  /**
+   * Body slip angle β = atan2(vy, |vx|) with vehicle-frame velocities, rad, ISO 8855 sign (+ when
+   * the centre of gravity moves to the left of the heading); 0 below 1 m/s.
+   */
   bodySlipAngle: number;
-  /** Roll angle, rad, ISO 8855 (+ right side down). */
+  /** Roll angle φ of the same z-y-x sequence, rad, ISO 8855 (+ right side down). */
   roll: number;
-  /** Pitch angle, rad, ISO 8855 (+ nose down). */
+  /** Pitch angle θ of the same z-y-x sequence, rad, ISO 8855 (+ nose down). */
   pitch: number;
   /**
    * Intended yaw rate from the linear bicycle model, r = Vx·δ / (L + K·Vx²), capped at μ·g/Vx with
-   * ESC's friction estimate, rad/s, +left. Computed whether or not ESC is on (spec 4.5, 8.2, 8.3).
+   * ESC's friction estimate, rad/s, +left, with Vx the forward speed. 0 below 1 m/s. Computed
+   * whether or not ESC is on (spec 4.5, 8.2, 8.3).
    */
   yawRateTarget: number;
 
@@ -190,9 +230,13 @@ export interface VehicleState {
 
   /** Per wheel, in the order FL, FR, RL, RR. */
   wheels: PerWheel<WheelState>;
-  /** Axle friction use, the higher of its two wheels' frictionUse, 0..1 (spec 8.2). */
+  /**
+   * Front axle friction use, load-weighted: (|F_L| + |F_R|) / (μ(Fz_L)·Fz_L + μ(Fz_R)·Fz_R), 0..1;
+   * 0 when both wheels are off the ground (spec 8.2). Load weighting keeps a lightly loaded inner
+   * wheel from signalling a skid on its own.
+   */
   frontFrictionUse: number;
-  /** Axle friction use of the rear axle, 0..1. */
+  /** Rear axle friction use, defined as the front one, 0..1. */
   rearFrictionUse: number;
 
   powertrain: PowertrainState;

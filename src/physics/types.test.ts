@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DriverInput, VehicleState, WheelState } from './types';
-import { WHEEL_IDS, WHEEL_INDEX } from './types';
+import { SURFACE_IDS, VEHICLE_AXES_AT_IDENTITY, WHEEL_IDS, WHEEL_INDEX } from './types';
 
 // Compile-time contract check: one valid example of each type. If a field is added, removed or
 // retyped, this file stops compiling (npm run typecheck).
@@ -83,5 +83,23 @@ describe('vehicle state contract', () => {
   it('orders wheels FL, FR, RL, RR', () => {
     expect(WHEEL_IDS).toEqual(['FL', 'FR', 'RL', 'RR']);
     for (const [i, id] of WHEEL_IDS.entries()) expect(WHEEL_INDEX[id]).toBe(i);
+  });
+});
+
+describe('frame conventions', () => {
+  it('maps the vehicle axes at identity to a right-handed set facing world -Z', () => {
+    const { forward: f, left: l, up: u } = VEHICLE_AXES_AT_IDENTITY;
+    expect(f).toEqual({ x: 0, y: 0, z: -1 });
+    expect(u).toEqual({ x: 0, y: 1, z: 0 });
+    const cross = {
+      x: f.y * l.z - f.z * l.y,
+      y: f.z * l.x - f.x * l.z,
+      z: f.x * l.y - f.y * l.x,
+    };
+    expect(cross).toEqual(u);
+  });
+
+  it('keeps the surface codes stable', () => {
+    expect(SURFACE_IDS).toEqual(['dryAsphalt', 'packedSnow']);
   });
 });
