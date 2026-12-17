@@ -70,14 +70,8 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
   },
   start: {
     guard: isStartMessage,
-    valid: [{ type: 'start', v, runId: 2 }],
-    invalid: [
-      { type: 'start', v: 0, runId: 2 },
-      { type: 'Start', v, runId: 2 },
-      { type: 'start', v },
-      { type: 'start', v, runId: '2' },
-      { type: 'start', v, runId: Number.NaN },
-    ],
+    valid: [{ type: 'start', v }],
+    invalid: [{ type: 'start', v: 0 }, { type: 'Start', v }, { type: 'start' }],
   },
   input: {
     guard: isInputMessage,

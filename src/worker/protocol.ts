@@ -19,8 +19,11 @@
  * `replay` with the run's replay record. `reset` returns to the scenario's start state, waiting for
  * the next `start`, and posts one `snapshot` of it.
  *
- * Run ids: `loadScenario`, `start` and `reset` carry a `runId` chosen by the main thread (a
- * counter it increments for each of these messages). The worker echoes the latest `runId` it
+ * Run ids: `loadScenario` and `reset` carry a `runId` chosen by the main thread (a counter it
+ * increments for each of these messages); the worker takes the id of every valid one. `start`
+ * carries none, so a rejected `start` can never leave the two sides with different ids, and a
+ * `start` sent before the start-state snapshot arrives does not make it stale. The worker echoes
+ * the latest `runId` it
  * received on every message about a run: `snapshot`, `runEvent`, `runEnd`, `replay` and
  * `runningSlow`. Messages already in flight when the main thread sends `reset` or `loadScenario`
  * still arrive after it; the main thread drops every message whose `runId` is not the last one it
@@ -81,8 +84,6 @@ export interface LoadScenarioMessage extends Versioned {
 /** Start running the loaded scenario from its current state. */
 export interface StartMessage extends Versioned {
   type: 'start';
-  /** The run id the worker echoes from now on (see the header). */
-  runId: number;
 }
 
 /**
@@ -130,7 +131,7 @@ export type MainToWorkerMessage =
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A message about a run, carrying the `runId` of the last `loadScenario`, `start` or `reset` the
+ * A message about a run, carrying the `runId` of the last `loadScenario` or `reset` the
  * worker received (see the header).
  */
 interface RunScoped extends Versioned {
@@ -288,8 +289,7 @@ export const isLoadScenarioMessage = (x: unknown): x is LoadScenarioMessage =>
   x['scenario'] !== undefined &&
   isRunId(x['runId']);
 
-export const isStartMessage = (x: unknown): x is StartMessage =>
-  isHeader(x, 'start') && isRunId(x['runId']);
+export const isStartMessage = (x: unknown): x is StartMessage => isHeader(x, 'start');
 
 export const isInputMessage = (x: unknown): x is InputMessage =>
   isHeader(x, 'input') && isDriverInput(x['input']) && inRange(x['sampledAtMs'], 0, Infinity);
