@@ -67,7 +67,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R3. Replay snapshots stored in single precision
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #7 ·
-**PR:** the PR that closes #7
+**PR:** #75
 
 - **Decided:** the replay record stores its 60 Hz state snapshots with 32-bit floats (about 7
   significant digits), and the driver inputs of every step rounded to 1/32767 (steering) and
@@ -77,7 +77,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Why:** the replay never re-simulates (W6): what single precision rounds is what the replay and
   the telemetry strip draw, and the rounding (0.1 mm at 1 km, microseconds of time) is far below
   what a driver can see. The record keeps a flag for 64-bit snapshots, which the determinism tests
-  use.
+  use. The input rounding (3e-5 of full travel) is below what a gamepad or the keyboard ramp can
+  resolve, so the worker loop (#20) feeds the rounded input (`quantiseInput`) to the physics and
+  records that same value: the recorded input is exactly the one the car used, and re-simulating a
+  record from its inputs reproduces its 64-bit snapshots exactly.
 - **Where:** `src/coach/replay.ts` (`encodeReplay`, `snapshotPrecision`).
 - **To reverse:** make 64-bit the default in `encodeReplay` and raise the size budget, or reduce
   the snapshot rate.

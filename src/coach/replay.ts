@@ -9,6 +9,13 @@
  * Replay never re-simulates (spec 8.3, W6): playback and telemetry read the snapshots, so the
  * quantised inputs only affect what the telemetry strip draws, never what the car did.
  *
+ * Recorded input = applied input. The worker loop (#20) must feed `quantiseInput(input)` to the
+ * physics step and record that same value with `appendInput`. The recorded input is then exactly
+ * the one the physics used, so re-simulating a record from its inputs (the determinism tests, W6)
+ * reproduces its f64 snapshots bit for bit. `quantiseInput` is idempotent, so recording the
+ * quantised value changes nothing. The rounding (3.1e-5 of full travel) is far below the resolution
+ * of a gamepad or of the keyboard ramp: a driver cannot feel it.
+ *
  * ## What the telemetry strip reads (spec 8.3)
  *
  * | Channel                  | Source in the record                                          |
@@ -53,8 +60,22 @@
  *
  * Snapshot precision: f32 by default, which halves the size; a 90 s run at 60 Hz in f64 would be
  * about 5.5 MB, over the 5 MB budget of issue #7. f32 keeps about 7 significant digits: 0.1 mm at
- * 1 km from the origin, about 8 µs of run time at 90 s. Step numbers stay exact up to 2^24 steps
- * (4.6 h). Tests that need exact states (determinism) encode with `snapshotPrecision: 8`.
+ * 1 km from the origin, about 8 µs of run time at 90 s. Step numbers stay exact up to 2^24 steps,
+ * so a record holds at most `MAX_REPLAY_STEPS` (2^24 - 1, 4.6 h at 1 ms) at either precision. Tests
+ * that need exact states (determinism) encode with `snapshotPrecision: 8`.
+ *
+ * Size of longer runs: a record grows by about 30 KB per second of driving at f32 (a 10 min free
+ * drive is about 18 MB). Whoever stores long runs (the storage issue) sets its own cap.
+ *
+ * ## What the decoder checks
+ *
+ * Beyond lengths, versions and finite numbers, `decodeReplay` refuses a record a real run cannot
+ * produce, so a reader that expands it step by step cannot be made to hang: at most
+ * `MAX_REPLAY_STEPS` steps; a physics step within `MIN_PHYSICS_STEP` to `MAX_PHYSICS_STEP`; an end
+ * time within one physics step of step count × physics step; event times within 0 to the end time;
+ * snapshot times increasing; a non-empty scenario id, event kind and end reason (as
+ * `src/worker/protocol.ts` requires). `encodeReplay` refuses the same records, so it never writes
+ * one the decoder rejects.
  *
  * ## Changing the format
  *
@@ -87,6 +108,13 @@ export type SnapshotPrecision = 4 | 8;
 export const STEER_SCALE = 32767;
 /** Throttle and brake are stored as round(value × PEDAL_SCALE), a u16. */
 export const PEDAL_SCALE = 65535;
+
+/** Most steps one record holds: 2^24 - 1 (4.6 h at 1 ms), so step numbers stay exact in f32. */
+export const MAX_REPLAY_STEPS = 2 ** 24 - 1;
+/** Shortest physics step a record may carry, s (10 kHz). */
+export const MIN_PHYSICS_STEP = 1e-4;
+/** Longest physics step a record may carry, s (100 Hz). */
+export const MAX_PHYSICS_STEP = 1e-2;
 
 /** Longest string the format stores (scenario id, road id, event kind, end reason), in bytes. */
 export const MAX_STRING_BYTES = 0xffff;
@@ -188,7 +216,11 @@ function inputFromCodes(c: InputCodes): DriverInput {
   };
 }
 
-/** The input as the record stores it: values rounded to the stored resolution. */
+/**
+ * The input as the record stores it: values clamped and rounded to the stored resolution.
+ * Idempotent. The worker (#20) feeds this value to the physics and records the same value, so the
+ * recorded input is exactly the applied one.
+ */
 export function quantiseInput(input: DriverInput): DriverInput {
   return inputFromCodes(inputCodes(input));
 }
@@ -286,6 +318,11 @@ function requireFinite(value: number, what: string): void {
   if (!Number.isFinite(value)) throw new RangeError(`${what} is not finite: ${value}`);
 }
 
+/** End time within one physics step of step count × physics step (time accumulates per step). */
+function endTimeMatches(time: number, steps: number, physicsStep: number): boolean {
+  return Math.abs(time - steps * physicsStep) <= physicsStep;
+}
+
 function requireU32(value: number, what: string): void {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
     throw new RangeError(`${what} is not a u32: ${value}`);
@@ -302,11 +339,21 @@ function requireU32(value: number, what: string): void {
  */
 export function encodeReplay(record: ReplayRecord, options: EncodeOptions = {}): ArrayBuffer {
   const precision: SnapshotPrecision = options.snapshotPrecision ?? 4;
+  // Untyped callers can pass anything: never write a precision byte the decoder refuses.
+  if ((precision as number) !== 4 && (precision as number) !== 8) {
+    throw new RangeError(`snapshotPrecision must be 4 or 8: ${String(precision)}`);
+  }
   const { header, inputs, snapshots, events, end } = record;
   const { start } = header;
 
   requireFinite(header.physicsStep, 'physicsStep');
-  if (header.physicsStep <= 0) throw new RangeError('physicsStep must be positive');
+  if (header.physicsStep < MIN_PHYSICS_STEP || header.physicsStep > MAX_PHYSICS_STEP) {
+    throw new RangeError(
+      `physicsStep ${header.physicsStep} s outside ${MIN_PHYSICS_STEP} to ${MAX_PHYSICS_STEP} s`,
+    );
+  }
+  if (header.scenarioId === '') throw new RangeError('scenarioId is empty');
+  if (end.reason === '') throw new RangeError('end.reason is empty');
   for (const [name, v] of [
     ['start.station', start.station],
     ['start.offset', start.offset],
@@ -327,7 +374,13 @@ export function encodeReplay(record: ReplayRecord, options: EncodeOptions = {}):
   }
 
   requireU32(end.step, 'end.step');
+  if (end.step > MAX_REPLAY_STEPS) {
+    throw new RangeError(`Run of ${end.step} steps, over MAX_REPLAY_STEPS`);
+  }
   requireFinite(end.time, 'end.time');
+  if (!endTimeMatches(end.time, end.step, header.physicsStep)) {
+    throw new RangeError(`end.time ${end.time} s does not match ${end.step} steps`);
+  }
   let steps = 0;
   for (const run of inputs) {
     if (!Number.isInteger(run.stepCount) || run.stepCount < 1) {
@@ -340,17 +393,24 @@ export function encodeReplay(record: ReplayRecord, options: EncodeOptions = {}):
   }
 
   let previousStep = -1;
+  let previousTime = -Infinity;
   for (const s of snapshots) {
     if (!Number.isInteger(s.step) || s.step <= previousStep || s.step > end.step) {
       throw new RangeError(`Snapshot step ${s.step} out of order or past the end`);
     }
+    const time = precision === 4 ? Math.fround(s.time) : s.time;
+    if (!(time > previousTime)) {
+      throw new RangeError(`Snapshot at step ${s.step}: time not increasing as stored`);
+    }
     previousStep = s.step;
-  }
-  if (precision === 4 && end.step >= 2 ** 24) {
-    throw new RangeError('Runs of 2^24 steps or more need snapshotPrecision 8');
+    previousTime = time;
   }
   for (const e of events) {
+    if (e.kind === '') throw new RangeError('Event kind is empty');
     requireFinite(e.time, `event ${e.kind} time`);
+    if (e.time < 0 || e.time > end.time) {
+      throw new RangeError(`Event ${e.kind} at ${e.time} s, outside the run`);
+    }
     if (e.value !== undefined) requireFinite(e.value, `event ${e.kind} value`);
   }
 
@@ -586,8 +646,11 @@ function readRecord(buffer: ArrayBuffer): ReplayRecord {
   if (precision !== 4 && precision !== 8) bad(`Snapshot precision ${precision}`);
   if (r.u8('reserved') !== 0) bad('Reserved byte is not 0');
   const physicsStep = r.f64('physics step');
-  if (physicsStep <= 0) bad('Physics step is not positive');
+  if (physicsStep < MIN_PHYSICS_STEP || physicsStep > MAX_PHYSICS_STEP) {
+    bad(`Physics step ${physicsStep} s outside ${MIN_PHYSICS_STEP} to ${MAX_PHYSICS_STEP} s`);
+  }
   const scenarioId = r.str('scenario id');
+  if (scenarioId === '') bad('Empty scenario id');
 
   const road = r.str('start road');
   const station = r.f64('start station');
@@ -614,6 +677,7 @@ function readRecord(buffer: ArrayBuffer): ReplayRecord {
   };
 
   const stepCount = r.u32('step count');
+  if (stepCount > MAX_REPLAY_STEPS) bad(`Step count ${stepCount} over MAX_REPLAY_STEPS`);
   const runCount = r.u32('input run count');
   r.need(runCount * 11, 'input runs');
   const inputs: InputRun[] = [];
@@ -638,6 +702,7 @@ function readRecord(buffer: ArrayBuffer): ReplayRecord {
   const slots = new Float64Array(scratch);
   const snapshots: VehicleState[] = [];
   let previousStep = -1;
+  let previousTime = -Infinity;
   for (let i = 0; i < snapshotCount; i++) {
     for (let k = 0; k < STATE_SLOT_COUNT; k++) {
       const v = precision === 4 ? r.f32('snapshot slot') : r.f64('snapshot slot');
@@ -653,7 +718,9 @@ function readRecord(buffer: ArrayBuffer): ReplayRecord {
     if (!Number.isInteger(state.step) || state.step <= previousStep || state.step > stepCount) {
       bad(`Snapshot ${i}: step ${state.step} out of order or past the end`);
     }
+    if (!(state.time > previousTime)) bad(`Snapshot ${i}: time not increasing`);
     previousStep = state.step;
+    previousTime = state.time;
     snapshots.push(state);
   }
 
@@ -663,6 +730,7 @@ function readRecord(buffer: ArrayBuffer): ReplayRecord {
   const events: ReplayEvent[] = [];
   for (let i = 0; i < eventCount; i++) {
     const kind = r.str('event kind');
+    if (kind === '') bad(`Event ${i}: empty kind`);
     const time = r.f64('event time');
     const hasValue = r.u8('event has-value');
     if (hasValue > 1) bad(`Event ${i}: has-value byte ${hasValue}`);
@@ -671,9 +739,16 @@ function readRecord(buffer: ArrayBuffer): ReplayRecord {
   }
 
   const reason = r.str('end reason');
+  if (reason === '') bad('Empty end reason');
   const endTime = r.f64('end time');
   const endStep = r.u32('end step');
   if (endStep !== stepCount) bad(`End step ${endStep}, inputs cover ${stepCount} steps`);
+  if (!endTimeMatches(endTime, stepCount, physicsStep)) {
+    bad(`End time ${endTime} s does not match ${stepCount} steps of ${physicsStep} s`);
+  }
+  for (const e of events) {
+    if (e.time < 0 || e.time > endTime) bad(`Event ${e.kind} at ${e.time} s, outside the run`);
+  }
 
   if (r.remaining !== 0) {
     throw new DecodeFailure('badLength', `${r.remaining} bytes after the end of the record`);

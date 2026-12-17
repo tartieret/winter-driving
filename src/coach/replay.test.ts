@@ -3,9 +3,12 @@ import type { DriverInput, VehicleState, WheelState } from '../physics/types';
 import { SCENARIO_FORMAT_VERSION } from '../scenarios/types';
 import { STATE_SLOT_COUNT, decodeVehicleState, encodeVehicleState } from '../worker/stateCodec';
 import type { InputRun, ReplayRecord } from './replay';
+import { STATE_LAYOUT_VERSION } from '../worker/stateCodec';
 import {
+  MAX_REPLAY_STEPS,
   PEDAL_SCALE,
   REPLAY_FORMAT_VERSION,
+  REPLAY_MAGIC,
   STEER_SCALE,
   appendInput,
   decodeReplay,
@@ -236,6 +239,22 @@ describe('driver input encoding', () => {
     expect(quantiseInput(input(-1, 1, 0))).toEqual(input(-1, 1, 0));
   });
 
+  it('quantiseInput is idempotent, so the recorded input is the one the physics used', () => {
+    let seed = 987654321;
+    const next = () => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed / 2 ** 31;
+    };
+    for (let i = 0; i < 10_000; i++) {
+      const once = quantiseInput(input(next() * 2 - 1, next(), next()));
+      expect(quantiseInput(once)).toEqual(once);
+    }
+    for (const edge of [input(-1, 0, 0), input(1, 1, 1), input(1e-9, 1e-9, 1 - 1e-9)]) {
+      const once = quantiseInput(edge);
+      expect(quantiseInput(once)).toEqual(once);
+    }
+  });
+
   it('merges steps with the same input into one run and finds the input of each step', () => {
     const runs = smallRun().inputs;
     expect(runs.map((r) => r.stepCount)).toEqual([10, 7]);
@@ -405,7 +424,191 @@ describe('decodeReplay rejects bad data', () => {
   });
 });
 
+interface HandMade {
+  scenarioId: string;
+  road: string;
+  physicsStep: number;
+  speed: number;
+  gear: number;
+  stepCount: number;
+  eventKind: string;
+  eventTime: number;
+  reason: string;
+  endTime: number;
+}
+
+/**
+ * Writes a record by hand, byte by byte, with one input run, no snapshot and one event, bypassing
+ * the encoder's own checks. The defaults make a valid record.
+ */
+function handMade(overrides: Partial<HandMade> = {}): ArrayBuffer {
+  const o: HandMade = {
+    scenarioId: 'tiny',
+    road: 'r',
+    physicsStep: 0.001,
+    speed: 5,
+    gear: 1,
+    stepCount: 17,
+    eventKind: 'skidOnset',
+    eventTime: 0.01,
+    reason: 'stopped',
+    endTime: 0.017,
+    ...overrides,
+  };
+  const enc = new TextEncoder();
+  const [id, road, kind, reason] = [o.scenarioId, o.road, o.eventKind, o.reason].map((x) =>
+    enc.encode(x),
+  ) as [Uint8Array, Uint8Array, Uint8Array, Uint8Array];
+  const size = 118 + id.length + road.length + kind.length + reason.length;
+  const buffer = new ArrayBuffer(size);
+  const v = new DataView(buffer);
+  const b = new Uint8Array(buffer);
+  let at = 0;
+  const u8 = (x: number) => v.setUint8((at += 1) - 1, x);
+  const u16 = (x: number) => v.setUint16((at += 2) - 2, x, true);
+  const u32 = (x: number) => v.setUint32((at += 4) - 4, x, true);
+  const f64 = (x: number) => v.setFloat64((at += 8) - 8, x, true);
+  const str = (x: Uint8Array) => {
+    u16(x.length);
+    b.set(x, at);
+    at += x.length;
+  };
+  for (const m of REPLAY_MAGIC) u8(m);
+  u16(REPLAY_FORMAT_VERSION);
+  u16(STATE_LAYOUT_VERSION);
+  u16(SCENARIO_FORMAT_VERSION);
+  u8(4);
+  u8(0);
+  f64(o.physicsStep);
+  str(id);
+  str(road);
+  f64(0); // station
+  f64(0); // offset
+  f64(0); // relative heading
+  f64(o.speed);
+  u8(o.gear);
+  u8(1); // ABS on
+  u32(o.stepCount);
+  u32(1); // one input run
+  u32(o.stepCount);
+  v.setInt16(at, 0, true);
+  at += 2;
+  u16(0);
+  u16(0);
+  u8(0);
+  u32(0); // no snapshot
+  u32(1); // one event
+  str(kind);
+  f64(o.eventTime);
+  u8(0);
+  f64(0);
+  str(reason);
+  f64(o.endTime);
+  u32(o.stepCount);
+  if (at !== size) throw new Error(`hand-made size ${at} != ${size}`);
+  return buffer;
+}
+
+describe('decodeReplay refuses records a real run cannot produce', () => {
+  function codeOf(buffer: ArrayBuffer): string | undefined {
+    const result = decodeReplay(buffer);
+    return result.ok ? undefined : result.error.code;
+  }
+
+  it('accepts the valid hand-made record', () => {
+    expect(codeOf(handMade())).toBeUndefined();
+  });
+
+  it("rejects the reviewer's 118-byte record (4.3e9 steps, tiny step, empty strings)", () => {
+    const buffer = handMade({
+      scenarioId: '',
+      road: '',
+      physicsStep: 1e-300,
+      speed: -1e300,
+      gear: 200,
+      stepCount: 0xffffffff,
+      eventKind: '',
+      eventTime: -1,
+      reason: '',
+      endTime: 0,
+    });
+    expect(buffer.byteLength).toBe(118);
+    expect(codeOf(buffer)).toBe('badValue');
+  });
+
+  it('rejects a step count over MAX_REPLAY_STEPS', () => {
+    const steps = MAX_REPLAY_STEPS + 1;
+    expect(codeOf(handMade({ stepCount: steps, endTime: steps * 0.001 }))).toBe('badValue');
+    const max = MAX_REPLAY_STEPS;
+    expect(codeOf(handMade({ stepCount: max, endTime: max * 0.001 }))).toBeUndefined();
+  });
+
+  it('rejects a physics step outside 1e-4 to 1e-2 s', () => {
+    expect(codeOf(handMade({ physicsStep: 1e-300 }))).toBe('badValue');
+    expect(codeOf(handMade({ physicsStep: 0 }))).toBe('badValue');
+    expect(codeOf(handMade({ physicsStep: -0.001 }))).toBe('badValue');
+    expect(codeOf(handMade({ physicsStep: 0.02, endTime: 0.34 }))).toBe('badValue');
+  });
+
+  it('rejects an end time that does not match step count and physics step', () => {
+    expect(codeOf(handMade({ endTime: 0 }))).toBe('badValue');
+    expect(codeOf(handMade({ endTime: 90 }))).toBe('badValue');
+    expect(codeOf(handMade({ endTime: 0.0175 }))).toBeUndefined();
+  });
+
+  it('rejects an event outside the run', () => {
+    expect(codeOf(handMade({ eventTime: -1 }))).toBe('badValue');
+    expect(codeOf(handMade({ eventTime: 0.5 }))).toBe('badValue');
+    expect(codeOf(handMade({ eventTime: 0 }))).toBeUndefined();
+    expect(codeOf(handMade({ eventTime: 0.017 }))).toBeUndefined();
+  });
+
+  it('rejects an empty scenario id, event kind or end reason', () => {
+    expect(codeOf(handMade({ scenarioId: '' }))).toBe('badValue');
+    expect(codeOf(handMade({ eventKind: '' }))).toBe('badValue');
+    expect(codeOf(handMade({ reason: '' }))).toBe('badValue');
+  });
+
+  it('rejects snapshot times that do not increase', () => {
+    const record = smallRun();
+    const buffer = encodeReplay(record, { snapshotPrecision: 8 });
+    const endPart = 2 + 9 + 8 + 4;
+    const eventPart = 4 + 2 + 9 + 8 + 1 + 8;
+    const slots = STATE_SLOT_COUNT * 8;
+    const third = buffer.byteLength - endPart - eventPart - slots;
+    // Slot 0 is the time: the third snapshot goes back to the second one's time.
+    new DataView(buffer).setFloat64(third, 0.009, true);
+    expect(codeOf(buffer)).toBe('badValue');
+  });
+});
+
 describe('encodeReplay refuses records that break the format', () => {
+  it('refuses a snapshot precision other than 4 or 8', () => {
+    const record = smallRun();
+    record.snapshots = [];
+    const options = { snapshotPrecision: 2 } as unknown as { snapshotPrecision: 4 };
+    expect(() => encodeReplay(record, options)).toThrow(RangeError);
+  });
+
+  it('refuses what the decoder would reject', () => {
+    const cases: ((r: ReplayRecord) => void)[] = [
+      (r) => (r.header.physicsStep = 1e-300),
+      (r) => (r.header.scenarioId = ''),
+      (r) => (r.end.reason = ''),
+      (r) => (r.end.time = 5),
+      (r) => (r.events = [{ kind: '', time: 0.01 }]),
+      (r) => (r.events = [{ kind: 'skidOnset', time: -0.001 }]),
+      (r) => (r.events = [{ kind: 'skidOnset', time: 0.018 }]),
+      (r) =>
+        (r.snapshots = [stateAt(0, input(0, 0, 0)), { ...stateAt(9, input(0, 0, 0)), time: 0 }]),
+    ];
+    for (const edit of cases) {
+      const record = smallRun();
+      edit(record);
+      expect(() => encodeReplay(record), edit.toString()).toThrow(RangeError);
+    }
+  });
+
   it('refuses input runs that do not cover the run', () => {
     const record = smallRun();
     record.end.step = 20;
