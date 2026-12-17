@@ -20,10 +20,11 @@
  * the next `start`, and posts one `snapshot` of it.
  *
  * Run ids: `loadScenario` and `reset` carry a `runId` chosen by the main thread (a counter it
- * increments for each of these messages); the worker takes the id of every valid one. `start`
- * carries none, so a rejected `start` can never leave the two sides with different ids, and a
- * `start` sent before the start-state snapshot arrives does not make it stale. The worker echoes
- * the latest `runId` it
+ * increments for each of these messages); the worker takes the id of every one that passes its
+ * message guard, even a `loadScenario` that then fails with `invalidScenario` (the worker is then
+ * back to having no scenario, as before the first `loadScenario`). `start` carries none, so a
+ * rejected `start` can never leave the two sides with different ids, and a `start` sent before the
+ * start-state snapshot arrives does not make it stale. The worker echoes the latest `runId` it
  * received on every message about a run: `snapshot`, `runEvent`, `runEnd`, `replay` and
  * `runningSlow`. Messages already in flight when the main thread sends `reset` or `loadScenario`
  * still arrive after it; the main thread drops every message whose `runId` is not the last one it
@@ -100,7 +101,7 @@ export interface InputMessage extends Versioned {
   sampledAtMs: number;
 }
 
-/** Return to the loaded scenario's start state, paused. */
+/** Return to the loaded scenario's start state, waiting for the next `start`. */
 export interface ResetMessage extends Versioned {
   type: 'reset';
   /** The run id the worker echoes from now on (see the header). */
