@@ -85,6 +85,37 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** make 64-bit the default in `encodeReplay` and raise the size budget, or reduce
   the snapshot rate.
 
+### R4. Keyboard and gamepad smoothing rates the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #26 ·
+**PR:** #76
+
+- **Decided:** keyboard steering ramps from centre to the current range in 0.75 s and returns to
+  centre in 0.4 s from it, both capped at 720°/s at the steering wheel (the gamepad's limit), so a
+  return from full lock at parking speed takes 0.73 s. The range shrinks linearly with speed
+  between 20 km/h (full lock) and 100 km/h (25 %). Keyboard pedals reach full in 0.5 s (spec) and
+  release from full in 0.2 s. On the gamepad, the dead zone (0.05, rescaled so the output still
+  runs from 0 to 1) and the `|x|^1.5` curve apply to the stick and both triggers; only steering is
+  rate limited, the triggers are not ramped. The device used last drives the car, switched on a
+  change, never on a held value: the gamepad takes over when a stick or trigger value differs by
+  more than 0.01 (after dead zone and curve) from its value when the keyboard took over (so a slow
+  squeeze counts at any frame rate, and a stick resting off centre does not), the keyboard when a
+  driving key is newly pressed. The steering continues from its current value without a jump; the gamepad
+  pedals are not ramped, so a switch to a trigger sets the pedal to the trigger's value at once.
+  Only pads with the browser's standard mapping are used, and the gamepad reads neutral while the
+  page is unfocused or hidden. Default keys: arrows or WASD (physical positions, so
+  ZQSD on an AZERTY keyboard), Shift for the 50 % cap; gamepad left stick, right trigger
+  throttle, left trigger brake.
+- **Alternatives:** steering rates in absolute units (the same wheel speed at every speed, so the
+  small high-speed range would be reached almost at once); a pedal release as slow as the apply
+  (0.5 s), which delays easing off the brake in a skid; the curve on the stick only.
+- **Why:** range-relative ramps keep the keyboard equally fine at every speed; the 720°/s cap keeps
+  the keyboard no faster than a gamepad; a quick release lets the driver ease off as the coaching
+  asks; the curve on the triggers gives finer control at light pressure for progressive braking.
+- **Where:** `src/input/tuning.ts` (`INPUT_TUNING`, every value in one place), `src/input/bindings.ts`
+  (`DEFAULT_BINDINGS`).
+- **To reverse:** change the values there; `src/input/mapping.test.ts` states the expected timings.
+
 ### R5. Look of the scene and the generic sedan
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #28 ·
