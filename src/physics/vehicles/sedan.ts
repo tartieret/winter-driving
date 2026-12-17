@@ -67,8 +67,15 @@ export const SEDAN: Readonly<VehicleParams> = {
   // (estimate, calibration) A 6-speed automatic (spec 4.4): about 55 km/h at the limiter in first.
   gearRatios: [4.46, 2.51, 1.56, 1.14, 0.85, 0.67],
   finalDriveRatio: 3.32, // (estimate, calibration)
-  shiftUpRpm: 5800, // (estimate, calibration)
-  shiftDownRpm: 1500, // (estimate, calibration)
+  // Shift schedule (estimate, calibration): up at 3000 rpm with the throttle closed rising to 5800 at
+  // full throttle, down at 1500 rpm rising to 3000 (kickdown). Every upshift lands above the
+  // downshift point of the new gear at the same throttle, with the largest ratio step (1.78, first
+  // to second) and a margin of at least 5 %, so the gearbox never hunts at a steady speed
+  // (`validateShiftSchedule` in ../drivetrain checks it; owner-review R12).
+  shiftUpRpm: 5800,
+  shiftDownRpm: 1500,
+  shiftUpRpmClosedThrottle: 3000,
+  shiftDownRpmFullThrottle: 3000,
   // (estimate, calibration) Crankshaft, flywheel and clutch of a 2 L four-cylinder.
   engineInertia: 0.15,
   // (estimate, calibration) Friction and pumping losses with the throttle closed, about 8 % of

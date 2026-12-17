@@ -91,10 +91,20 @@ export interface VehicleParams {
   gearRatios: readonly number[];
   /** Final drive ratio, dimensionless. */
   finalDriveRatio: number;
-  /** Automatic gearbox: shift up above this engine speed, rpm. */
+  /**
+   * Automatic gearbox: shift up above this engine speed at full throttle, rpm. The upshift point
+   * falls linearly with the throttle to `shiftUpRpmClosedThrottle` with the throttle closed.
+   */
   shiftUpRpm: number;
-  /** Automatic gearbox: shift down below this engine speed, rpm. */
+  /**
+   * Automatic gearbox: shift down below this engine speed with the throttle closed, rpm. The
+   * downshift point rises linearly with the throttle to `shiftDownRpmFullThrottle` (kickdown).
+   */
   shiftDownRpm: number;
+  /** Automatic gearbox: shift up above this engine speed with the throttle closed, rpm. */
+  shiftUpRpmClosedThrottle: number;
+  /** Automatic gearbox: shift down below this engine speed at full throttle (kickdown), rpm. */
+  shiftDownRpmFullThrottle: number;
   /**
    * Spin inertia of the engine's rotating parts (crankshaft, flywheel, clutch input), kg·m², about
    * the crankshaft. The drivetrain reflects it to the driven wheels through the engaged gear.

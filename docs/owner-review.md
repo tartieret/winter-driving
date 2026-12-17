@@ -218,6 +218,43 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Where:** `src/physics/suspension.ts` (`applyForces`, `MIN_CONTACT_COSINE`).
 - **To reverse:** apply the force along the body's z axis at the hardpoint in `applyForces`.
 
+### R12. Drivetrain and brake behaviour the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #13 ·
+**PR:** #TBD
+
+- **Decided:**
+  - **Shift schedule.** The automatic shifts up at 3000 rpm with the throttle closed, rising
+    linearly to 5800 rpm at full throttle, and down at 1500 rpm with the throttle closed, rising to
+    3000 rpm at full throttle (kickdown). Every upshift lands at least 5 % above the new gear's
+    downshift point at the same throttle, so it never hunts at a steady speed; the gearbox refuses
+    a schedule that breaks this. It can skip gears (a stop in sixth goes straight to first).
+  - **Road speed for the schedule** comes from the undriven (rear) wheels, as a modern gearbox
+    reads it from the ABS wheel speed sensors. Spinning the front wheels on snow therefore does not
+    upshift: the engine runs into its limiter instead.
+  - **During a shift** (0.3 s, R7) no drive reaches the wheels, and the gearbox brings the engine
+    speed smoothly to the new gear's speed.
+  - **Engine.** Part throttle blends linearly between the full-throttle curve and the closed-throttle
+    drag. An idle governor opens the throttle over the 100 rpm below idle, so the engine never
+    stalls. The rev limiter fades the torque out over the 100 rpm below 6500 rpm instead of a hard
+    cut, so the engine settles there instead of bouncing.
+  - **Engine torque cut** (TCS, ESC) removes combustion torque only: a full cut at full throttle
+    gives no drive and no extra engine braking, and never stalls the engine.
+  - **Launch clutch:** its capacity follows engine speed (R7); it slips at its capacity and locks
+    once engine and gearbox speeds meet.
+  - **Brakes** release at the same rate as they build (full to zero in 0.15 s). The handbrake adds
+    1200 N·m to each rear wheel at once (not used by MVP drills).
+- **Alternatives:** shift points on engine speed alone, without throttle (sluggish when cruising or
+  late when accelerating); road speed from the driven wheels (on snow the box shifted 1-2-1-2 every
+  second while the wheels spun and gripped in turn); a hard rev limiter cut; a torque cut that also
+  closes the throttle (adds engine braking on snow when TCS acts); faster brake release than build.
+- **Why:** typical behaviour of a front-drive automatic, kept simple, with no gear hunting that a
+  driver would notice or that would upset a drill. All values are calibration, to be tuned against
+  the validation targets.
+- **Where:** `src/physics/drivetrain.ts`, `src/physics/brakes.ts`, schedule values in
+  `src/physics/vehicles/sedan.ts` (fields in `src/physics/vehicles/params.ts`).
+- **To reverse:** change the values in those files; the tests derive their expectations from them.
+
 ## Blocked
 
 ### B1. Hosting for the public site
