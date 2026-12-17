@@ -85,6 +85,28 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** make 64-bit the default in `encodeReplay` and raise the size budget, or reduce
   the snapshot rate.
 
+### R5. Look of the scene and the generic sedan
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #28 ·
+**PR:** #77
+
+- **Decided:** an overcast winter look: pale blue-grey sky with fog of the same colour, white snow,
+  a soft sky light plus a high sun from the front left that casts shadows at the medium and high
+  presets. The car is a generic low-poly four-door sedan in a muted red (so it stands out on snow),
+  dark tinted glass, black tires with grey rims and a bar across each rim so wheel spin is visible,
+  pale headlights and red tail lights. No logo or brand shape. Presets: low (no sun shadows but a
+  soft dark contact shadow under the car, 300 m draw distance, pixel ratio 1), medium (shadows,
+  600 m, up to 1.5), high (sharper shadows, 1200 m, up to 2); medium is the default. The fog starts
+  at 60 m on every preset, so a preset only changes where the fog becomes opaque.
+- **Alternatives:** a white or silver car (hard to see on snow); a clear blue sky (less typical of
+  snowfall conditions); a loaded 3D model file (adds an asset and a licence to track).
+- **Why:** a readable car against snow, a calm low-poly style that holds the frame rate (spec 9,
+  10), and nothing to license (W11).
+- **Where:** `src/render/scene.ts` (`SCENE_COLOURS`), `src/render/sedan.ts` (`SEDAN_COLOURS`,
+  body shape), `src/render/quality.ts` (`QUALITY_PRESETS`).
+- **To reverse:** change the colour constants, the body profile or the preset table; nothing else
+  depends on them.
+
 ## Blocked
 
 ### B1. Hosting for the public site
