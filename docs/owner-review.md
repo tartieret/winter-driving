@@ -414,6 +414,60 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change `DEFAULT_AUDIO_VOLUME` or `MAX_STORED_REPLAY_BYTES`, or move the scores
   to IndexedDB in `src/ui/storage.ts` (and bump `STORAGE_VERSION`).
 
+### R11. Tire relaxation lengths and low-speed damping
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #11 ·
+**PR:** #85
+
+- **Decided:** the tire is a carcass spring (400 kN/m fore and aft, 250 kN/m sideways) in series
+  with a contact patch that follows the surface's slip curve. The relaxation lengths follow as the
+  slip curve's slope over the carcass stiffness (Pacejka, 3rd ed., chapter 7; MF-Tyre and MF-Swift
+  derive theirs the same way), so they depend on the surface, the load and the slip: on dry
+  asphalt at the static load 0.20 m long and 0.46 m lateral for a front tire (0.13 and 0.30 m
+  rear, within the usual 0.1 to 0.3 m and 0.3 to 0.6 m), about 5 times shorter on packed snow
+  (0.04 and 0.13 m front), and falling to 2 mm at the peak of the curve, where the contact patch
+  slides. When a slide ends (a locked wheel as the car stops, a car that stops sliding sideways),
+  the carcass unloads elastically from the force it held. Below 0.5 m/s a damper of time constant
+  0.02 s beside the carcass fades in (fully on at rest, off from 0.5 m/s, MF-Tyre's cosine fade),
+  acting through the tire model so it can never give more grip than the friction ellipse or push
+  the slip past the peak. The slip ratio is kept between -1 (a wheel locked rolling forward) and 5,
+  the slip angle within ±90°.
+- **What it does:** the tire stores at most its deflection at the friction limit (about 1 cm fore
+  and aft on dry asphalt, 4 mm on snow), so when a slide ends the car rocks back by about that
+  much, as a real car does at the end of a hard stop. In the quarter car tests (front corner, flat
+  ground) the rebound after a locked-wheel stop is about 0.08 m/s over 5 mm on snow and 0.22 m/s
+  over 1.4 cm on dry asphalt, and after a sideways slide 0.11 m/s over 9 mm on snow and 0.27 to
+  0.34 m/s over 2 to 3 cm on dry; with one fixed relaxation length it was 1 to 3 m/s over 0.2 to
+  0.9 m. The tests bound the rebound by the carcass energy at the friction limit (speed under
+  μ·Fz/√(Cc·m), travel under twice μ·Fz/Cc), plus 0.13 m/s on snow and 0.35 m/s on dry. The
+  5 cm/s first asked for would need a damping time near 0.2 s (an overdamped release creeps back
+  at about μ·Fz/(τ·Cc)), ten times the present one and the limit at which a free wheel chatters
+  with an explicit spin update, and a tire far more damped than a real one. On packed snow and an 8 % grade, a car held on half brake sags 1.2 mm
+  downhill onto its tires (spec V12 allows 1 cm), at up to about 2 cm/s for a moment, and is below
+  1 mm/s within about 0.5 s. Spec V12 asks for under 1 mm/s throughout: the validation scenario
+  (#24) should start the car settled, with its tire deflections preloaded to the slope load (the
+  slope force over the carcass stiffness), or V12 needs a decision log change.
+- **Integration:** the slip states use the exact solution of their linear equations over the step
+  (spec 5), not the semi-implicit Euler that W3 names for everything: it is unconditionally stable
+  however short the relaxation length gets, and exact for a step change in slip. The body and the
+  wheel spin stay on semi-implicit Euler. W3 in `docs/decisions.md` needs a superseding note.
+- **Alternatives:** one relaxation length per tire for every surface (then the tire on snow is a 5
+  times softer spring that stores the whole slide and throws the car back at 1 to 3 m/s); capping
+  the stored slip at the peak only (halves the rebound, but still stores about 3 times the real
+  deflection on snow); a stronger damping (less rebound, but a free wheel chatters from about
+  0.021 s rear and 0.028 s front with an explicit spin update, unless the wheel model (#13)
+  integrates the damping implicitly);
+  a damping force added outside the tire model (could exceed the available grip, a hidden help); a
+  slip ratio bound of 10 (only changes how much wheel spin at walking pace the HUD shows).
+- **Why:** the carcass stiffness is the tire property the relaxation length comes from; with it
+  the tire is the same spring on every surface and the energy it gives back is physical. The
+  damping is close to the largest that an explicit spin update takes without chatter.
+- **Where:** `src/physics/vehicles/sedan.ts` (`tireCarcassStiffnessLong`,
+  `tireCarcassStiffnessLat`, `lowSpeedSlipDampingTime`), `src/physics/slip.ts` (`SIGMA_MIN`,
+  `KAPPA_MAX`, `LOW_SPEED_DAMPING_SPEED`).
+- **To reverse:** change the values there; `src/physics/slip.test.ts` checks the relaxation
+  lengths, the settling on a slope, the rebound after a slide and the chatter margin.
+
 ## Blocked
 
 ### B1. Hosting for the public site

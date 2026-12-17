@@ -56,6 +56,21 @@ export interface VehicleParams {
   /** Spin inertia of one rear wheel, kg·m². */
   wheelInertiaRear: number;
 
+  // Tires (transient slip, spec 4.2; src/physics/slip.ts)
+  /**
+   * Longitudinal carcass stiffness Cc,x, N/m: the tire's fore-aft spring between rim and contact
+   * patch. The longitudinal relaxation length is the slip curve's slope over it, so it differs per
+   * surface, load and slip (src/physics/slip.ts, `relaxationLengths`).
+   */
+  tireCarcassStiffnessLong: number;
+  /** Lateral carcass stiffness Cc,y, N/m: the same sideways, for the lateral relaxation length. */
+  tireCarcassStiffnessLat: number;
+  /**
+   * Time constant τ of the low-speed damping below 0.5 m/s, s: the tire's damper rate over its
+   * spring rate (src/physics/slip.ts, `lowSpeedSlip`).
+   */
+  lowSpeedSlipDampingTime: number;
+
   // Suspension
   /** Undamped natural frequency of the front axle in heave, Hz. */
   suspensionFrequencyFront: number;
