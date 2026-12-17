@@ -162,6 +162,62 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Where:** `src/physics/tire.ts` (`MU_FLOOR_FRACTION`, `frictionCoefficient`).
 - **To reverse:** change `MU_FLOOR_FRACTION`; no other code depends on its value.
 
+### R7. Sedan parameters the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** #80
+
+- **Decided:** starting values, all calibration, for what spec 4.4 leaves open: roll inertia
+  550 kg·m²; pitch inertia 2200 kg·m² (below the spec's 2400 kg·m² yaw inertia, as measured on
+  most cars, and close enough to mass times the two axle distances that the front and rear still
+  ride near their own frequencies); total roll stiffness 100 kN·m/rad (a roll gradient near 5° per
+  g with the roll centres at ground level, see R8), split 60 % front as the spec sets, with
+  anti-roll bars making up what the springs lack; suspension travel 0.20 m from full droop to the
+  bump stop, with a bump stop 10 times the spring rate. For the drivetrain issue (#13): torque
+  curve 120 N·m at 1000 rpm rising to the spec's 200 N·m at 4000 rpm and 165 N·m at 6500 rpm; gear
+  ratios 4.46, 2.51, 1.56, 1.14, 0.85, 0.67 with a 3.32 final drive (about 55 km/h at the limiter
+  in first); idle 800 rpm; shifts up at 5800 rpm and down at 1500 rpm, each shift cutting drive for
+  0.3 s; engine inertia 0.15 kg·m²; engine braking with the throttle closed of 15 N·m at idle
+  rising to 45 N·m at the limiter; a launch clutch that starts to take up drive at 1000 rpm and
+  holds its full 300 N·m by 1800 rpm. The spec's front wheel inertia of 1.2 kg·m² "incl.
+  driveline" is taken as the wheel, tire, brake and half-shaft alone: the engine, reflected
+  through the gearbox, adds about 33 kg·m² at the front axle in first and under 1 kg·m² in sixth,
+  so no single value fits every gear. The drivetrain (#13) adds it through the engaged gear, so
+  wheel spin and lock-up on snow depend on the gear, as in a real car.
+- **Alternatives:** a stiffer roll setup (flatter, more nervous on snow); softer (more body roll
+  than a typical sedan); taller or shorter gearing; a fixed wheel inertia including an average
+  engine share (wrong in every gear but one); a softer or later launch clutch (slower pull-away);
+  longer shifts.
+- **Why:** values typical of a mid-size front-drive sedan, consistent with the spec's numbers, to
+  be tuned against the validation targets.
+- **Where:** `src/physics/vehicles/sedan.ts` (fields described in `src/physics/vehicles/params.ts`).
+- **To reverse:** change the values in that file; the tests derive their expectations from them.
+
+### R8. Suspension load acts along the road normal at the contact point
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** #80
+
+- **Decided:** each corner's compression is measured along the suspension axis (spec 4.1), and the
+  resulting load pushes on the body at the tire's contact point, along the road's normal, as the
+  ground's reaction does through the wheel and its links. With the tire forces applied at the same
+  point, the roll and pitch centres sit at ground level: the suspension links move no load
+  themselves (no geometric load transfer) and do not lift or squat the body under cornering or
+  braking forces (no jacking). All load transfer goes through the springs, dampers and anti-roll
+  bars, so the body leans a little more, and settles a little later, than on a car with raised
+  roll centres. The 100 kN·m/rad roll stiffness of R7 was chosen on that basis. A ground hit at
+  more than about 72° to the suspension axis (a curb face or a snowbank wall) does not count as
+  a contact: the car's collider handles those.
+- **Alternatives:** push along the body's own tilted suspension axis. When the body rolls or
+  pitches relative to the road, that adds a sideways push nobody applied (about 8 % of the
+  cornering force at 0.3 g). Or model roll centre heights (link geometry), which the spec does not
+  give.
+- **Why:** correct physics for a simple model: the road's reaction is what loads the car; weight
+  transfer then matches the textbook steady-state values within 1 %, and the front axle takes the
+  spec's 60 % of the roll moment directly.
+- **Where:** `src/physics/suspension.ts` (`applyForces`, `MIN_CONTACT_COSINE`).
+- **To reverse:** apply the force along the body's z axis at the hardpoint in `applyForces`.
+
 ## Blocked
 
 ### B1. Hosting for the public site
