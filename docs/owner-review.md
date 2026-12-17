@@ -107,6 +107,30 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
 
+### R6. Cameras: placement, field of view and chase lag
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #30 ·
+**PR:** (this PR)
+
+- **Decided:** the driver camera (the default) sits at the driver's eye in the left seat, 1.2 m
+  above the ground, 0.37 m left of the centreline and 1.45 m behind the front axle. It is fixed in
+  the car, looks along the car's heading and follows its pitch (nose dive under braking shows),
+  but never its roll, so the horizon stays level. The view shows the hood, no dashboard or pillars.
+  The chase camera sits 6 m behind and 2.2 m above the car, looks at the car, and its heading lags
+  the car's by a 0.2 s time constant, so a skid shows as the car turning in the frame; its
+  distance does not lag. The top-down camera is 28 m above the car, does not turn with it (world
+  north up), so the car's yaw stays visible in a replay. Vertical field of view: 60 degrees for
+  the driver and chase views, 50 for top-down, adjustable from 40 to 90, remembered per camera.
+- **Alternatives:** a driver camera that rolls with the body (more literal, more likely to cause
+  motion sickness); a chase camera that also lags in distance (the car drifts away at speed); a
+  top-down view that turns with the car (hides the yaw the replay is meant to show); a fixed
+  field of view.
+- **Why:** spec 9 sets the three cameras and an adjustable field of view; a level horizon and
+  modest lag are the usual comfort choices in driving games and simulators.
+- **Where:** `src/render/cameras.ts` (constants at the top).
+- **To reverse:** change the constants; the camera tests check frames and directions, not the
+  values.
+
 ## Blocked
 
 ### B1. Hosting for the public site
