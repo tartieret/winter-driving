@@ -85,6 +85,37 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** make 64-bit the default in `encodeReplay` and raise the size budget, or reduce
   the snapshot rate.
 
+### R4. Keyboard and gamepad smoothing rates the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #26 ·
+**PR:** #76
+
+- **Decided:** keyboard steering ramps from centre to the current range in 0.75 s and returns to
+  centre in 0.4 s from it, both capped at 720°/s at the steering wheel (the gamepad's limit), so a
+  return from full lock at parking speed takes 0.73 s. The range shrinks linearly with speed
+  between 20 km/h (full lock) and 100 km/h (25 %). Keyboard pedals reach full in 0.5 s (spec) and
+  release from full in 0.2 s. On the gamepad, the dead zone (0.05, rescaled so the output still
+  runs from 0 to 1) and the `|x|^1.5` curve apply to the stick and both triggers; only steering is
+  rate limited, the triggers are not ramped. The device used last drives the car, switched on a
+  change, never on a held value: the gamepad takes over when a stick or trigger value differs by
+  more than 0.01 (after dead zone and curve) from its value when the keyboard took over (so a slow
+  squeeze counts at any frame rate, and a stick resting off centre does not), the keyboard when a
+  driving key is newly pressed. The steering continues from its current value without a jump; the gamepad
+  pedals are not ramped, so a switch to a trigger sets the pedal to the trigger's value at once.
+  Only pads with the browser's standard mapping are used, and the gamepad reads neutral while the
+  page is unfocused or hidden. Default keys: arrows or WASD (physical positions, so
+  ZQSD on an AZERTY keyboard), Shift for the 50 % cap; gamepad left stick, right trigger
+  throttle, left trigger brake.
+- **Alternatives:** steering rates in absolute units (the same wheel speed at every speed, so the
+  small high-speed range would be reached almost at once); a pedal release as slow as the apply
+  (0.5 s), which delays easing off the brake in a skid; the curve on the stick only.
+- **Why:** range-relative ramps keep the keyboard equally fine at every speed; the 720°/s cap keeps
+  the keyboard no faster than a gamepad; a quick release lets the driver ease off as the coaching
+  asks; the curve on the triggers gives finer control at light pressure for progressive braking.
+- **Where:** `src/input/tuning.ts` (`INPUT_TUNING`, every value in one place), `src/input/bindings.ts`
+  (`DEFAULT_BINDINGS`).
+- **To reverse:** change the values there; `src/input/mapping.test.ts` states the expected timings.
+
 ### R5. Look of the scene and the generic sedan
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #28 ·
@@ -106,6 +137,30 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   body shape), `src/render/quality.ts` (`QUALITY_PRESETS`).
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
+
+### R6. Floor on the friction coefficient under extreme load
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #10 ·
+**PR:** #79
+
+- **Decided:** the load-sensitive friction coefficient μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0) of spec
+  4.2 never drops below 10% of μ0. With kμ = 0.1 the linear law only gets there at about 10 times
+  the static corner load, which a car on the road never reaches; the floor only stops a numerical
+  spike (a crash, a bad ray cast) from flipping the sign of the grip.
+- **How the peak force behaves with load:** the peak force is D = μ(Fz)·Fz. Under the spec's linear
+  law it grows with load up to about 5.5 times the static load (D about 3.0 μ0 times the static
+  load), then falls as the load rises further, down to μ0 times the static load at 10 times the
+  static load. There the floor takes over and D grows again in proportion to the load (1.2 μ0 times
+  the static load at 12 times). That shape comes from the spec's law, not from this decision, and
+  sits far outside normal driving (a car on the road stays below about 2 times the static load).
+- **Alternatives:** no floor (μ turns negative past 11 times the static load and the tire would push
+  the wrong way); a floor at 0; clamping the load at 5.5 times the static load in the μ law, so the
+  peak force never drops as the load rises.
+- **Why:** keeps the tire model well defined for any input without changing any load the car sees
+  in normal driving. A floor at 0 would leave a tire with zero grip at a large load, which is no
+  more physical and makes friction use undefined.
+- **Where:** `src/physics/tire.ts` (`MU_FLOOR_FRACTION`, `frictionCoefficient`).
+- **To reverse:** change `MU_FLOOR_FRACTION`; no other code depends on its value.
 
 ### R7. Sedan parameters the spec does not set
 
