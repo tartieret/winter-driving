@@ -138,6 +138,30 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
 
+### R6. Floor on the friction coefficient under extreme load
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #10 ·
+**PR:** #79
+
+- **Decided:** the load-sensitive friction coefficient μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0) of spec
+  4.2 never drops below 10% of μ0. With kμ = 0.1 the linear law only gets there at about 10 times
+  the static corner load, which a car on the road never reaches; the floor only stops a numerical
+  spike (a crash, a bad ray cast) from flipping the sign of the grip.
+- **How the peak force behaves with load:** the peak force is D = μ(Fz)·Fz. Under the spec's linear
+  law it grows with load up to about 5.5 times the static load (D about 3.0 μ0 times the static
+  load), then falls as the load rises further, down to μ0 times the static load at 10 times the
+  static load. There the floor takes over and D grows again in proportion to the load (1.2 μ0 times
+  the static load at 12 times). That shape comes from the spec's law, not from this decision, and
+  sits far outside normal driving (a car on the road stays below about 2 times the static load).
+- **Alternatives:** no floor (μ turns negative past 11 times the static load and the tire would push
+  the wrong way); a floor at 0; clamping the load at 5.5 times the static load in the μ law, so the
+  peak force never drops as the load rises.
+- **Why:** keeps the tire model well defined for any input without changing any load the car sees
+  in normal driving. A floor at 0 would leave a tire with zero grip at a large load, which is no
+  more physical and makes friction use undefined.
+- **Where:** `src/physics/tire.ts` (`MU_FLOOR_FRACTION`, `frictionCoefficient`).
+- **To reverse:** change `MU_FLOOR_FRACTION`; no other code depends on its value.
+
 ## Blocked
 
 ### B1. Hosting for the public site
