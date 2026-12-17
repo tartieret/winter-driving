@@ -1,0 +1,25 @@
+# Netlify deploys only the production branch, release/web (W14). Settings here override the UI.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Netlify also reads .nvmrc; set here so the build does not depend on it.
+  NODE_VERSION = "26"
+
+# Security headers for every response (docs/workflow.md, section 9; spec section 13).
+# The app requests nothing from another origin (W9): the CSP allows only this origin.
+# 'wasm-unsafe-eval' lets Rapier's WebAssembly compile (W4); worker-src covers the physics worker.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+# Hashed build assets never change: cache them for a year.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
