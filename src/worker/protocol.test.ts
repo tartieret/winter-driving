@@ -12,6 +12,7 @@ import {
   isMainToWorkerMessage,
   isPauseMessage,
   isReadyMessage,
+  isReplayMessage,
   isResetMessage,
   isResumeMessage,
   isRunEndMessage,
@@ -54,22 +55,28 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
   loadScenario: {
     guard: isLoadScenarioMessage,
     valid: [
-      { type: 'loadScenario', v, scenario: { id: 'drill1' } },
+      { type: 'loadScenario', v, scenario: { id: 'drill1' }, runId: 0 },
       // The envelope guard leaves the content to #6's validator.
-      { type: 'loadScenario', v, scenario: 'anything' },
+      { type: 'loadScenario', v, scenario: 'anything', runId: 7 },
     ],
     invalid: [
-      { type: 'loadScenario', v },
-      { type: 'loadScenario', v, scenario: undefined },
-      { type: 'loadScenario', v: '1', scenario: {} },
+      { type: 'loadScenario', v, runId: 1 },
+      { type: 'loadScenario', v, scenario: undefined, runId: 1 },
+      { type: 'loadScenario', v: '1', scenario: {}, runId: 1 },
+      { type: 'loadScenario', v, scenario: {} },
+      { type: 'loadScenario', v, scenario: {}, runId: -1 },
+      { type: 'loadScenario', v, scenario: {}, runId: 1.5 },
     ],
   },
   start: {
     guard: isStartMessage,
-    valid: [{ type: 'start', v }],
+    valid: [{ type: 'start', v, runId: 2 }],
     invalid: [
-      { type: 'start', v: 0 },
-      { type: 'Start', v },
+      { type: 'start', v: 0, runId: 2 },
+      { type: 'Start', v, runId: 2 },
+      { type: 'start', v },
+      { type: 'start', v, runId: '2' },
+      { type: 'start', v, runId: Number.NaN },
     ],
   },
   input: {
@@ -93,8 +100,13 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
   },
   reset: {
     guard: isResetMessage,
-    valid: [{ type: 'reset', v }],
-    invalid: [{ type: 'reset' }, { type: 'pause', v }],
+    valid: [{ type: 'reset', v, runId: 3 }],
+    invalid: [
+      { type: 'reset', runId: 3 },
+      { type: 'pause', v, runId: 3 },
+      { type: 'reset', v },
+      { type: 'reset', v, runId: -3 },
+    ],
   },
   pause: {
     guard: isPauseMessage,
@@ -119,6 +131,7 @@ const snapshot = (fields: Record<string, unknown> = {}) => ({
   v,
   time: 1.5,
   step: 1500,
+  runId: 4,
   state: new ArrayBuffer(STATE_SNAPSHOT_BYTES),
   ...fields,
 });
@@ -144,43 +157,65 @@ const workerToMain: Record<WorkerToMainMessage['type'], Case> = {
       snapshot({ time: -0.001 }),
       snapshot({ time: Number.POSITIVE_INFINITY }),
       snapshot({ v: v + 1 }),
+      snapshot({ runId: undefined }),
+      snapshot({ runId: 0.5 }),
     ],
   },
   runEvent: {
     guard: isRunEventMessage,
     valid: [
-      { type: 'runEvent', v, kind: 'skidOnset', time: 2.5 },
-      { type: 'runEvent', v, kind: 'absStop', time: 3, value: -0.5 },
+      { type: 'runEvent', v, runId: 4, kind: 'skidOnset', time: 2.5 },
+      { type: 'runEvent', v, runId: 4, kind: 'absStop', time: 3, value: -0.5 },
     ],
     invalid: [
-      { type: 'runEvent', v, kind: '', time: 2.5 },
-      { type: 'runEvent', v, time: 2.5 },
-      { type: 'runEvent', v, kind: 'skidOnset' },
-      { type: 'runEvent', v, kind: 'skidOnset', time: 2.5, value: 'big' },
-      { type: 'runEvent', v, kind: 'skidOnset', time: 2.5, value: undefined },
-      { type: 'runEvent', v, kind: 'skidOnset', time: 2.5, value: Number.NaN },
+      { type: 'runEvent', v, runId: 4, kind: '', time: 2.5 },
+      { type: 'runEvent', v, runId: 4, time: 2.5 },
+      { type: 'runEvent', v, runId: 4, kind: 'skidOnset' },
+      { type: 'runEvent', v, runId: 4, kind: 'skidOnset', time: 2.5, value: 'big' },
+      { type: 'runEvent', v, runId: 4, kind: 'skidOnset', time: 2.5, value: undefined },
+      { type: 'runEvent', v, runId: 4, kind: 'skidOnset', time: 2.5, value: Number.NaN },
+      { type: 'runEvent', v, kind: 'skidOnset', time: 2.5 },
     ],
   },
   runEnd: {
     guard: isRunEndMessage,
-    valid: [{ type: 'runEnd', v, reason: 'stopped', time: 8.2, step: 8200 }],
+    valid: [{ type: 'runEnd', v, runId: 4, reason: 'stopped', time: 8.2, step: 8200 }],
     invalid: [
-      { type: 'runEnd', v, time: 8.2, step: 8200 },
-      { type: 'runEnd', v, reason: 'stopped', step: 8200 },
-      { type: 'runEnd', v, reason: 'stopped', time: 8.2 },
-      { type: 'runEnd', v, reason: 'stopped', time: 8.2, step: 8200.5 },
-      { type: 'runEnd', v, reason: 7, time: 8.2, step: 8200 },
+      { type: 'runEnd', v, runId: 4, time: 8.2, step: 8200 },
+      { type: 'runEnd', v, runId: 4, reason: 'stopped', step: 8200 },
+      { type: 'runEnd', v, runId: 4, reason: 'stopped', time: 8.2 },
+      { type: 'runEnd', v, runId: 4, reason: 'stopped', time: 8.2, step: 8200.5 },
+      { type: 'runEnd', v, runId: 4, reason: 7, time: 8.2, step: 8200 },
+      { type: 'runEnd', v, reason: 'stopped', time: 8.2, step: 8200 },
     ],
   },
   runningSlow: {
     guard: isRunningSlowMessage,
     valid: [
-      { type: 'runningSlow', v, slow: true },
-      { type: 'runningSlow', v, slow: false },
+      { type: 'runningSlow', v, runId: 4, slow: true },
+      { type: 'runningSlow', v, runId: 0, slow: false },
     ],
     invalid: [
-      { type: 'runningSlow', v },
-      { type: 'runningSlow', v, slow: 1 },
+      { type: 'runningSlow', v, runId: 4 },
+      { type: 'runningSlow', v, runId: 4, slow: 1 },
+      { type: 'runningSlow', v, slow: true },
+    ],
+  },
+  replay: {
+    guard: isReplayMessage,
+    valid: [
+      { type: 'replay', v, runId: 4, record: new ArrayBuffer(1) },
+      { type: 'replay', v, runId: 4, record: new ArrayBuffer(4096) },
+    ],
+    invalid: [
+      { type: 'replay', v, runId: 4, record: new ArrayBuffer(0) },
+      { type: 'replay', v, runId: 4, record: new Uint8Array(16) },
+      // W8: shared memory is never accepted.
+      // eslint-disable-next-line no-restricted-globals
+      { type: 'replay', v, runId: 4, record: new SharedArrayBuffer(16) },
+      { type: 'replay', v, runId: 4 },
+      { type: 'replay', v, record: new ArrayBuffer(16) },
+      { type: 'replay', v: v + 1, runId: 4, record: new ArrayBuffer(16) },
     ],
   },
   error: {
@@ -262,5 +297,16 @@ describe('transfer', () => {
     const received = structuredClone(message, { transfer: [message.state] });
     expect(message.state.byteLength).toBe(0);
     expect(isWorkerToMainMessage(received)).toBe(true);
+  });
+
+  it('keeps a replay message valid after a transferring structured clone', () => {
+    const record = new Uint8Array([1, 2, 3]).buffer;
+    const message = { type: 'replay', v, runId: 9, record };
+    const received = structuredClone(message, { transfer: [record] });
+    expect(record.byteLength).toBe(0);
+    expect(isWorkerToMainMessage(received)).toBe(true);
+    expect(new Uint8Array((received as { record: ArrayBuffer }).record)).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
   });
 });

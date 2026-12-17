@@ -2,7 +2,7 @@
  * Contract: messages between the main thread and the physics worker (docs/workflow.md, section 6;
  * docs/spec.md, section 2).
  *
- * - Messages go through `postMessage`. Snapshot buffers are transferred (pass the buffer in the
+ * - Messages go through `postMessage`. Snapshot and replay buffers are transferred (pass the buffer in the
  *   transfer list), never shared: no `SharedArrayBuffer`, because the app runs without
  *   cross-origin isolation (W8).
  * - Every message has a `type` and the protocol version `v`. A receiver checks every incoming
@@ -15,9 +15,35 @@
  * `loadScenario`; the worker validates it, then posts one `snapshot` of the start state (or an
  * `error` with code `invalidScenario`). `start` runs the simulation; while it runs the main thread
  * sends `input` once per animation frame and the worker posts a `snapshot` at 60 Hz, `runEvent`s,
- * `runningSlow` when its state changes, and `runEnd` when the run's end condition is met. `pause`
- * and `resume` stop and restart the clock; `reset` returns to the scenario's start state, paused
- * until the next `start`, and posts one `snapshot` of it.
+ * `runningSlow` when its state changes, and `runEnd` when the run's end condition is met, then one
+ * `replay` with the run's replay record. `reset` returns to the scenario's start state, waiting for
+ * the next `start`, and posts one `snapshot` of it.
+ *
+ * Run ids: `loadScenario`, `start` and `reset` carry a `runId` chosen by the main thread (a
+ * counter it increments for each of these messages). The worker echoes the latest `runId` it
+ * received on every message about a run: `snapshot`, `runEvent`, `runEnd`, `replay` and
+ * `runningSlow`. Messages already in flight when the main thread sends `reset` or `loadScenario`
+ * still arrive after it; the main thread drops every message whose `runId` is not the last one it
+ * sent, so a `runEnd` of an abandoned run never opens a debrief.
+ *
+ * Worker states and what each message does in them:
+ *
+ * - Before `init` and until `ready`, only `init` is accepted. Before the first `loadScenario`,
+ *   `start` and `reset` get an `error` with code `notReady`.
+ * - Waiting (after `loadScenario` or `reset`): `start` starts the run. `input` is held for the
+ *   start.
+ * - Running: `start` gets an `error` with code `notReady` and changes nothing (send `reset`
+ *   first). `pause` stops the clock.
+ * - Paused: `resume` restarts the clock; `start` gets `notReady` as while running. `input` is held
+ *   and used from the next step after `resume`.
+ * - Ended (after `runEnd`): the worker stops stepping and posts the `replay`; `input`, `pause` and
+ *   `resume` are ignored and `start` gets `notReady`. Only `reset` or `loadScenario` leave this
+ *   state.
+ * - `pause` and `resume` get no reply, and are ignored outside the running and paused states. The
+ *   main thread freezes its own interpolation when it sends `pause`, without waiting for the
+ *   worker.
+ * - `reset` and `loadScenario` are accepted in every state after `ready`, and drop the current run
+ *   (no `runEnd` and no `replay` for it).
  */
 
 import type { DriverInput } from '../physics/types';
@@ -48,11 +74,15 @@ export interface InitMessage extends Versioned {
 export interface LoadScenarioMessage extends Versioned {
   type: 'loadScenario';
   scenario: unknown;
+  /** The run id the worker echoes from now on (see the header). */
+  runId: number;
 }
 
 /** Start running the loaded scenario from its current state. */
 export interface StartMessage extends Versioned {
   type: 'start';
+  /** The run id the worker echoes from now on (see the header). */
+  runId: number;
 }
 
 /**
@@ -72,6 +102,8 @@ export interface InputMessage extends Versioned {
 /** Return to the loaded scenario's start state, paused. */
 export interface ResetMessage extends Versioned {
   type: 'reset';
+  /** The run id the worker echoes from now on (see the header). */
+  runId: number;
 }
 
 /** Stop the simulation clock (menu open, tab hidden). */
@@ -97,6 +129,14 @@ export type MainToWorkerMessage =
 // Worker to main thread
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * A message about a run, carrying the `runId` of the last `loadScenario`, `start` or `reset` the
+ * worker received (see the header).
+ */
+interface RunScoped extends Versioned {
+  runId: number;
+}
+
 /** The worker is set up and accepts `loadScenario`. */
 export interface ReadyMessage extends Versioned {
   type: 'ready';
@@ -107,7 +147,7 @@ export interface ReadyMessage extends Versioned {
  * `STATE_SNAPSHOT_BYTES` bytes, transferred. `time` and `step` repeat the encoded state's own, so
  * the renderer can order snapshots and pick the two to interpolate between without decoding.
  */
-export interface SnapshotMessage extends Versioned {
+export interface SnapshotMessage extends RunScoped {
   type: 'snapshot';
   /** Simulation time of the state, s. */
   time: number;
@@ -121,7 +161,7 @@ export interface SnapshotMessage extends Versioned {
  * Something that happened during the run, for the HUD, telemetry markers and the coach. Loosely
  * typed for now: the coach (#45) refines the kinds (skid onset, recovery, ABS stop, ...).
  */
-export interface RunEventMessage extends Versioned {
+export interface RunEventMessage extends RunScoped {
   type: 'runEvent';
   /** What happened, a short identifier such as `skidOnset`. */
   kind: string;
@@ -135,7 +175,7 @@ export interface RunEventMessage extends Versioned {
  * The run reached one of its end conditions (spec 6.1). Loosely typed for now: the scenario format
  * (#6) defines the end conditions and the coach (#45) the scoring.
  */
-export interface RunEndMessage extends Versioned {
+export interface RunEndMessage extends RunScoped {
   type: 'runEnd';
   /** The end condition met, a short identifier such as `stopped` or `timeLimit`. */
   reason: string;
@@ -150,9 +190,20 @@ export interface RunEndMessage extends Versioned {
  * (spec 2), or has caught up again. Sent when the flag changes. The HUD shows a warning while it
  * is set; handling never changes (Product Rule 4).
  */
-export interface RunningSlowMessage extends Versioned {
+export interface RunningSlowMessage extends RunScoped {
   type: 'runningSlow';
   slow: boolean;
+}
+
+/**
+ * The replay record of the run that just ended, posted once after `runEnd`, transferred. Its
+ * encoding (driver input of every step and the 60 Hz snapshots, spec 8.3 and W6) is the replay
+ * format of #7 and opaque here: this protocol only checks that it is a non-empty `ArrayBuffer`.
+ */
+export interface ReplayMessage extends RunScoped {
+  type: 'replay';
+  /** The encoded replay record. */
+  record: ArrayBuffer;
 }
 
 /** Why the worker reports an error. */
@@ -183,6 +234,7 @@ export type WorkerToMainMessage =
   | RunEventMessage
   | RunEndMessage
   | RunningSlowMessage
+  | ReplayMessage
   | ErrorMessage;
 
 // ---------------------------------------------------------------------------------------------
@@ -205,6 +257,8 @@ const isBoolean = (x: unknown): x is boolean => typeof x === 'boolean';
 const inRange = (x: unknown, min: number, max: number): boolean =>
   isFiniteNumber(x) && x >= min && x <= max;
 const isStepCount = (x: unknown): boolean => Number.isSafeInteger(x) && (x as number) >= 0;
+/** A run id: a non-negative safe integer. */
+const isRunId = (x: unknown): boolean => Number.isSafeInteger(x) && (x as number) >= 0;
 const isNonEmptyString = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
 
 /**
@@ -229,14 +283,19 @@ export const isInitMessage = (x: unknown): x is InitMessage => isHeader(x, 'init
 
 /** Checks the envelope only; #6's validator checks `scenario` in the worker. */
 export const isLoadScenarioMessage = (x: unknown): x is LoadScenarioMessage =>
-  isHeader(x, 'loadScenario') && 'scenario' in x && x['scenario'] !== undefined;
+  isHeader(x, 'loadScenario') &&
+  'scenario' in x &&
+  x['scenario'] !== undefined &&
+  isRunId(x['runId']);
 
-export const isStartMessage = (x: unknown): x is StartMessage => isHeader(x, 'start');
+export const isStartMessage = (x: unknown): x is StartMessage =>
+  isHeader(x, 'start') && isRunId(x['runId']);
 
 export const isInputMessage = (x: unknown): x is InputMessage =>
   isHeader(x, 'input') && isDriverInput(x['input']) && inRange(x['sampledAtMs'], 0, Infinity);
 
-export const isResetMessage = (x: unknown): x is ResetMessage => isHeader(x, 'reset');
+export const isResetMessage = (x: unknown): x is ResetMessage =>
+  isHeader(x, 'reset') && isRunId(x['runId']);
 export const isPauseMessage = (x: unknown): x is PauseMessage => isHeader(x, 'pause');
 export const isResumeMessage = (x: unknown): x is ResumeMessage => isHeader(x, 'resume');
 
@@ -244,6 +303,7 @@ export const isReadyMessage = (x: unknown): x is ReadyMessage => isHeader(x, 're
 
 export const isSnapshotMessage = (x: unknown): x is SnapshotMessage =>
   isHeader(x, 'snapshot') &&
+  isRunId(x['runId']) &&
   isFiniteNumber(x['time']) &&
   x['time'] >= 0 &&
   isStepCount(x['step']) &&
@@ -252,6 +312,7 @@ export const isSnapshotMessage = (x: unknown): x is SnapshotMessage =>
 
 export const isRunEventMessage = (x: unknown): x is RunEventMessage =>
   isHeader(x, 'runEvent') &&
+  isRunId(x['runId']) &&
   isNonEmptyString(x['kind']) &&
   isFiniteNumber(x['time']) &&
   x['time'] >= 0 &&
@@ -259,13 +320,20 @@ export const isRunEventMessage = (x: unknown): x is RunEventMessage =>
 
 export const isRunEndMessage = (x: unknown): x is RunEndMessage =>
   isHeader(x, 'runEnd') &&
+  isRunId(x['runId']) &&
   isNonEmptyString(x['reason']) &&
   isFiniteNumber(x['time']) &&
   x['time'] >= 0 &&
   isStepCount(x['step']);
 
 export const isRunningSlowMessage = (x: unknown): x is RunningSlowMessage =>
-  isHeader(x, 'runningSlow') && isBoolean(x['slow']);
+  isHeader(x, 'runningSlow') && isRunId(x['runId']) && isBoolean(x['slow']);
+
+export const isReplayMessage = (x: unknown): x is ReplayMessage =>
+  isHeader(x, 'replay') &&
+  isRunId(x['runId']) &&
+  x['record'] instanceof ArrayBuffer &&
+  x['record'].byteLength > 0;
 
 export const isErrorMessage = (x: unknown): x is ErrorMessage =>
   isHeader(x, 'error') &&
@@ -292,6 +360,7 @@ const WORKER_TO_MAIN_GUARDS: {
   runEvent: isRunEventMessage,
   runEnd: isRunEndMessage,
   runningSlow: isRunningSlowMessage,
+  replay: isReplayMessage,
   error: isErrorMessage,
 };
 

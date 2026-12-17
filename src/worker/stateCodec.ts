@@ -17,6 +17,11 @@
  * - a surface is its index in `SURFACE_IDS`;
  * - an ABS phase is its index in `ABS_PHASES`.
  *
+ * The codec does not check values: it writes NaN and infinities as they are, and decoding trusts
+ * the buffer. A state with a non-finite number is a model error: the worker loop (#20) reports it
+ * as an `error` with code `internal` instead of encoding it. Stored replays are input to the app,
+ * so the replay reader (#7) validates decoded states before use.
+ *
  * | Slots   | Content                                                              |
  * | ------- | -------------------------------------------------------------------- |
  * | 0..1    | time, step                                                           |
