@@ -52,3 +52,13 @@ the checks under `Unreleased`, then rename that heading to the release version.
   0.9 to 0.95 m): check the road ahead stays readable; if not, raise the eye (`DRIVER_EYE_HEIGHT`
   in `src/render/cameras.ts`, R10) or lower the cowl in `src/render/sedan.ts`. Why: tests check
   the interpolation and camera placement, not how the motion feels on real displays.
+
+- **Stored progress and clear my data (#50, once the menus use it).** In Chrome, Firefox and
+  Safari: change a setting, finish a drill, reload, and check the setting, the best score and the
+  last replay are still there; press "clear my data", reload, and check all three are gone (DevTools,
+  Application or Storage tab: no `winter-driving:` key in Local Storage, no `winter-driving`
+  database in IndexedDB). Repeat in a private window: the app must work and keep progress until the
+  window closes. With the app open in two tabs, clear the data in one: the other must keep working and show
+  the defaults and no best score; a lower score finished in one tab must not replace a higher best
+  set in the other.
+  Why: the tests use in-memory stand-ins for `localStorage` and IndexedDB, not real browsers.
