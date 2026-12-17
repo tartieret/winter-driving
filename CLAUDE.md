@@ -48,16 +48,20 @@ If `docs/spec.md` and this section disagree, the spec wins: update this section 
 
 ## Commands
 
-Set by the setup issue; update this section when it merges. Node runs on the host (no Docker).
+Node runs on the host (no Docker), version in `.nvmrc`.
 
 ```bash
 npm ci               # install from the lockfile
-npm run dev          # Vite dev server (port from VITE_PORT in .env, default 5173)
-npm run lint         # ESLint + Prettier check
+npm run dev          # Vite dev server (port from VITE_PORT in .env, default 5173, strictPort)
+npm run lint         # ESLint + Prettier check (npm run format fixes formatting)
 npm run typecheck    # tsc --noEmit
 npm test             # Vitest, including the physics validation suite
-npm run build        # production build into dist/
+npm run build        # typecheck, then the production build into dist/
+npm run test:e2e     # Playwright smoke tests against a production preview (PREVIEW_PORT, default 4173)
 ```
+
+Playwright needs its Chromium (`npx playwright install chromium`). On a machine with a
+preinstalled Chromium of another Playwright version, set `PW_CHROMIUM_PATH` to its executable.
 
 ## Code Organisation (target)
 

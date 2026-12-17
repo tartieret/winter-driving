@@ -1,5 +1,5 @@
 # Labels pull requests from their branch name
-enhancement: ['feature/*', 'feat/*', 'mvp/*']
-fix: ['fix/*', 'bugfix/*', 'hotfix/*']
+enhancement: ["feature/*", "feat/*", "mvp/*"]
+fix: ["fix/*", "bugfix/*", "hotfix/*"]
 chore: chore/*
-documentation: ['docs/*', 'doc/*']
+documentation: ["docs/*", "doc/*"]
