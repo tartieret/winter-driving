@@ -487,7 +487,7 @@ describe('shift schedule', () => {
   });
 
   for (const grade of [0.07, 0.08]) {
-    it(`climbs a ${grade * 100} % grade for 60 s at a steady pedal without shifting back down`, () => {
+    it(`climbs a ${Math.round(grade * 100)} % grade for 60 s at a steady pedal without shifting back down`, () => {
       for (const surfaces of [dry, snow]) {
         for (const throttle of [0.2, 0.3, 0.4, 0.5, 0.7]) {
           const car = new StraightLineCar(surfaces, 0, p, grade);
@@ -534,7 +534,7 @@ describe('shift schedule', () => {
         expect(lastShift, `${speedKmh} km/h, throttle ${throttle}`).toBeLessThan(0.01);
       }
     }
-  });
+  }, 60_000); // 84 runs of 60 s at the 1 ms step
 
   for (const throttle of [0.2, 0.35, 0.5]) {
     it(`accelerates at a steady throttle of ${throttle} to its top speed with upshifts only`, () => {
@@ -582,8 +582,8 @@ describe('shift schedule', () => {
 });
 
 describe('open differential', () => {
-  // Left front on snow, right front on dry asphalt; full throttle from rest. Uses the static-slip
-  // stand-in of ./testing/straightLineCar until #11 and #14 merge.
+  // Left front on snow, right front on dry asphalt; full throttle from rest. Uses the straight-line
+  // harness of ./testing/straightLineCar (transient slip of #11).
   const split: readonly [SurfaceId, SurfaceId, SurfaceId, SurfaceId] = [
     'packedSnow',
     'dryAsphalt',

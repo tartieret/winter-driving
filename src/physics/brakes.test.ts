@@ -83,7 +83,7 @@ describe('Brakes', () => {
 describe('Full brake on packed snow without ABS', () => {
   const snow = ['packedSnow', 'packedSnow', 'packedSnow', 'packedSnow'] as const;
 
-  // Uses the static-slip stand-in of ./testing/straightLineCar until #11 and #14 merge.
+  // Straight-line harness of ./testing/straightLineCar, with the transient slip of #11.
   it('locks all four wheels within 0.3 s while the car is still moving fast', () => {
     const car = new StraightLineCar(snow, kmhToMetresPerSecond(50));
     car.run(0.3, { throttle: 0, brake: 1, torqueCut: 0 });
@@ -107,6 +107,7 @@ describe('Full brake on packed snow without ABS', () => {
     });
     expect(minSpin).toBe(0);
     expect(car.speed).toBeLessThan(0.05);
-    expect(car.speed).toBeGreaterThanOrEqual(0);
+    // At rest the tire carcass gives back the small deflection it held (./slip): no rebound.
+    expect(car.speed).toBeGreaterThan(-1e-3);
   });
 });

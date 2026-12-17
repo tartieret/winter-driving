@@ -7,14 +7,22 @@
  * positive) adds the weight's component along the slope and scales the corner loads by the cosine
  * of the slope angle; the load transfer a slope causes is left out.
  *
- * STAND-IN FOR #11 AND #14: the slip ratio here is the STATIC one,
- * κ = (ω·R - Vx) / max(|Vx|, ε), not the transient (relaxation-length) slip of spec 4.2 that #11
- * implements. Once #11 merges, the vehicle model (#14) replaces this harness's slip with the
- * transient slip state; these tests should then run on that model.
+ * Each wheel's slip is the transient (relaxation-length) slip of spec 4.2 (./slip, #11), used as
+ * the vehicle model (#14) will: `stepTireSlip` with the current speeds, `lowSpeedSlip`, then
+ * `computeTireForces`, then the wheel spin and the body. Only the body is simplified; once #14
+ * merges, these tests can move to the full vehicle model.
  */
 
 import { Brakes } from '../brakes';
 import { Drivetrain } from '../drivetrain';
+import {
+  createRelaxationLengths,
+  createTransientSlip,
+  lowSpeedSlip,
+  stepTireSlip,
+  type RelaxationLengths,
+  type TransientSlip,
+} from '../slip';
 import { SURFACES } from '../surfaces';
 import { computeTireForces, createTireForces, type TireForces } from '../tire';
 import type { SurfaceId } from '../types';
@@ -25,12 +33,6 @@ import { SEDAN } from '../vehicles/sedan';
 
 /** Production step, s (spec 5). */
 export const DT = 0.001;
-
-/**
- * Speed floor of the static slip stand-in, m/s. Keeps κ finite at rest and the explicit wheel
- * integration stable at 1 ms for the lightest wheel (spin stiffness C_κ·R²/(ε·I) times dt under 2).
- */
-export const SLIP_SPEED_FLOOR = 2;
 
 /** Air density, kg/m³ (sea level, 15 °C), for the aerodynamic drag. */
 const AIR_DENSITY = 1.225;
@@ -48,10 +50,14 @@ export class StraightLineCar {
   speed = 0;
   readonly drivetrain: Drivetrain;
   readonly brakes: Brakes;
+  /** Transient slip ratio κ' per wheel (`WheelState.slipRatio`), dimensionless. */
   readonly slip: number[] = [0, 0, 0, 0];
   readonly fx: number[] = [0, 0, 0, 0];
   readonly rolling: number[] = [0, 0, 0, 0];
   readonly tires: TireForces[] = [0, 1, 2, 3].map(() => createTireForces());
+  private readonly states: TransientSlip[] = [0, 1, 2, 3].map(() => createTransientSlip());
+  private readonly lengths: RelaxationLengths[] = [0, 1, 2, 3].map(() => createRelaxationLengths());
+  private readonly damped: TransientSlip = createTransientSlip();
   private readonly loads: number[];
   private readonly slopeSin: number;
 
@@ -79,11 +85,31 @@ export class StraightLineCar {
     for (let i = 0; i < 4; i++) {
       const spin = this.drivetrain.spinRate[i] ?? 0;
       const load = this.loads[i] ?? 0;
-      const kappa = (spin * R - this.speed) / Math.max(Math.abs(this.speed), SLIP_SPEED_FLOOR);
-      this.slip[i] = kappa;
-      const surface = this.surfaces[i] ?? 'dryAsphalt';
+      const surface = SURFACES[this.surfaces[i] ?? 'dryAsphalt'];
+      const state = this.states[i] ?? createTransientSlip();
+      const lengths = this.lengths[i] ?? createRelaxationLengths();
+      const Vx = this.speed;
+      const carcassLong = p.tireCarcassStiffnessLong;
+      const carcassLat = p.tireCarcassStiffnessLat;
+      stepTireSlip(
+        state,
+        Vx,
+        0,
+        spin,
+        R,
+        surface,
+        load,
+        load,
+        carcassLong,
+        carcassLat,
+        DT,
+        lengths,
+      );
+      const tau = p.lowSpeedSlipDampingTime;
+      lowSpeedSlip(state, Vx, 0, spin, R, surface, lengths, tau, this.damped);
+      this.slip[i] = state.kappa;
       const tire = this.tires[i] ?? createTireForces();
-      computeTireForces(SURFACES[surface], load, load, kappa, 0, tire);
+      computeTireForces(surface, load, load, this.damped.kappa, 0, tire);
       this.fx[i] = tire.fx;
       this.rolling[i] = tire.rollingResistance;
       force += tire.fx;
