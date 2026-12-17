@@ -532,6 +532,44 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change them there; `src/physics/vehicle.test.ts`, `slip.test.ts` and
   `drivetrain.test.ts` check each behaviour.
 
+### R16. How the validation suite measures a run
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #21 ·
+**PR:** to be set
+
+- **Decided:** the conventions the validation tests (spec 11) measure with, which the spec does
+  not set:
+  - **Stopping distance** runs from the moment the brake pedal goes down to the moment the car's
+    speed falls to 0.01 m/s, along the ground path of the centre of gravity. It includes the brake
+    pressure build-up (0.15 s to full pressure, spec 4.5), as a driver's stop does. A stop "from
+    50 km/h" starts the car 1 % faster and presses the pedal the step the speed reaches 50 km/h,
+    so the brake meets the exact speed in motion rather than at a settled start.
+  - **Lateral acceleration** for a peak (V6) is either the measured acceleration averaged over
+    0.5 s (to take out suspension and tire vibration) or speed times yaw rate, the steady-state
+    value on a circle. Both are available; a test names the one it uses.
+  - **Constant-radius runs** (V6 to V9) are driven by a closed-loop test driver that steers to hold
+    the 100 m circle and works the throttle to a target speed. It exists in the tests only, is
+    never shipped, and only produces the driver's input (steering, pedals), as a person would. For
+    the lift-off runs it lets go and holds the steering wheel still, as the standard lift-off test
+    (ISO 9816) does.
+  - **Understeer gradient** (V7) is the slope of the road-wheel angle beyond the geometric angle
+    L/R against the lateral acceleration, on the constant-radius run (SAE J266).
+- **Alternatives:** measuring the stop from full brake pressure or from the first locked or
+  ABS-regulated wheel (shorter by about 2 m from 100 km/h: some magazine tests do this, and if
+  Auto Bild's 43.0 to 46.4 m (V1) is measured that way, the start point should move); ending at
+  exactly zero speed (the last centimetres take long and change nothing); a driver that steers
+  open loop (the car would drift off the circle as the speed rises, so V6 would measure a
+  different radius).
+- **Why:** a driver's stop starts when the pedal goes down; the test driver is the only way to hold
+  a radius while the speed rises; the two lateral acceleration measures agree on a steady circle
+  and differ only in noise.
+- **Where:** `tests/validation/harness/metrics.ts` (`stoppingDistance`, `maxLateralAcceleration`,
+  `centripetalAcceleration`, `understeerGradient`), `tests/validation/harness/driver.ts`,
+  `tests/validation/straightLineStop.test.ts`, `tests/validation/README.md`.
+- **To reverse:** pass `from` to `stoppingDistance` (for instance the first sample at full
+  pressure, through a probe), or change the default there; the synthetic tests in
+  `harness/metrics.test.ts` pin each definition.
+
 ## Blocked
 
 ### B1. Hosting for the public site
