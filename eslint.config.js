@@ -14,6 +14,8 @@ export default tseslint.config(
     rules: {
       eqeqeq: ['error', 'always'],
       '@typescript-eslint/consistent-type-imports': 'error',
+      // The app runs without cross-origin isolation: no shared memory between threads (W8).
+      'no-restricted-globals': ['error', 'SharedArrayBuffer'],
     },
   },
   {
@@ -43,6 +45,7 @@ export default tseslint.config(
         'setInterval',
         'requestAnimationFrame',
         'postMessage',
+        'SharedArrayBuffer',
       ],
       'no-restricted-properties': [
         'error',

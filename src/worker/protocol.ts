@@ -1,0 +1,328 @@
+/**
+ * Contract: messages between the main thread and the physics worker (docs/workflow.md, section 6;
+ * docs/spec.md, section 2).
+ *
+ * - Messages go through `postMessage`. Snapshot buffers are transferred (pass the buffer in the
+ *   transfer list), never shared: no `SharedArrayBuffer`, because the app runs without
+ *   cross-origin isolation (W8).
+ * - Every message has a `type` and the protocol version `v`. A receiver checks every incoming
+ *   message with `isMainToWorkerMessage` or `isWorkerToMainMessage` before using it; a message
+ *   with another version fails the guard (`isVersionMismatch` tells that case apart).
+ * - Bump `PROTOCOL_VERSION` on any incompatible change, including a change of the snapshot layout
+ *   (`STATE_LAYOUT_VERSION` in `./stateCodec`).
+ *
+ * Sequence: the main thread sends `init`; the worker answers `ready`. The main thread sends
+ * `loadScenario`; the worker validates it, then posts one `snapshot` of the start state (or an
+ * `error` with code `invalidScenario`). `start` runs the simulation; while it runs the main thread
+ * sends `input` once per animation frame and the worker posts a `snapshot` at 60 Hz, `runEvent`s,
+ * `runningSlow` when its state changes, and `runEnd` when the run's end condition is met. `pause`
+ * and `resume` stop and restart the clock; `reset` returns to the scenario's start state, paused
+ * until the next `start`, and posts one `snapshot` of it.
+ */
+
+import type { DriverInput } from '../physics/types';
+import { STATE_SNAPSHOT_BYTES } from './stateCodec';
+
+/** Version of this protocol, carried by every message as `v`. */
+export const PROTOCOL_VERSION = 1;
+
+interface Versioned {
+  /** Protocol version, `PROTOCOL_VERSION` of the sender. */
+  v: typeof PROTOCOL_VERSION;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Main thread to worker
+// ---------------------------------------------------------------------------------------------
+
+/** Set up the worker (Rapier and the physics). The worker answers `ready`. */
+export interface InitMessage extends Versioned {
+  type: 'init';
+}
+
+/**
+ * Load a scenario. `scenario` is untyped here: the scenario format and its validator are
+ * `src/scenarios/types.ts` (#6), and the worker validates the payload with that validator before
+ * using it. A scenario is plain data, so it survives the structured clone of `postMessage`.
+ */
+export interface LoadScenarioMessage extends Versioned {
+  type: 'loadScenario';
+  scenario: unknown;
+}
+
+/** Start running the loaded scenario from its current state. */
+export interface StartMessage extends Versioned {
+  type: 'start';
+}
+
+/**
+ * The latest driver input, sampled once per animation frame on the main thread (spec 2). The
+ * worker holds it until the next one.
+ */
+export interface InputMessage extends Versioned {
+  type: 'input';
+  input: DriverInput;
+  /**
+   * When the main thread sampled the input, ms, on the main thread's `performance.now()` clock.
+   * The worker's own clock has another origin: compare it only with other `sampledAtMs` values.
+   */
+  sampledAtMs: number;
+}
+
+/** Return to the loaded scenario's start state, paused. */
+export interface ResetMessage extends Versioned {
+  type: 'reset';
+}
+
+/** Stop the simulation clock (menu open, tab hidden). */
+export interface PauseMessage extends Versioned {
+  type: 'pause';
+}
+
+/** Restart the simulation clock after `pause`. */
+export interface ResumeMessage extends Versioned {
+  type: 'resume';
+}
+
+export type MainToWorkerMessage =
+  | InitMessage
+  | LoadScenarioMessage
+  | StartMessage
+  | InputMessage
+  | ResetMessage
+  | PauseMessage
+  | ResumeMessage;
+
+// ---------------------------------------------------------------------------------------------
+// Worker to main thread
+// ---------------------------------------------------------------------------------------------
+
+/** The worker is set up and accepts `loadScenario`. */
+export interface ReadyMessage extends Versioned {
+  type: 'ready';
+}
+
+/**
+ * One vehicle state, encoded by `encodeVehicleState` (`./stateCodec`) into a buffer of exactly
+ * `STATE_SNAPSHOT_BYTES` bytes, transferred. `time` and `step` repeat the encoded state's own, so
+ * the renderer can order snapshots and pick the two to interpolate between without decoding.
+ */
+export interface SnapshotMessage extends Versioned {
+  type: 'snapshot';
+  /** Simulation time of the state, s. */
+  time: number;
+  /** Physics step of the state. */
+  step: number;
+  /** The encoded `VehicleState`. */
+  state: ArrayBuffer;
+}
+
+/**
+ * Something that happened during the run, for the HUD, telemetry markers and the coach. Loosely
+ * typed for now: the coach (#45) refines the kinds (skid onset, recovery, ABS stop, ...).
+ */
+export interface RunEventMessage extends Versioned {
+  type: 'runEvent';
+  /** What happened, a short identifier such as `skidOnset`. */
+  kind: string;
+  /** Simulation time of the event, s. */
+  time: number;
+  /** An optional value that goes with the event, in the unit its kind documents. */
+  value?: number;
+}
+
+/**
+ * The run reached one of its end conditions (spec 6.1). Loosely typed for now: the scenario format
+ * (#6) defines the end conditions and the coach (#45) the scoring.
+ */
+export interface RunEndMessage extends Versioned {
+  type: 'runEnd';
+  /** The end condition met, a short identifier such as `stopped` or `timeLimit`. */
+  reason: string;
+  /** Simulation time at the end, s. */
+  time: number;
+  /** Physics step at the end. */
+  step: number;
+}
+
+/**
+ * The worker cannot keep up with real time and the simulation runs slower than the clock
+ * (spec 2), or has caught up again. Sent when the flag changes. The HUD shows a warning while it
+ * is set; handling never changes (Product Rule 4).
+ */
+export interface RunningSlowMessage extends Versioned {
+  type: 'runningSlow';
+  slow: boolean;
+}
+
+/** Why the worker reports an error. */
+export const WORKER_ERROR_CODES = [
+  /** An incoming message failed its type guard. */
+  'badMessage',
+  /** An incoming message carried another protocol version. */
+  'versionMismatch',
+  /** The scenario failed validation. */
+  'invalidScenario',
+  /** A message came out of sequence (for example `start` before `loadScenario`). */
+  'notReady',
+  /** An unexpected failure inside the worker. */
+  'internal',
+] as const;
+export type WorkerErrorCode = (typeof WORKER_ERROR_CODES)[number];
+
+export interface ErrorMessage extends Versioned {
+  type: 'error';
+  code: WorkerErrorCode;
+  /** A developer-facing description, not shown to the driver as is. */
+  message: string;
+}
+
+export type WorkerToMainMessage =
+  | ReadyMessage
+  | SnapshotMessage
+  | RunEventMessage
+  | RunEndMessage
+  | RunningSlowMessage
+  | ErrorMessage;
+
+// ---------------------------------------------------------------------------------------------
+// Type guards
+// ---------------------------------------------------------------------------------------------
+
+type Fields = Record<string, unknown>;
+
+function isRecord(x: unknown): x is Fields {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+/** A record with the given `type` and the current protocol version. */
+function isHeader(x: unknown, type: string): x is Fields {
+  return isRecord(x) && x['type'] === type && x['v'] === PROTOCOL_VERSION;
+}
+
+const isFiniteNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const isBoolean = (x: unknown): x is boolean => typeof x === 'boolean';
+const inRange = (x: unknown, min: number, max: number): boolean =>
+  isFiniteNumber(x) && x >= min && x <= max;
+const isStepCount = (x: unknown): boolean => Number.isSafeInteger(x) && (x as number) >= 0;
+const isNonEmptyString = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
+
+/**
+ * A `DriverInput` within its documented ranges (steer -1..1, throttle and brake 0..1). Out-of-range
+ * input is rejected, not clamped: the input layer owns the mapping (src/input/).
+ */
+export function isDriverInput(x: unknown): x is DriverInput {
+  if (!isRecord(x) || !isRecord(x['aids'])) return false;
+  const aids = x['aids'];
+  return (
+    inRange(x['steer'], -1, 1) &&
+    inRange(x['throttle'], 0, 1) &&
+    inRange(x['brake'], 0, 1) &&
+    isBoolean(x['handbrake']) &&
+    isBoolean(aids['abs']) &&
+    isBoolean(aids['tcs']) &&
+    isBoolean(aids['esc'])
+  );
+}
+
+export const isInitMessage = (x: unknown): x is InitMessage => isHeader(x, 'init');
+
+/** Checks the envelope only; #6's validator checks `scenario` in the worker. */
+export const isLoadScenarioMessage = (x: unknown): x is LoadScenarioMessage =>
+  isHeader(x, 'loadScenario') && 'scenario' in x && x['scenario'] !== undefined;
+
+export const isStartMessage = (x: unknown): x is StartMessage => isHeader(x, 'start');
+
+export const isInputMessage = (x: unknown): x is InputMessage =>
+  isHeader(x, 'input') && isDriverInput(x['input']) && inRange(x['sampledAtMs'], 0, Infinity);
+
+export const isResetMessage = (x: unknown): x is ResetMessage => isHeader(x, 'reset');
+export const isPauseMessage = (x: unknown): x is PauseMessage => isHeader(x, 'pause');
+export const isResumeMessage = (x: unknown): x is ResumeMessage => isHeader(x, 'resume');
+
+export const isReadyMessage = (x: unknown): x is ReadyMessage => isHeader(x, 'ready');
+
+export const isSnapshotMessage = (x: unknown): x is SnapshotMessage =>
+  isHeader(x, 'snapshot') &&
+  isFiniteNumber(x['time']) &&
+  x['time'] >= 0 &&
+  isStepCount(x['step']) &&
+  x['state'] instanceof ArrayBuffer &&
+  x['state'].byteLength === STATE_SNAPSHOT_BYTES;
+
+export const isRunEventMessage = (x: unknown): x is RunEventMessage =>
+  isHeader(x, 'runEvent') &&
+  isNonEmptyString(x['kind']) &&
+  isFiniteNumber(x['time']) &&
+  x['time'] >= 0 &&
+  (!('value' in x) || isFiniteNumber(x['value']));
+
+export const isRunEndMessage = (x: unknown): x is RunEndMessage =>
+  isHeader(x, 'runEnd') &&
+  isNonEmptyString(x['reason']) &&
+  isFiniteNumber(x['time']) &&
+  x['time'] >= 0 &&
+  isStepCount(x['step']);
+
+export const isRunningSlowMessage = (x: unknown): x is RunningSlowMessage =>
+  isHeader(x, 'runningSlow') && isBoolean(x['slow']);
+
+export const isErrorMessage = (x: unknown): x is ErrorMessage =>
+  isHeader(x, 'error') &&
+  (WORKER_ERROR_CODES as readonly unknown[]).includes(x['code']) &&
+  typeof x['message'] === 'string';
+
+const MAIN_TO_WORKER_GUARDS: {
+  [K in MainToWorkerMessage['type']]: (x: unknown) => boolean;
+} = {
+  init: isInitMessage,
+  loadScenario: isLoadScenarioMessage,
+  start: isStartMessage,
+  input: isInputMessage,
+  reset: isResetMessage,
+  pause: isPauseMessage,
+  resume: isResumeMessage,
+};
+
+const WORKER_TO_MAIN_GUARDS: {
+  [K in WorkerToMainMessage['type']]: (x: unknown) => boolean;
+} = {
+  ready: isReadyMessage,
+  snapshot: isSnapshotMessage,
+  runEvent: isRunEventMessage,
+  runEnd: isRunEndMessage,
+  runningSlow: isRunningSlowMessage,
+  error: isErrorMessage,
+};
+
+function guardFor(
+  guards: Record<string, (x: unknown) => boolean>,
+  x: unknown,
+): ((x: unknown) => boolean) | undefined {
+  if (!isRecord(x) || typeof x['type'] !== 'string') return undefined;
+  return Object.hasOwn(guards, x['type']) ? guards[x['type']] : undefined;
+}
+
+/** Guard for anything the worker receives. */
+export function isMainToWorkerMessage(x: unknown): x is MainToWorkerMessage {
+  return guardFor(MAIN_TO_WORKER_GUARDS, x)?.(x) ?? false;
+}
+
+/** Guard for anything the main thread receives from the worker. */
+export function isWorkerToMainMessage(x: unknown): x is WorkerToMainMessage {
+  return guardFor(WORKER_TO_MAIN_GUARDS, x)?.(x) ?? false;
+}
+
+/**
+ * Whether `x` looks like a message of this protocol (a record with a string `type` and a numeric
+ * `v`) but carries another version: the receiver reports `versionMismatch` instead of
+ * `badMessage`.
+ */
+export function isVersionMismatch(x: unknown): boolean {
+  return (
+    isRecord(x) &&
+    typeof x['type'] === 'string' &&
+    typeof x['v'] === 'number' &&
+    x['v'] !== PROTOCOL_VERSION
+  );
+}
