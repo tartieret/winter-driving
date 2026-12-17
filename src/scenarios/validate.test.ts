@@ -170,6 +170,52 @@ describe('validateScenario: invalid data', () => {
     );
   });
 
+  it('rejects a road whose half-width reaches its smallest radius (arcs and clothoid ends)', () => {
+    // Half-width 15 m on an arc of radius 15 m: the inner edge would fold over the centre.
+    expectOneError(
+      tinyWith((d) => {
+        d.roads[0].segments[2].radius = -15;
+        d.roads[0].segments[2].width = 30;
+      }),
+      'roads[0].segments[2].width',
+      'less than the arc radius (15 m; got width 30 m)',
+    );
+    // Just under the radius is accepted.
+    expect(
+      validateScenario(
+        tinyWith((d) => {
+          d.roads[0].segments[2].radius = -15;
+          d.roads[0].segments[2].width = 29.9;
+        }),
+      ).ok,
+    ).toBe(true);
+    // A clothoid is checked at its sharper end, whichever end that is and whatever its sign.
+    expectOneError(
+      tinyWith((d) => {
+        d.roads[0].segments[1].curvatureStart = -0.05;
+        d.roads[0].segments[1].curvatureEnd = 0;
+        d.roads[0].segments[1].width = 40;
+      }),
+      'roads[0].segments[1].width',
+      'smallest radius of the clothoid',
+    );
+    expectOneError(
+      tinyWith((d) => (d.roads[0].segments[1].width = 200)),
+      'roads[0].segments[1].width',
+      '(100 m; got width 200 m)',
+    );
+    // A straight, or a clothoid with zero curvature at both ends, has no limit but maxWidth.
+    expect(
+      validateScenario(
+        tinyWith((d) => {
+          d.roads[0].segments[0].width = 150;
+          d.roads[0].segments[1].curvatureEnd = 0;
+          d.roads[0].segments[1].width = 150;
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+
   it('rejects an unknown segment kind and an arc without a radius', () => {
     expectOneError(
       tinyWith((d) => (d.roads[0].segments[0].kind = 'spiral')),
