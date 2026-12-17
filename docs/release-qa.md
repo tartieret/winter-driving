@@ -60,9 +60,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
   up, the shifts come at sensible moments, the car never shifts back and forth at a steady speed or
   on the climb, and the engine settles at idle when stopped. With ABS off on snow, brake hard
   enough to lock the wheels from 50 and 90 km/h and release: the car steers again at once, there
-  is no jolt as the clutch takes up again, and the rev display never passes the limiter. Why: the
-  shift schedule, launch clutch and rev-match are calibration values (owner review R12) that only
-  a driver can judge.
+  is no jolt as the clutch takes up again, and the rev display never passes the limiter. Repeat
+  with locks of 2 to 4 s from 90 and 130 km/h: on release with no throttle the revs stay under
+  about 3000 rpm (no flare to the limiter, R15). Why: the shift schedule, launch clutch and
+  rev-match are calibration values (owner review R12) that only a driver can judge.
+- **The assembled car (#14, once the worker and a drill are wired in).** On dry asphalt and on
+  snow, with the keyboard and a gamepad: turn in gently at 50 and 90 km/h and hold the turn, then
+  push until the car runs wide. Check the car answers the wheel at once and in the right
+  direction, leans out of the turn a little, and on snow the front gives up first (the car runs
+  wide rather than spinning) when the throttle is held. Stop hard with ABS off and check the small
+  rock back at the end is a settle, not a lurch. Park on the 8 % snow grade with the brake held:
+  the car must not creep. Why: the model's understeer in the linear range is small (R15) and only
+  a driver can say whether the car feels too neutral or too nervous.
 
 - **Stored progress and clear my data (#50, once the menus use it).** In Chrome, Firefox and
   Safari: change a setting, finish a drill, reload, and check the setting, the best score and the
