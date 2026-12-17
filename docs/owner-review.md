@@ -221,7 +221,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R11. Tire relaxation lengths and low-speed damping
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #11 ·
-**PR:** (this PR)
+**PR:** #85
 
 - **Decided:** the sedan's tires build their slip over 0.2 m of rolling forward and back (σx) and
   0.4 m sideways (σy), within the usual 0.1 to 0.3 m and 0.3 to 0.6 m of a passenger tire. Below
