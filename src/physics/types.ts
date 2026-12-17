@@ -12,8 +12,10 @@
  *   the wheel's heading, y to its left.
  * - **World to vehicle:** `orientation` rotates vehicle axes into the world. At the identity
  *   quaternion the car faces world -Z: vehicle x = world -Z, vehicle y = world -X, vehicle z =
- *   world +Y (see `VEHICLE_AXES_AT_IDENTITY`). The renderer applies `position` and `orientation`
- *   to the car body directly; a car model is built facing -Z.
+ *   world +Y (see `VEHICLE_AXES_AT_IDENTITY`). The quaternion rotates the car from that rest
+ *   pose; the renderer applies `position` and `orientation` to the car body directly, with the car
+ *   model built facing -Z. In Three.js, Euler order 'YXZ' gives heading = e.y, pitch = -e.x,
+ *   roll = -e.z.
  *
  * Conversions between the world and vehicle frames live in `src/physics/frames.ts` only.
  */
@@ -209,7 +211,7 @@ export interface VehicleState {
   heading: number;
   /**
    * Body slip angle β = atan2(vy, |vx|) with vehicle-frame velocities, rad, ISO 8855 sign (+ when
-   * the centre of gravity moves to the left of the heading); 0 below 1 m/s.
+   * the centre of gravity moves to the left of the heading); 0 when `speed` is below 1 m/s.
    */
   bodySlipAngle: number;
   /** Roll angle φ of the same z-y-x sequence, rad, ISO 8855 (+ right side down). */
@@ -218,7 +220,8 @@ export interface VehicleState {
   pitch: number;
   /**
    * Intended yaw rate from the linear bicycle model, r = Vx·δ / (L + K·Vx²), capped at μ·g/Vx with
-   * ESC's friction estimate, rad/s, +left, with Vx the forward speed. 0 below 1 m/s. Computed
+   * ESC's friction estimate, rad/s, +left, with Vx the forward speed (|Vx| in the cap). 0 when
+   * |Vx| is below 1 m/s. Computed
    * whether or not ESC is on (spec 4.5, 8.2, 8.3).
    */
   yawRateTarget: number;
