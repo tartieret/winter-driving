@@ -41,3 +41,10 @@ the checks under `Unreleased`, then rename that heading to the release version.
   the car sits on the snow with all four tires touching, the front wheels steer and all four turn,
   shadows appear at medium and high only, and the view stays smooth. Why: headless tests use
   software WebGL and cannot judge the look or the frame rate on real GPUs.
+- **Stored progress and clear my data (#50, once the menus use it).** In Chrome, Firefox and
+  Safari: change a setting, finish a drill, reload, and check the setting, the best score and the
+  last replay are still there; press "clear my data", reload, and check all three are gone (DevTools,
+  Application or Storage tab: no `winter-driving:` key in Local Storage, no `winter-driving`
+  database in IndexedDB). Repeat in a private window: the app must work and keep progress until the
+  window closes. With the app open in two tabs, clear the data in one: the other must keep working.
+  Why: the tests use in-memory stand-ins for `localStorage` and IndexedDB, not real browsers.

@@ -256,6 +256,31 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change those constants; the terrain shape also changes the collider (#18), so
   physics tests that drive off the road may need new expected values.
 
+### R14. What the browser stores, and how it degrades
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #50 ·
+**PR:** see the PR of issue #50
+
+- **Decided:** settings (quality preset, field of view per camera, control bindings, master volume,
+  disclaimer acknowledged) and the best score of each drill go to `localStorage`, under keys that
+  start with `winter-driving:v1:`; the last replay of each drill goes to IndexedDB (database
+  `winter-driving`). Everything read back is validated; bad or old-version data is ignored and the
+  defaults used, field by field for the settings. The default master volume is 0.8. A replay larger
+  than 20 MB (about 11 minutes of driving) is not stored. When the browser blocks storage (private
+  mode) or its quota is full, the app keeps the data for the session only and says so to the
+  caller, which can tell the driver. "Clear my data" removes every `winter-driving:` key, of any
+  version, and deletes the database.
+- **Alternatives:** best scores in IndexedDB with the replays (spec 8.3 names both places);
+  migrating old-version data instead of ignoring it; resetting all settings when one field is bad.
+- **Why:** scores are tiny and needed at startup, which `localStorage` reads synchronously; spec 13
+  puts scores in `localStorage`. Nothing is stored yet, so there is nothing to migrate: a future
+  format change can add a migration. Field-by-field fallback keeps a driver's other choices when one
+  value goes bad. The volume default leaves headroom below full scale; 20 MB covers any drill with a
+  wide margin while bounding what one record can take.
+- **Where:** `src/ui/storage.ts`, `src/ui/idb.ts`.
+- **To reverse:** change `DEFAULT_AUDIO_VOLUME` or `MAX_STORED_REPLAY_BYTES`, or move the scores
+  to IndexedDB in `src/ui/storage.ts` (and bump `STORAGE_VERSION`).
+
 ## Blocked
 
 ### B1. Hosting for the public site
