@@ -445,9 +445,9 @@ section 7). Without it, PRs into the branch run no CI at all.
 - [x] The MVP issues (#3 to #61), with "Done when" and "Depends on" lines and "blocked by" links.
 - [ ] Owner: the GitHub project "Winter Driving MVP" with Phase and Size fields, created by
       `scripts/create-github-project.sh` from `scripts/mvp-issues.json`.
-- [ ] The integration branch `feat/mvp`.
+- [x] The integration branch `feat/mvp`.
 - [x] The goal document `docs/goals/mvp.md`.
-- [ ] The setup issue: `package.json`, Vite, TypeScript, ESLint, Prettier, Vitest, Playwright,
+- [x] The setup issue: `package.json`, Vite, TypeScript, ESLint, Prettier, Vitest, Playwright,
       `.nvmrc`, `vite.config.ts` reading `VITE_PORT` with `strictPort`. Then update the Commands
       section of `CLAUDE.md`.
 - [ ] Owner: branch protection on `main`, and the hosting choice.
