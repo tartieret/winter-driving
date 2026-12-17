@@ -259,7 +259,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R14. What the browser stores, and how it degrades
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #50 ·
-**PR:** see the PR of issue #50
+**PR:** #83
 
 - **Decided:** settings (quality preset, field of view per camera, control bindings, master volume,
   disclaimer acknowledged) and the best score of each drill go to `localStorage`, under keys that

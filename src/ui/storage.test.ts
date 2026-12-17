@@ -160,6 +160,15 @@ describe('settings', () => {
       },
     ],
     [
+      'binding key list empty',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, steerLeft: [] },
+        },
+      },
+    ],
+    [
       'binding index negative',
       {
         bindings: { ...custom.bindings, gamepad: { ...custom.bindings.gamepad, brakeButton: -1 } },
@@ -251,6 +260,76 @@ describe('best scores', () => {
     expect(storage.recordScore('abs-stop', 70).saved).toMatchObject({ ok: false, reason: 'quota' });
     expect(storage.getBestScore('abs-stop')).toBe(70);
     expect(storage.bestScores().get('abs-stop')).toBe(70);
+  });
+});
+
+describe('two tabs on one store', () => {
+  function twoTabs(): { local: FakeLocalStorage; a: AppStorage; b: AppStorage } {
+    const local = new FakeLocalStorage();
+    return {
+      local,
+      a: new AppStorage({ localStorage: local, indexedDB: null }),
+      b: new AppStorage({ localStorage: local, indexedDB: null }),
+    };
+  }
+
+  it('never overwrites a higher best score from the other tab with a lower one', () => {
+    const { local, a, b } = twoTabs();
+    a.recordScore('abs-stop', 50);
+    expect(b.recordScore('abs-stop', 80)).toMatchObject({ best: 80, isNewBest: true });
+    expect(a.getBestScore('abs-stop')).toBe(80);
+    expect(a.recordScore('abs-stop', 60)).toEqual({
+      best: 80,
+      isNewBest: false,
+      saved: { ok: true },
+    });
+    expect(local.getItem(`${BEST_SCORE_KEY_PREFIX}abs-stop`)).toBe('80');
+    expect(a.bestScores()).toEqual(new Map([['abs-stop', 80]]));
+  });
+
+  it('sees settings saved by the other tab', () => {
+    const { a, b } = twoTabs();
+    a.loadSettings();
+    b.saveSettings(custom);
+    expect(a.loadSettings()).toEqual(custom);
+  });
+
+  it('sees "clear my data" from the other tab, and does not write the old data back', async () => {
+    const { local, a, b } = twoTabs();
+    a.saveSettings(custom);
+    a.recordScore('abs-stop', 90);
+    expect(b.loadSettings()).toEqual(custom);
+    expect(await b.clearMyData()).toEqual({ ok: true });
+    expect(a.loadSettings()).toEqual(defaultSettings());
+    expect(a.getBestScore('abs-stop')).toBeUndefined();
+    expect(a.bestScores().size).toBe(0);
+    a.saveSettings({ ...a.loadSettings(), audioVolume: 0.5 });
+    expect(b.loadSettings()).toEqual({ ...defaultSettings(), audioVolume: 0.5 });
+    expect(local.getItem(`${BEST_SCORE_KEY_PREFIX}abs-stop`)).toBeNull();
+  });
+
+  it('drops values kept only for the session when the other tab removes them', () => {
+    const { local, a, b } = twoTabs();
+    local.quotaExceeded = true;
+    a.saveSettings(custom);
+    a.recordScore('abs-stop', 70);
+    local.quotaExceeded = false;
+    expect(a.loadSettings()).toEqual(custom);
+    expect(a.getBestScore('abs-stop')).toBe(70);
+    // The storage events a browser sends this tab while the other one clears.
+    a.handleStorageChange(`${BEST_SCORE_KEY_PREFIX}abs-stop`, null);
+    a.handleStorageChange(SETTINGS_KEY, null);
+    expect(a.getBestScore('abs-stop')).toBeUndefined();
+    expect(a.loadSettings()).toEqual(defaultSettings());
+    // A new score from the other tab does not drop a higher session score here.
+    local.quotaExceeded = true;
+    a.recordScore('lift-off', 90);
+    local.quotaExceeded = false;
+    b.recordScore('lift-off', 40);
+    a.handleStorageChange(`${BEST_SCORE_KEY_PREFIX}lift-off`, '40');
+    expect(a.getBestScore('lift-off')).toBe(90);
+    a.handleStorageChange(null, null); // localStorage.clear() in the other tab
+    expect(a.getBestScore('lift-off')).toBe(40);
   });
 });
 
@@ -367,6 +446,19 @@ describe('when storage is unavailable', () => {
     expect(await storage.loadLastReplay('abs-stop')).toBeUndefined();
   });
 
+  it('falls back to memory when opening is blocked by another tab', async () => {
+    const { idb, storage } = setup();
+    idb.blockOpen = true;
+    expect(await storage.loadLastReplay('abs-stop')).toBeUndefined();
+    expect(storage.status().replays).toBe('session');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(idb.connections.size).toBe(0); // the late connection was closed
+    expect(await storage.saveLastReplay('abs-stop', replayOf('abs-stop'))).toMatchObject({
+      reason: 'unavailable',
+    });
+    expect((await storage.loadLastReplay('abs-stop'))?.header.scenarioId).toBe('abs-stop');
+  });
+
   it.each([
     ['throws when opened', (idb: FakeIndexedDb) => (idb.throwOnOpen = true)],
     ['fails to open', (idb: FakeIndexedDb) => (idb.failOpen = true)],
@@ -441,6 +533,37 @@ describe('clear my data', () => {
     await stuck.loadLastReplay('abs-stop');
     expect(await storage.clearMyData()).toMatchObject({ ok: false, reason: 'blocked' });
     expect(storage.loadSettings()).toEqual(defaultSettings());
+  });
+
+  it('does not keep a replay whose save was in flight', async () => {
+    const { idb, storage } = setup();
+    await storage.loadLastReplay('abs-stop'); // the database is open
+    idb.quotaExceeded = true;
+    const saving = storage.saveLastReplay('abs-stop', replayOf('abs-stop'));
+    const clearing = storage.clearMyData();
+    expect(await saving).toMatchObject({ ok: false, reason: 'failed' });
+    expect(await clearing).toEqual({ ok: true });
+    idb.quotaExceeded = false;
+    expect(await storage.loadLastReplay('abs-stop')).toBeUndefined();
+  });
+
+  it('reports success in a private window where IndexedDB never opens', async () => {
+    const { idb, storage } = setup();
+    idb.failOpen = true;
+    idb.failDelete = true;
+    expect(await storage.clearMyData()).toEqual({ ok: true });
+    await storage.saveLastReplay('abs-stop', replayOf('abs-stop'));
+    expect(await storage.clearMyData()).toEqual({ ok: true });
+    expect(await storage.loadLastReplay('abs-stop')).toBeUndefined();
+  });
+
+  it('reports a failed deletion when the database does open', async () => {
+    const { idb, storage } = setup();
+    idb.failDelete = true;
+    expect(await storage.clearMyData()).toMatchObject({ ok: false, reason: 'failed' });
+    expect(idb.connections.size).toBe(0);
+    idb.failDelete = false;
+    expect(await storage.saveLastReplay('abs-stop', replayOf('abs-stop'))).toEqual({ ok: true });
   });
 
   it('works before anything was opened', async () => {

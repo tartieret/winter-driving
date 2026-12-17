@@ -39,8 +39,20 @@ export function openReplayDatabase(factory: IDBFactory, onClose: () => void): Pr
       const db = request.result;
       if (!db.objectStoreNames.contains(REPLAY_STORE)) db.createObjectStore(REPLAY_STORE);
     };
+    let settled = false;
+    // Another tab holds an older version open and does not close it (a stuck tab or an old build):
+    // fail now so storage falls back to memory instead of waiting for that tab to close.
+    request.onblocked = () => {
+      settled = true;
+      reject(new DOMException('the replay database is held open by another tab', 'BlockedError'));
+    };
     request.onsuccess = () => {
       const db = request.result;
+      if (settled) {
+        db.close(); // Opened after all, once the caller had given up on it.
+        return;
+      }
+      settled = true;
       db.onversionchange = () => {
         db.close();
         onClose();
@@ -48,7 +60,10 @@ export function openReplayDatabase(factory: IDBFactory, onClose: () => void): Pr
       db.onclose = onClose;
       resolve(db);
     };
-    request.onerror = () => reject(failure(request.error, 'open'));
+    request.onerror = () => {
+      settled = true;
+      reject(failure(request.error, 'open'));
+    };
   });
 }
 

@@ -46,5 +46,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
   last replay are still there; press "clear my data", reload, and check all three are gone (DevTools,
   Application or Storage tab: no `winter-driving:` key in Local Storage, no `winter-driving`
   database in IndexedDB). Repeat in a private window: the app must work and keep progress until the
-  window closes. With the app open in two tabs, clear the data in one: the other must keep working.
+  window closes. With the app open in two tabs, clear the data in one: the other must keep working and show
+  the defaults and no best score; a lower score finished in one tab must not replace a higher best
+  set in the other.
   Why: the tests use in-memory stand-ins for `localStorage` and IndexedDB, not real browsers.

@@ -186,7 +186,9 @@ function isGamepadIndex(value: unknown): value is number {
 }
 
 function parseKeyList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value) || value.length > MAX_KEYS_PER_ACTION) return undefined;
+  // An empty list would leave the action with no key at all (steering or braking impossible).
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_KEYS_PER_ACTION)
+    return undefined;
   const keys: string[] = [];
   for (const key of value) {
     if (typeof key !== 'string' || key.length > MAX_KEY_CODE_LENGTH || !/^[A-Za-z0-9]+$/.test(key))
@@ -347,12 +349,17 @@ function browserIndexedDb(): IDBFactory | null {
 
 /** Storage over the browser's `localStorage` and IndexedDB, with in-memory fallbacks. */
 export function createAppStorage(): AppStorage {
-  return new AppStorage({
-    localStorage: probeLocalStorage(() =>
-      typeof localStorage === 'undefined' ? null : localStorage,
-    ),
-    indexedDB: browserIndexedDb(),
-  });
+  const local = probeLocalStorage(() =>
+    typeof localStorage === 'undefined' ? null : localStorage,
+  );
+  const storage = new AppStorage({ localStorage: local, indexedDB: browserIndexedDb() });
+  if (local && typeof window !== 'undefined') {
+    // Another tab changed or cleared our keys: drop what this tab kept only for the session.
+    window.addEventListener('storage', (event) => {
+      if (event.storageArea === local) storage.handleStorageChange(event.key, event.newValue);
+    });
+  }
+  return storage;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -365,11 +372,19 @@ export class AppStorage {
   private readonly idbFactory: IDBFactory | null;
   private replaysPersistent: boolean;
   private db: Promise<IDBDatabase | null> | null = null;
-  /** Read-through caches, so a value the browser refused to persist still holds for the session. */
-  private settings: Settings | undefined;
-  private readonly bestScoreCache = new Map<string, number | undefined>();
+  /** Whether the replay database opened at least once in this session. */
+  private dbOpened = false;
+  /**
+   * Values the browser refused to persist (quota), kept for the session. Everything else is read
+   * from `localStorage` on each call, so another tab's writes and "clear my data" are seen at once
+   * and a lower score from this tab never overwrites a higher one written by another.
+   */
+  private settingsOverride: Settings | undefined;
+  private readonly scoreOverrides = new Map<string, number>();
   /** Replays that could not be stored persistently, kept for the session. */
   private readonly sessionReplays = new Map<string, ArrayBuffer>();
+  /** Bumped by `clearMyData`, so a replay save still in flight does not bring data back. */
+  private generation = 0;
 
   constructor(env: StorageEnvironment) {
     this.local = env.localStorage ?? new MemoryKeyValueStore();
@@ -409,16 +424,31 @@ export class AppStorage {
 
   /** The stored settings, validated; the defaults for anything missing or invalid. */
   loadSettings(): Settings {
-    this.settings ??= parseSettings(parseJson(this.read(SETTINGS_KEY)));
-    return structuredClone(this.settings);
+    return structuredClone(
+      this.settingsOverride ?? parseSettings(parseJson(this.read(SETTINGS_KEY))),
+    );
   }
 
   /** Stores the settings. Invalid settings are refused; a failed write keeps them for the session. */
   saveSettings(settings: Settings): StorageResult {
     if (!isValidSettings(settings)) return invalid('settings out of range');
     const copy = parseSettings(settings);
-    this.settings = copy;
-    return this.write(SETTINGS_KEY, JSON.stringify(copy));
+    const result = this.write(SETTINGS_KEY, JSON.stringify(copy));
+    // Without localStorage the memory store holds the value; a refused write keeps it here.
+    this.settingsOverride = !result.ok && this.localPersistent ? copy : undefined;
+    return result;
+  }
+
+  /**
+   * Another tab changed a `localStorage` key (the `storage` event; `key` null means it cleared
+   * everything). A session-only value it replaces or removes is dropped, so this tab sees the
+   * change, including "clear my data".
+   */
+  handleStorageChange(key: string | null, newValue: string | null): void {
+    if (key === null || key === SETTINGS_KEY) this.settingsOverride = undefined;
+    if (key === null) this.scoreOverrides.clear();
+    else if (newValue === null && key.startsWith(BEST_SCORE_KEY_PREFIX))
+      this.scoreOverrides.delete(key.slice(BEST_SCORE_KEY_PREFIX.length));
   }
 
   // Best scores ---------------------------------------------------------------------------------
@@ -426,16 +456,16 @@ export class AppStorage {
   /** The best score stored for a drill, or undefined when there is none (or it is invalid). */
   getBestScore(drillId: string): number | undefined {
     if (!isScenarioId(drillId)) return undefined;
-    if (!this.bestScoreCache.has(drillId)) {
-      const value = parseJson(this.read(BEST_SCORE_KEY_PREFIX + drillId));
-      this.bestScoreCache.set(drillId, isValidScore(value) ? value : undefined);
-    }
-    return this.bestScoreCache.get(drillId);
+    const value = parseJson(this.read(BEST_SCORE_KEY_PREFIX + drillId));
+    const stored = isValidScore(value) ? value : undefined;
+    const session = this.scoreOverrides.get(drillId);
+    if (session === undefined) return stored;
+    return stored === undefined ? session : Math.max(stored, session);
   }
 
   /** Every valid best score, by drill id. */
   bestScores(): Map<string, number> {
-    const ids = new Set<string>(this.bestScoreCache.keys());
+    const ids = new Set<string>(this.scoreOverrides.keys());
     try {
       for (let i = 0; i < this.local.length; i++) {
         const key = this.local.key(i);
@@ -443,7 +473,7 @@ export class AppStorage {
           ids.add(key.slice(BEST_SCORE_KEY_PREFIX.length));
       }
     } catch {
-      // Listing failed: report what the cache holds.
+      // Listing failed: report what this session holds.
     }
     const scores = new Map<string, number>();
     for (const id of ids) {
@@ -469,12 +499,10 @@ export class AppStorage {
       return { best: previous, isNewBest: false, saved: invalid('invalid score') };
     if (previous !== undefined && score <= previous)
       return { best: previous, isNewBest: false, saved: OK };
-    this.bestScoreCache.set(drillId, score);
-    return {
-      best: score,
-      isNewBest: true,
-      saved: this.write(BEST_SCORE_KEY_PREFIX + drillId, JSON.stringify(score)),
-    };
+    const saved = this.write(BEST_SCORE_KEY_PREFIX + drillId, JSON.stringify(score));
+    if (!saved.ok && this.localPersistent) this.scoreOverrides.set(drillId, score);
+    else this.scoreOverrides.delete(drillId);
+    return { best: score, isNewBest: true, saved };
   }
 
   // Replays -------------------------------------------------------------------------------------
@@ -486,10 +514,16 @@ export class AppStorage {
       const opening: Promise<IDBDatabase | null> = openReplayDatabase(factory, () => {
         // Closed under us (another tab cleared the data, or the browser did): reopen next time.
         if (this.db === opening) this.db = null;
-      }).catch(() => {
-        this.replaysPersistent = false;
-        return null;
-      });
+      }).then(
+        (db) => {
+          this.dbOpened = true;
+          return db;
+        },
+        () => {
+          this.replaysPersistent = false;
+          return null;
+        },
+      );
       this.db = opening;
     }
     return this.db;
@@ -524,8 +558,15 @@ export class AppStorage {
     if (!(buffer instanceof ArrayBuffer)) return invalid('not an ArrayBuffer');
     if (buffer.byteLength > MAX_STORED_REPLAY_BYTES) return invalid('replay too large to store');
     if (!decodeForDrill(buffer, drillId)) return invalid('not a valid replay of this drill');
+    const generation = this.generation;
+    const cleared: StorageResult = {
+      ok: false,
+      reason: 'failed',
+      message: 'the data was cleared while the replay was being saved',
+    };
     const db = await this.replayDb();
     if (!db) {
+      if (generation !== this.generation) return cleared;
       this.sessionReplays.set(drillId, buffer);
       return { ok: false, reason: 'unavailable', message: 'IndexedDB is unavailable' };
     }
@@ -534,6 +575,8 @@ export class AppStorage {
       this.sessionReplays.delete(drillId);
       return OK;
     } catch (error) {
+      // "Clear my data" closed the connection under this save: keep nothing.
+      if (generation !== this.generation) return cleared;
       this.sessionReplays.set(drillId, buffer);
       return failed(error);
     }
@@ -547,8 +590,9 @@ export class AppStorage {
    * copies. Afterwards every read gives the defaults.
    */
   async clearMyData(): Promise<StorageResult> {
-    this.settings = undefined;
-    this.bestScoreCache.clear();
+    this.generation++;
+    this.settingsOverride = undefined;
+    this.scoreOverrides.clear();
     this.sessionReplays.clear();
 
     let result: StorageResult = OK;
@@ -580,10 +624,23 @@ export class AppStorage {
           };
         }
       } catch (error) {
-        if (result.ok) result = failed(error);
+        // A browser that cannot open IndexedDB (old private modes) fails the deletion the same
+        // way; it never held a replay, so there is nothing to clear.
+        if (result.ok && !(await this.replayDatabaseUnusable())) result = failed(error);
       }
     }
     return result;
+  }
+
+  /** Whether the replay database cannot be opened here, so it can hold nothing. */
+  private async replayDatabaseUnusable(): Promise<boolean> {
+    if (this.dbOpened) return false;
+    const db = await this.replayDb();
+    if (!db) return true;
+    // It opens after all: the deletion failure is real. Close this probe connection again.
+    this.db = null;
+    db.close();
+    return false;
   }
 }
 

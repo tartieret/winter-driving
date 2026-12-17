@@ -128,10 +128,15 @@ export class FakeIndexedDb {
   quotaExceeded = false;
   /** Open connections ignore `versionchange` (a stuck tab or an old build): deletes are blocked. */
   ignoreVersionChange = false;
+  /** `open` fires `blocked` first (another tab holds an older version open), then succeeds. */
+  blockOpen = false;
+  /** `deleteDatabase` fires an error event (old private modes, where IndexedDB never works). */
+  failDelete = false;
 
   open(name: string, version: number): FakeRequest {
     if (this.throwOnOpen) throw domError('SecurityError', 'The operation is insecure.');
     const request = new FakeRequest();
+    if (this.blockOpen) setTimeout(() => request.onblocked?.({}), 0);
     setTimeout(() => {
       if (this.failOpen) {
         request.error = domError('InvalidStateError', 'A mutation operation was attempted.');
@@ -162,6 +167,11 @@ export class FakeIndexedDb {
   deleteDatabase(name: string): FakeRequest {
     const request = new FakeRequest();
     setTimeout(() => {
+      if (this.failDelete) {
+        request.error = domError('InvalidStateError', 'A mutation operation was attempted.');
+        request.onerror?.({});
+        return;
+      }
       for (const db of [...this.connections]) {
         if (db.name === name && !this.ignoreVersionChange) db.onversionchange?.();
       }
