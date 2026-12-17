@@ -532,6 +532,43 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change them there; `src/physics/vehicle.test.ts`, `slip.test.ts` and
   `drivetrain.test.ts` check each behaviour.
 
+### R16. Physics worker: snapshot schedule, running-slow flag, recording cap and start details
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #20 ·
+**PR:** pending
+
+- **Decided:**
+  - **Snapshots on a simulation-time grid.** The worker posts a snapshot at step 0, at the first
+    step of every 1/60 s of simulation time (steps 17, 34, 50, 67, ..., exactly 60 per 1000 steps)
+    and at the last step of a run. The replay record holds the same states, so a replay shows
+    exactly what the driver saw, and a run of N steps holds 1 + floor(0.06·N) snapshots, plus one
+    when the last step is off the grid. When the worker runs slow, fewer arrive per second of wall
+    time; never more than 60 per second of simulation.
+  - **Running slow.** "Behind" means the worker owed more than the 100 ms catch-up cap at a timer
+    tick and dropped the excess (spec 2). The flag goes up after 1 s behind at every tick and comes
+    down after 1 s without being behind, so it does not flicker at the edge. A single stall (a
+    garbage collection, a hidden tab) drops time once and raises nothing.
+  - **Recording cap: 10 minutes.** A run ends with reason `recordLimit` after 600,000 steps. The
+    recorder keeps about 30 KB per second and decodes every snapshot once when the run ends; without
+    a cap a free drive left running would grow without bound.
+  - **Aid switches fixed by the drill.** When a scenario does not let the driver change the aids,
+    the worker applies the scenario's switches whatever the input says. Nothing else of the input
+    is changed.
+  - **Start details.** The car starts with the brakes released (pedal at 0 in `settleVehicle`), and
+    the start state's `gear` is not applied: the automatic gearbox picks the gear from the start
+    speed.
+  - **A non-finite state** stops the run with an `internal` error and no replay; only `reset` or
+    `loadScenario` go on from there.
+- **Alternatives:** snapshots at the wall-clock frame rate (the replay would then depend on the
+  machine); a ring buffer of the last minutes for long drives (needs a replay format change); no
+  cap; a hysteresis-free slow flag (flickers on a machine at the edge).
+- **Why:** each keeps the run deterministic and the worker's memory bounded, and follows spec 2,
+  5 and 8.3 where they speak.
+- **Where:** `src/worker/stepClock.ts`, `src/worker/recorder.ts` (`isSnapshotStep`,
+  `MAX_RECORDED_STEPS`), `src/worker/loop.ts`, `src/worker/placement.ts`.
+- **To reverse:** change the constants or rules there; `stepClock.test.ts`, `recorder.test.ts` and
+  `loop.test.ts` check each one.
+
 ## Blocked
 
 ### B1. Hosting for the public site
