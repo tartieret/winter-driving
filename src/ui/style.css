@@ -12,3 +12,27 @@ body {
   margin: 4rem auto;
   padding: 0 1rem;
 }
+
+/* Development view of the 3D scene (?scene). */
+body.scene-mode #app {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.scene-view {
+  position: fixed;
+  inset: 0;
+}
+
+.scene-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.scene-message {
+  max-width: 40rem;
+  margin: 4rem auto;
+  padding: 0 1rem;
+}

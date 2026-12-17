@@ -7,6 +7,9 @@ const env = { ...loadEnv('production', process.cwd(), ''), ...process.env };
 const port = Number(env.PREVIEW_PORT ?? 4173);
 // A machine with a preinstalled Chromium of another Playwright version can point to it.
 const executablePath = env.PW_CHROMIUM_PATH;
+// Software WebGL (SwiftShader through ANGLE), so the /?scene test renders on machines and CI runners
+// without a GPU instead of falling back to the no-WebGL message.
+const webglArgs = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -23,7 +26,7 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        ...(executablePath ? { launchOptions: { executablePath } } : {}),
+        launchOptions: { args: webglArgs, ...(executablePath ? { executablePath } : {}) },
       },
     },
   ],
