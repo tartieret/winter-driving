@@ -178,6 +178,71 @@ export function orientationFromEuler(
 }
 
 /**
+ * The body orientation (world frame) whose vehicle z axis is `upWorld` and whose vehicle x axis is
+ * `forwardWorld` made perpendicular to it: a car standing on a road of normal `upWorld`, facing
+ * along `forwardWorld` as seen from above. Allocation-free.
+ *
+ * @param forwardWorld a direction, world frame, not parallel to `upWorld` (need not be unit)
+ * @param upWorld the vehicle's up axis, world frame (need not be unit)
+ */
+export function orientationFromAxes(forwardWorld: Vec3, upWorld: Vec3, out: Quat = quat()): Quat {
+  const nl = Math.hypot(upWorld.x, upWorld.y, upWorld.z);
+  const nx = upWorld.x / nl;
+  const ny = upWorld.y / nl;
+  const nz = upWorld.z / nl;
+  const d = forwardWorld.x * nx + forwardWorld.y * ny + forwardWorld.z * nz;
+  let fx = forwardWorld.x - d * nx;
+  let fy = forwardWorld.y - d * ny;
+  let fz = forwardWorld.z - d * nz;
+  const fl = Math.hypot(fx, fy, fz);
+  fx /= fl;
+  fy /= fl;
+  fz /= fl;
+  // left = up × forward
+  const lx = ny * fz - nz * fy;
+  const ly = nz * fx - nx * fz;
+  const lz = nx * fy - ny * fx;
+  // Rotation matrix from rest-pose world axes: columns R·x = -left, R·y = up, R·z = -forward
+  // (VEHICLE_AXES_AT_IDENTITY), then the usual matrix-to-quaternion conversion.
+  const m00 = -lx;
+  const m10 = -ly;
+  const m20 = -lz;
+  const m01 = nx;
+  const m11 = ny;
+  const m21 = nz;
+  const m02 = -fx;
+  const m12 = -fy;
+  const m22 = -fz;
+  const trace = m00 + m11 + m22;
+  if (trace > 0) {
+    const s = 0.5 / Math.sqrt(trace + 1);
+    out.w = 0.25 / s;
+    out.x = (m21 - m12) * s;
+    out.y = (m02 - m20) * s;
+    out.z = (m10 - m01) * s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+    out.w = (m21 - m12) / s;
+    out.x = 0.25 * s;
+    out.y = (m01 + m10) / s;
+    out.z = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+    out.w = (m02 - m20) / s;
+    out.x = (m01 + m10) / s;
+    out.y = 0.25 * s;
+    out.z = (m12 + m21) / s;
+  } else {
+    const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+    out.w = (m10 - m01) / s;
+    out.x = (m02 + m20) / s;
+    out.y = (m12 + m21) / s;
+    out.z = 0.25 * s;
+  }
+  return out;
+}
+
+/**
  * Heading, pitch and roll of a body orientation (world frame), the inverse of
  * `orientationFromEuler`. At pitch ±π/2 (car pointing straight up or down) heading and roll are not
  * separable: the result is one valid pair.

@@ -9,8 +9,9 @@
  *
  * Each wheel's slip is the transient (relaxation-length) slip of spec 4.2 (./slip, #11), used as
  * the vehicle model (#14) will: `stepTireSlip` with the current speeds, `lowSpeedSlip`, then
- * `computeTireForces`, then the wheel spin and the body. Only the body is simplified; once #14
- * merges, these tests can move to the full vehicle model.
+ * `computeTireForces`, then the wheel spin and the body. Only the body is simplified. The
+ * assembled car (../vehicle, #14) adds pitch, load transfer and the suspension; these tests keep
+ * the one-dimensional car on purpose, so a drivetrain or brake result does not depend on them.
  */
 
 import { Brakes } from '../brakes';

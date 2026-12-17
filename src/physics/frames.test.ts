@@ -3,6 +3,7 @@ import {
   angularVelocityVehicleToWorld,
   angularVelocityWorldToVehicle,
   eulerFromOrientation,
+  orientationFromAxes,
   orientationFromEuler,
   pointVelocity,
   vehicleToWheelVector,
@@ -309,5 +310,27 @@ describe('Done when: positive steer and yaw rate turn the car left in world coor
     expect(position.x).toBeLessThan(-0.5); // and turned to the left, toward -X
     // The end point lies in the car's left half-plane seen from the start.
     expect(worldToVehiclePosition(vec3(), IDENTITY, position).y).toBeGreaterThan(0);
+  });
+});
+
+describe('orientationFromAxes', () => {
+  it('matches orientationFromEuler for any heading, pitch and roll', () => {
+    const rnd = seededRandom(14);
+    for (let k = 0; k < 200; k++) {
+      const heading = (rnd() * 2 - 1) * Math.PI;
+      const pitch = (rnd() * 2 - 1) * 1.2;
+      const roll = (rnd() * 2 - 1) * 1.2;
+      const q = orientationFromEuler(heading, pitch, roll);
+      const forward = vehicleToWorldVector(q, vec3(1, 0, 0));
+      const up = vehicleToWorldVector(q, vec3(0, 0, 1));
+      // A forward direction off the plane is projected onto it.
+      const tilted = vec3(forward.x + 0.3 * up.x, forward.y + 0.3 * up.y, forward.z + 0.3 * up.z);
+      const r = orientationFromAxes(tilted, vec3(2 * up.x, 2 * up.y, 2 * up.z));
+      const sign = Math.sign(r.w * q.w + r.x * q.x + r.y * q.y + r.z * q.z);
+      expect(r.x * sign).toBeCloseTo(q.x, 12);
+      expect(r.y * sign).toBeCloseTo(q.y, 12);
+      expect(r.z * sign).toBeCloseTo(q.z, 12);
+      expect(r.w * sign).toBeCloseTo(q.w, 12);
+    }
   });
 });
