@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { tinyScenario } from './examples/tiny';
-import { buildRoadGeometry, buildRoadSurfaceMesh, type RoadGeometry } from './geometry';
+import {
+  buildRoadGeometry,
+  buildRoadSurfaceMesh,
+  roadSurfacePoint,
+  sampleRoad,
+  stationAt,
+  type RoadGeometry,
+} from './geometry';
 import {
   BRIDGE_DROP,
   FLAT_DISTANCE,
+  ROAD_CLEARANCE,
   buildTerrainMesh,
   snowbankShape,
   terrainColumnDistances,
   terrainNoise,
 } from './terrain';
-import type { Road, Terrain } from './types';
+import type { Road, RoadSegment, Terrain } from './types';
 
 const geometries = tinyScenario.roads.map(buildRoadGeometry);
 const patches = tinyScenario.surfacePatches;
@@ -142,6 +150,95 @@ describe('terrain', () => {
         expect(uz * vx - ux * vz).toBeGreaterThan(0);
       }
     }
+  });
+
+  /**
+   * The largest height of a terrain vertex above the surface of a road whose paved footprint holds
+   * it (plan), over all roads, and how many vertices lie in some footprint other than at their own
+   * edge. `ownEdgeCount` vertices per ribbon row are the shared edges, which sit on their road.
+   */
+  function worstRiseThroughRoads(mesh: { positions: Float32Array }, roads: readonly Road[]) {
+    const roadGeometries = roads.map(buildRoadGeometry);
+    let worst = -Infinity;
+    let inside = 0;
+    const p = mesh.positions;
+    for (let v = 0; v < p.length / 3; v++) {
+      const x = p[3 * v] as number;
+      const y = p[3 * v + 1] as number;
+      const z = p[3 * v + 2] as number;
+      for (const g of roadGeometries) {
+        const at = stationAt(g, { x, z });
+        if (at.station <= 0 || at.station >= g.length) continue;
+        const sample = sampleRoad(g, at.station);
+        // Strictly inside the footprint (the ribbons' own edge vertices sit on the edge itself).
+        if (Math.abs(at.offset) >= sample.width / 2 - 1e-3) continue;
+        inside++;
+        worst = Math.max(worst, y - roadSurfacePoint(sample, at.offset).y);
+      }
+    }
+    return { worst, inside };
+  }
+
+  function straightRoad(id: string, x: number, y: number, grade = 0): Road {
+    return {
+      id,
+      start: { position: { x, y, z: 0 }, heading: 0 },
+      segments: [{ kind: 'straight', length: 300, grade, bank: 0, width: 7 }],
+      surface: 'packedSnow',
+    };
+  }
+
+  it('never rises through a neighbouring road: two parallel roads 20 m apart', () => {
+    const terrain: Terrain = {
+      seed: 7,
+      extent: 40,
+      snowbankHeight: 1,
+      surface: 'packedSnow',
+      bridges: [],
+    };
+    // Same level, the right road 3 m lower, and the right road climbing past the left one.
+    const cases: Road[][] = [
+      [straightRoad('a', 0, 0), straightRoad('b', 20, 0)],
+      [straightRoad('a', 0, 0), straightRoad('b', 20, -3)],
+      [straightRoad('a', 0, 0), straightRoad('b', 20, -6, 0.04)],
+    ];
+    for (const roads of cases) {
+      const mesh = buildTerrainMesh(roads.map(buildRoadGeometry), terrain);
+      const { worst, inside } = worstRiseThroughRoads(mesh, roads);
+      // Each ribbon reaches 40 m out, so it covers the other road along its whole length.
+      expect(inside).toBeGreaterThan(200);
+      expect(worst).toBeLessThanOrEqual(-ROAD_CLEARANCE + 1e-4);
+    }
+  });
+
+  it('never rises through another leg of the same road (a switchback)', () => {
+    const segment = (kind: RoadSegment['kind'], extra: object): RoadSegment =>
+      ({ kind, length: 80, grade: 0.08, bank: 0, width: 7, ...extra }) as RoadSegment;
+    const switchback: Road = {
+      id: 's',
+      start: { position: { x: 0, y: 0, z: 0 }, heading: 0 },
+      segments: [
+        segment('straight', {}),
+        { ...segment('arc', { radius: 12 }), length: Math.PI * 12 },
+        segment('straight', {}),
+      ],
+      surface: 'packedSnow',
+    };
+    const mesh = buildTerrainMesh([buildRoadGeometry(switchback)], {
+      ...tinyScenario.terrain,
+      extent: 40,
+      bridges: [],
+    });
+    const { worst, inside } = worstRiseThroughRoads(mesh, [switchback]);
+    expect(inside).toBeGreaterThan(50);
+    expect(worst).toBeLessThanOrEqual(-ROAD_CLEARANCE + 1e-4);
+  });
+
+  it('leaves a lone road alone: no ribbon reaches over its own road', () => {
+    // The edge and snowbank tests above check the clamp does not lower a ribbon near its own
+    // station; here no vertex lies over the road at all.
+    const { inside } = worstRiseThroughRoads(build(), tinyScenario.roads);
+    expect(inside).toBe(0);
   });
 
   it('spaces the columns from the edge out to the extent', () => {

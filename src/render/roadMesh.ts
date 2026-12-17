@@ -36,7 +36,13 @@ import { buildTerrainMesh, valueNoise, type TerrainMesh } from '../scenarios/ter
 import type { Scenario } from '../scenarios/types';
 import { SCENE_COLOURS } from './scene';
 
-/** Length of road one texture repeat covers, m: two 3 m dashes with 6 m gaps. */
+/**
+ * Length of road one texture repeat covers, m: two 3 m dashes with 6 m gaps. A broken yellow
+ * centre line on a rural two-lane highway is 3 m painted, 6 m gap in the Alberta Highway Pavement
+ * Marking Guide (2003) and the Ontario Traffic Manual Book 11; the 3 m / 9 m pattern applies to
+ * white lane lines between lanes of the same direction on rural roads (Ontario), not to the
+ * centre line. The BC MoTI manual could not be read here; see owner review R9.
+ */
 export const MARKING_PERIOD = 18;
 /** Dash length and the gap after it, m. */
 export const DASH_LENGTH = 3;

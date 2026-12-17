@@ -16,7 +16,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Road and terrain (#29).** Open `/?scene`, `/?scene&station=60` and `/?scene&station=150` in
+- **Road and terrain (#29, PR #81).** Open `/?scene`, `/?scene&station=60` and `/?scene&station=150` in
   Chrome, Firefox and Safari on a laptop with integrated graphics. Check the road meets the snow
   along both edges with no gap or flicker, the yellow centre dashes show only in patches on the
   snowy part and clearly on the dry start, the snowbanks read as low ridges beside the road, and the

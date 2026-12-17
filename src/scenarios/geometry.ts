@@ -36,7 +36,7 @@ export const JOIN_BLEND_HALF_LENGTH = 10;
 const CLOTHOID_SUBSTEP = 5;
 
 /** Spacing of the plan lookup table used by `stationAt`, m. */
-const LOOKUP_STEP = 1;
+export const LOOKUP_STEP = 1;
 
 /** The centreline at one station. */
 export interface CentrelineSample {
@@ -297,6 +297,14 @@ export interface RoadLocation {
   offset: number;
   /** Horizontal distance from the nearest centreline point, m. */
   distance: number;
+}
+
+/**
+ * The road's plan table: x, z of the centreline every `LOOKUP_STEP` m of station (entry i at
+ * station min(i · LOOKUP_STEP, length)). Built once and cached on the geometry; do not modify.
+ */
+export function roadPlanTable(geometry: RoadGeometry): Float64Array {
+  return lookupTable(geometry);
 }
 
 function lookupTable(geometry: RoadGeometry): Float64Array {
