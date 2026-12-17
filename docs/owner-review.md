@@ -2,7 +2,7 @@
 
 Decisions the lead took under delegated authority, and issues parked at a hard stop, for the product
 owner to review from the project's integration branch (see `docs/workflow.md`, sections 1 and 10).
-An entry ships when the lead merges that branch into `main` (W13).
+An entry ships when `main` is merged into `release/web`, the release branch (W14).
 
 Entries are numbered R1, R2, ... across projects; blocked issues are B1, B2, ...
 
@@ -52,8 +52,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 - **Decided:** Netlify (W13). The lead adds `netlify.toml` (build command, publish folder,
   headers) in #56.
-- **Needed:** the owner creates the Netlify site and links it to this repository, deploying from
-  `main` (needs the owner's Netlify account).
+- **Needed:** the owner creates the Netlify site and links it to this repository, with
+  `release/web` as the production branch (W14; in progress on 2026-12-17).
 
 ### B2. Release QA and closed beta
 

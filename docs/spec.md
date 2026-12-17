@@ -369,7 +369,7 @@ Sources:
   another origin.
 - Settings, scores and replays stay in the browser (`localStorage`, IndexedDB), with a "clear my
   data" button.
-- **Hosting:** Netlify, deployed from `main` (W13), with its headers (Content Security Policy) in
+- **Hosting:** Netlify, deployed from the release branch `release/web` (W13, W14), with its headers (Content Security Policy) in
   `netlify.toml`. Creating the Netlify site needs the owner's account.
 - The disclaimer (practice aid, not instruction or certification) shows on first launch and stays
   reachable from the menu, with links to ICBC winter driving guidance and DriveBC.

@@ -150,7 +150,8 @@ technical spec is `docs/spec.md`.
 
 **Date:** 2026-12-17 · **Status:** Decided by the owner
 
-- **Decided:** the site is hosted on Netlify, deployed from `main`. The owner gave the agents full
+- **Decided:** the site is hosted on Netlify, deployed from `main` (the branch is superseded by
+  W14: `release/web`). The owner gave the agents full
   control of the repository and wants no branch protection: the lead merges into `main` as well,
   through PRs that pass the merge gate (`docs/workflow.md`, section 8). Supersedes W8's proposed
   host and W1's "only the owner merges into `main`".
@@ -162,3 +163,16 @@ technical spec is `docs/spec.md`.
 - **Why:** owner's choice.
 - **Where:** `netlify.toml` (#56), `docs/spec.md` section 13, `docs/workflow.md` sections 1, 8, 10
   and 11. Creating the Netlify site and linking it to the repository needs the owner's account.
+
+## W14. Releases go through `release/web`
+
+**Date:** 2026-12-17 · **Status:** Decided by the owner
+
+- **Decided:** Netlify deploys only the branch `release/web` (its production branch), with branch
+  deploys off. A merge into `release/web` is a release and needs the owner's go. `main` no longer
+  deploys, so the lead merges the integration branch into `main` at each phase boundary, through a
+  PR that passes the merge gate. Supersedes W13's "deployed from `main`".
+- **Alternatives:** deploy from `main` (W13), with `feat/mvp` held back until the end.
+- **Why:** owner's choice; it keeps `main` current without publishing unfinished work.
+- **Where:** `release/web` (created from `main` on 2026-12-17), `docs/workflow.md` sections 1, 8
+  and 10, `docs/goals/mvp.md`, `netlify.toml` (#56).
