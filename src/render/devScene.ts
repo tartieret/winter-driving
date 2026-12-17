@@ -1,16 +1,22 @@
 /**
- * Development view of the scene, behind the `?scene` URL flag (src/main.ts): the sedan at rest on
- * the snow, wheels steering and turning, and a slowly orbiting camera. `?quality=low|medium|high`
- * picks a preset. The app shell replaces this view.
+ * Development view of the scene, behind the `?scene` URL flag (src/main.ts): the tiny example
+ * scenario's road and terrain, the sedan at rest at the scenario's start, wheels steering and
+ * turning, and a slowly orbiting camera. `?quality=low|medium|high` picks a preset, `?station=120`
+ * moves the car along the road. The app shell replaces this view.
  */
+import { orientationFromEuler } from '../physics/frames';
 import type { PerWheel } from '../physics/types';
+import { tinyScenario } from '../scenarios/examples/tiny';
+import { buildRoadGeometry, roadSurfacePoint, sampleRoad } from '../scenarios/geometry';
 import { DEFAULT_QUALITY_PRESET, parseQualityPreset, renderSettingsFor } from './quality';
 import {
   applyRendererSettings,
   applySceneSettings,
   createRenderer,
   createWinterScene,
+  focusSunOn,
 } from './scene';
+import { createScenarioWorld } from './roadMesh';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel, type SedanPose } from './sedan';
 
 /** Camera orbit radius and height, m, and angular speed, rad/s. */
@@ -44,6 +50,32 @@ export function startDevScene(host: HTMLElement, search: string): void {
   }
 
   const winter = createWinterScene();
+  const world = createScenarioWorld(tinyScenario);
+  winter.scene.add(world.group);
+  // The placeholder ground stays as a far snowfield, just under the lowest terrain.
+  winter.ground.position.y = world.minY - 0.5;
+
+  // The car at rest at the scenario's start, on the road surface (the suspension sits at its
+  // static compression, so the centre of gravity is cgHeight above the surface).
+  const start = tinyScenario.start;
+  const startRoad = tinyScenario.roads.find((road) => road.id === start.road);
+  if (!startRoad) throw new Error(`no road "${start.road}"`);
+  const stationParam = Number(params.get('station') ?? Number.NaN);
+  const station = Number.isFinite(stationParam) ? stationParam : start.station;
+  const startSample = sampleRoad(buildRoadGeometry(startRoad), station);
+  const startPoint = roadSurfacePoint(startSample, start.offset);
+  const carPosition = {
+    x: startPoint.x,
+    y: startPoint.y + GENERIC_SEDAN_DIMENSIONS.cgHeight,
+    z: startPoint.z,
+  };
+  const carOrientation = orientationFromEuler(
+    startSample.heading + start.relativeHeading,
+    -Math.atan(startSample.grade),
+    -startSample.bank,
+  );
+  focusSunOn(winter, carPosition);
+
   const car = new SedanModel(GENERIC_SEDAN_DIMENSIONS);
   winter.scene.add(car.root, car.contactShadow);
 
@@ -74,8 +106,8 @@ export function startDevScene(host: HTMLElement, search: string): void {
     const steerAngle = 0.35 * Math.sin(t * 0.8);
     const spinAngle = (t * 2) % (2 * Math.PI);
     const pose: SedanPose = {
-      position: { x: 0, y: GENERIC_SEDAN_DIMENSIONS.cgHeight, z: 0 },
-      orientation: { x: 0, y: 0, z: 0, w: 1 },
+      position: carPosition,
+      orientation: carOrientation,
       wheels: restCompression.map((suspensionCompression, i) => ({
         steerAngle: i < 2 ? steerAngle : 0,
         spinAngle,
@@ -86,11 +118,11 @@ export function startDevScene(host: HTMLElement, search: string): void {
 
     const angle = t * ORBIT_RATE + 0.8;
     winter.camera.position.set(
-      ORBIT_RADIUS * Math.sin(angle),
-      ORBIT_HEIGHT,
-      ORBIT_RADIUS * Math.cos(angle),
+      carPosition.x + ORBIT_RADIUS * Math.sin(angle),
+      startPoint.y + ORBIT_HEIGHT,
+      carPosition.z + ORBIT_RADIUS * Math.cos(angle),
     );
-    winter.camera.lookAt(0, 0.6, 0);
+    winter.camera.lookAt(carPosition.x, startPoint.y + 0.6, carPosition.z);
 
     renderer.render(winter.scene, winter.camera);
     host.dataset['scene'] = 'ready';

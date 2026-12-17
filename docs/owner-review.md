@@ -107,6 +107,33 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
 
+### R6. Look of the roads and terrain
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #29 ·
+**PR:** see #29
+
+- **Decided:** roads are marked as a BC two-lane highway: a dashed yellow centre line (3 m dashes,
+  6 m gaps) and solid white edge lines 0.3 m inside each edge, all 12 cm wide. On packed snow the
+  road is pale grey-white with darker packed wheel tracks in each lane, and the paint shows only
+  in patches where the snow cover is thin; on dry asphalt it is dark grey with clear markings and
+  a little drifted snow along the edges. The ground beside the road stays at the road's level for
+  4 m, with a snowbank (its height comes from the scenario) between about 0.4 m and 3.6 m from the
+  edge, then rolls up or down by up to 4 m over the next 16 m (seeded, so the same scenario always
+  has the same hills). Under a bridge the ground drops 8 m. The terrain is flat-shaded low-poly
+  snow. All textures are generated in code, nothing to license.
+- **Alternatives:** fully white snow roads with no visible markings (no lane cue for the driver);
+  clear markings on snow (unrealistic, and suggests more grip than there is); image textures (an
+  asset and a licence to track); a rectangular terrain grid (too many vertices for the 10 km
+  highway).
+- **Why:** partly covered markings are what spec 9 asks for and what drivers see in BC winters;
+  the wheel tracks give a lane cue on snow; the flat zone and snowbank keep the edge readable and
+  the terrain never rises into the road.
+- **Where:** `src/render/roadMesh.ts` (`ROAD_COLOURS`, `MARKING_PERIOD`, `DASH_LENGTH`,
+  `LINE_WIDTH`), `src/scenarios/terrain.ts` (`TERRAIN_RELIEF`, `FLAT_DISTANCE`, `RELIEF_RAMP`,
+  `SNOWBANK_PROFILE`, `BRIDGE_DROP`).
+- **To reverse:** change those constants; the terrain shape also changes the collider (#18), so
+  physics tests that drive off the road may need new expected values.
+
 ## Blocked
 
 ### B1. Hosting for the public site

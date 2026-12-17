@@ -16,6 +16,12 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Road and terrain (#29).** Open `/?scene`, `/?scene&station=60` and `/?scene&station=150` in
+  Chrome, Firefox and Safari on a laptop with integrated graphics. Check the road meets the snow
+  along both edges with no gap or flicker, the yellow centre dashes show only in patches on the
+  snowy part and clearly on the dry start, the snowbanks read as low ridges beside the road, and the
+  road surface does not shimmer badly at a distance. Why: headless tests use software WebGL and
+  cannot judge texture filtering or the look on real GPUs.
 - **Scene and sedan (#28, PR #77).** Open `/?scene`, then `/?scene&quality=low` and
   `/?scene&quality=high`, on a laptop with integrated graphics in Chrome, Firefox and Safari. Check
   the car sits on the snow with all four tires touching, the front wheels steer and all four turn,
