@@ -47,7 +47,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R2. The technique checks a drill can score
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #6 ·
-**PR:** see the PR for issue #6
+**PR:** #69
 
 - **Decided:** the "Correct technique" part of the score (spec 8.4) is a list of named checks that
   each drill picks from: brake progressively (drill 1), gentle throttle when pulling away (1, 4),

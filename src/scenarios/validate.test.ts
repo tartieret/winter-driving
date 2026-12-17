@@ -372,7 +372,7 @@ describe('validateScenario: invalid data', () => {
     expect(many).toHaveLength(SCENARIO_LIMITS.maxErrors);
   });
 
-  it('ignores a __proto__ key from JSON and returns no polluted object', () => {
+  it('rejects a __proto__ key from JSON as unknown and pollutes nothing', () => {
     const json = JSON.stringify(tinyScenario).replace(
       '{"formatVersion"',
       '{"__proto__":{"polluted":true},"formatVersion"',
@@ -380,5 +380,81 @@ describe('validateScenario: invalid data', () => {
     const errors = errorsOf(JSON.parse(json));
     expect(errors.map((e) => e.path)).toEqual(['__proto__']);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('rejects a sparse array (a hole) instead of skipping it', () => {
+    expectOneError(
+      tinyWith((d) => (d.roads[0].segments = new Array(1))),
+      'roads[0].segments[0]',
+      'hole',
+    );
+    expectOneError(
+      tinyWith((d) => {
+        d.objects = [d.objects[0]];
+        d.objects.length = 2;
+      }),
+      'objects[1]',
+      'hole',
+    );
+  });
+
+  it('reports a duplicate id at its index in the input', () => {
+    const errors = errorsOf(
+      tinyWith((d) => (d.roads = [42, d.roads[0], structuredClone(d.roads[0])])),
+    );
+    expect(errors.map((e) => e.path)).toEqual(['roads[0]', 'roads[2].id']);
+    expectOneError(
+      tinyWith((d) => d.markers.push(structuredClone(d.markers[0]))),
+      `markers[${tinyScenario.markers.length}].id`,
+      'repeats the marker id',
+    );
+  });
+
+  it('rejects a drill that cannot end: no time limit and no end condition', () => {
+    expectOneError(
+      tinyWith((d) => (d.run = { timeLimit: null, endConditions: [] })),
+      'run.endConditions',
+      'must be able to end',
+    );
+  });
+
+  it.each([
+    ['without a time limit', null],
+    ['with a time limit', 60],
+  ])('rejects a drill whose end conditions can only fail (%s)', (_label, timeLimit) => {
+    expectOneError(
+      tinyWith((d) => {
+        d.run = {
+          timeLimit,
+          endConditions: [
+            { kind: 'leftRoad', outcome: 'failed' },
+            { kind: 'collision', outcome: 'failed' },
+          ],
+        };
+      }),
+      'run.endConditions',
+      '"completed"',
+    );
+  });
+
+  it('turns a throwing getter or Proxy trap into an error instead of throwing', () => {
+    const getter = tinyWith((d) => {
+      Object.defineProperty(d.terrain, 'seed', {
+        enumerable: true,
+        get() {
+          throw new Error('hostile');
+        },
+      });
+    });
+    expectOneError(getter, '', 'could not be read');
+    const proxy = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error('hostile');
+        },
+      },
+    );
+    expectOneError(proxy, '', 'could not be read');
   });
 });

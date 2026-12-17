@@ -275,7 +275,10 @@ export const END_CONDITION_KINDS = [
 export interface RunRules {
   /** Time limit of a run, s, > 0, or null for none (free drive). */
   timeLimit: number | null;
-  /** The run ends at the first condition met. Empty in free drive. */
+  /**
+   * The run ends at the first condition met. Empty in free drive. A drill has at least one
+   * condition with the outcome "completed", so it can end and can be passed.
+   */
   endConditions: EndCondition[];
 }
 

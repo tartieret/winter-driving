@@ -132,7 +132,16 @@ class Checker {
       this.fail(path, `must have at most ${SCENARIO_LIMITS.maxListLength} items`);
       return null;
     }
-    return value;
+    // A sparse array (structuredClone and postMessage keep holes) would pass the length checks and
+    // then lose its holes in forEach, so a hole is an error.
+    let holes = false;
+    for (let i = 0; i < value.length; i++) {
+      if (!(i in value)) {
+        this.fail(`${path}[${i}]`, 'is missing (hole in the array)');
+        holes = true;
+      }
+    }
+    return holes ? null : value;
   }
 
   /** A finite number in [min, max]; NaN signals failure to the caller's later checks. */
@@ -684,18 +693,33 @@ function readScoring(c: Checker, roads: Roads, value: unknown, path: string): Sc
   };
 }
 
+/**
+ * A drill run must be able to end, and to end well: without an end condition whose outcome is
+ * "completed" the run either never ends (no time limit, no conditions) or can only fail.
+ */
+function checkDrillCanEnd(c: Checker, run: RunRules): void {
+  if (run.endConditions.some((e) => e.outcome === 'completed')) return;
+  c.fail(
+    'run.endConditions',
+    run.timeLimit === null && run.endConditions.length === 0
+      ? 'a drill must be able to end: add an end condition with the outcome "completed"'
+      : 'a drill needs at least one end condition with the outcome "completed"',
+  );
+}
+
 function checkUnique(
   c: Checker,
-  ids: readonly string[],
+  /** Each id with its index in the input list, so the error points at the right item. */
+  ids: readonly { id: string; index: number }[],
   path: (i: number) => string,
   what: string,
 ): void {
   const seen = new Set<string>();
-  ids.forEach((id, i) => {
-    if (id === '') return;
-    if (seen.has(id)) c.fail(path(i), `repeats the ${what} id "${id}"`);
+  for (const { id, index } of ids) {
+    if (id === '') continue;
+    if (seen.has(id)) c.fail(path(index), `repeats the ${what} id "${id}"`);
     seen.add(id);
-  });
+  }
 }
 
 /**
@@ -703,6 +727,17 @@ function checkUnique(
  * (up to `SCENARIO_LIMITS.maxErrors`), each with its path and a readable message.
  */
 export function validateScenario(data: unknown): ScenarioValidation {
+  // Data from JSON or structuredClone cannot throw while read, but a getter or a Proxy trap can.
+  // The contract is "returns errors", so turn any throw into one error. The thrown value is not
+  // shown: it is untrusted too.
+  try {
+    return readScenario(data);
+  } catch {
+    return { ok: false, errors: [{ path: '', message: 'could not be read (reading it threw)' }] };
+  }
+}
+
+function readScenario(data: unknown): ScenarioValidation {
   const c = new Checker();
   const d = c.object(data, '', [
     'formatVersion',
@@ -727,20 +762,17 @@ export function validateScenario(data: unknown): ScenarioValidation {
   const kind = c.oneOf<ScenarioKind>(d.kind, 'kind', SCENARIO_KINDS);
 
   const roadList: Road[] = [];
+  const roadIds: { id: string; index: number }[] = [];
   const brokenRoads = new Set<string>();
   c.array(d.roads, 'roads', 1)?.forEach((r, i) => {
     const before = c.errors.length;
     const road = readRoad(c, r, join('roads', i));
     if (!road) return;
     roadList.push(road);
+    roadIds.push({ id: road.id, index: i });
     if (c.errors.length > before) brokenRoads.add(road.id);
   });
-  checkUnique(
-    c,
-    roadList.map((r) => r.id),
-    (i) => `roads[${i}].id`,
-    'road',
-  );
+  checkUnique(c, roadIds, (i) => `roads[${i}].id`, 'road');
   const roads = new Roads(roadList, brokenRoads);
 
   const terrain = readTerrain(c, roads, d.terrain, 'terrain');
@@ -757,15 +789,13 @@ export function validateScenario(data: unknown): ScenarioValidation {
   });
 
   const markers: Marker[] = [];
+  const markerIdList: { id: string; index: number }[] = [];
   c.array(d.markers, 'markers')?.forEach((m, i) => {
-    markers.push(readMarker(c, roads, m, join('markers', i)));
+    const marker = readMarker(c, roads, m, join('markers', i));
+    markers.push(marker);
+    markerIdList.push({ id: marker.id, index: i });
   });
-  checkUnique(
-    c,
-    markers.map((m) => m.id),
-    (i) => `markers[${i}].id`,
-    'marker',
-  );
+  checkUnique(c, markerIdList, (i) => `markers[${i}].id`, 'marker');
   const markerIds = new Set(markers.map((m) => m.id));
 
   const sceneryData = c.object(d.scenery, 'scenery', ['shaded']);
@@ -775,10 +805,14 @@ export function validateScenario(data: unknown): ScenarioValidation {
   });
 
   const start = readStart(c, roads, d.start, 'start');
+  const errorsBeforeRun = c.errors.length;
   const run = readRun(c, markerIds, d.run, 'run');
+  // Judge whether a drill can end only from run rules that read cleanly: one mistake, one message.
+  const runReadCleanly = c.errors.length === errorsBeforeRun;
 
   let scoring: ScoringHooks | null = null;
   if (kind === 'drill') {
+    if (runReadCleanly) checkDrillCanEnd(c, run);
     if (d.scoring === null) c.fail('scoring', 'is required for a drill');
     else scoring = readScoring(c, roads, d.scoring, 'scoring');
   } else if (d.scoring !== null) {
