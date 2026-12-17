@@ -83,6 +83,19 @@ export const SCENARIO_LIMITS = {
 
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
+/**
+ * Whether a value is a valid scenario, road or drill identifier: a letter, then letters, digits,
+ * "_" or "-", at most `SCENARIO_LIMITS.maxIdLength` characters. Storage uses it to check the drill
+ * ids it reads back (`src/ui/storage.ts`).
+ */
+export function isScenarioId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= SCENARIO_LIMITS.maxIdLength &&
+    ID_PATTERN.test(value)
+  );
+}
+
 type Data = Record<string, unknown>;
 
 class Checker {
@@ -186,11 +199,7 @@ class Checker {
   }
 
   id(value: unknown, path: string): string {
-    if (
-      typeof value !== 'string' ||
-      value.length > SCENARIO_LIMITS.maxIdLength ||
-      !ID_PATTERN.test(value)
-    ) {
+    if (!isScenarioId(value)) {
       this.fail(
         path,
         `must be an identifier (a letter, then letters, digits, "_" or "-", at most ${SCENARIO_LIMITS.maxIdLength} characters)`,

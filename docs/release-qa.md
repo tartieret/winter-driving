@@ -41,6 +41,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
   the car sits on the snow with all four tires touching, the front wheels steer and all four turn,
   shadows appear at medium and high only, and the view stays smooth. Why: headless tests use
   software WebGL and cannot judge the look or the frame rate on real GPUs.
+- **Cameras and smooth motion (#30).** Open `/?scene` on a laptop and on a 120 Hz or 144 Hz screen
+  if one is available, in Chrome, Firefox and Safari. Press C to cycle driver, chase and top-down,
+  and [ and ] to change the field of view. Check for each camera: the car and the road edges
+  move without stutter or judder; the driver view sits in the left seat, the horizon stays level
+  and the hood stays still; the chase view follows without lag that feels sluggish or sway that
+  feels queasy; five minutes in the driver and chase views cause no discomfort or motion
+  sickness, at the default field of view and at the narrowest and widest. In the driver view at
+  1280x800, the red hood fills roughly the bottom 30 % of the screen (eye 1.2 m high, belt line
+  0.9 to 0.95 m): check the road ahead stays readable; if not, raise the eye (`DRIVER_EYE_HEIGHT`
+  in `src/render/cameras.ts`, R10) or lower the cowl in `src/render/sedan.ts`. Why: tests check
+  the interpolation and camera placement, not how the motion feels on real displays.
+
 - **Pulling away and gear changes (#13, once the vehicle model and a drill are wired in).** On dry
   asphalt and on snow, pull away gently and at full throttle, on the flat and up the 8 % grade at
   light throttle (spec 11 V10), climb a 7 % grade at a steady pedal, cruise at 50 and 90 km/h,
@@ -48,3 +60,13 @@ the checks under `Unreleased`, then rename that heading to the release version.
   up, the shifts come at sensible moments, the car never shifts back and forth at a steady speed or
   on the climb, and the engine settles at idle when stopped. Why: the shift schedule and launch clutch are calibration
   values (owner review R12) that only a driver can judge.
+
+- **Stored progress and clear my data (#50, once the menus use it).** In Chrome, Firefox and
+  Safari: change a setting, finish a drill, reload, and check the setting, the best score and the
+  last replay are still there; press "clear my data", reload, and check all three are gone (DevTools,
+  Application or Storage tab: no `winter-driving:` key in Local Storage, no `winter-driving`
+  database in IndexedDB). Repeat in a private window: the app must work and keep progress until the
+  window closes. With the app open in two tabs, clear the data in one: the other must keep working and show
+  the defaults and no best score; a lower score finished in one tab must not replace a higher best
+  set in the other.
+  Why: the tests use in-memory stand-ins for `localStorage` and IndexedDB, not real browsers.
