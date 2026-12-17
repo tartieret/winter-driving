@@ -294,14 +294,23 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Minimum time in gear.** At a steady pedal the gearbox does not reverse a shift within 5 s
     (no 1-2-1-2 cycling on a climb), unless the engine would drop below 1500 rpm or pass 5800 rpm.
     Moving the pedal by more than 0.1 since the shift lifts the hold, so a kickdown answers at once.
+    An upshift after a downshift made while braking is never held (the car slowed, it was not a
+    load), so rolling down a hill after braking does not wait 5 s in a low gear.
   - **Road speed for the schedule** comes from the undriven (rear) wheels, as a modern gearbox
     reads it from the ABS wheel speed sensors. Spinning the front wheels on snow therefore does not
-    upshift: the engine runs into its limiter instead.
+    upshift: the engine runs into its limiter instead. The speed it reads never falls faster than
+    1.2 g, so wheels locking under the brake do not read as the car stopping. While all four wheels
+    are stopped or locked (ABS off), there is no road speed to read: the gearbox holds its gear
+    until a stop at 1.2 g from the last speed it read would be over, and only then selects first.
   - **Over-rev guard.** A downshift is refused if, at the speed of the fastest wheel, it would put
     the engine past the upshift point. Rear wheels locked by the handbrake (or slowed by ABS or ESC)
-    can then no longer drop the box to first while the fronts still roll at speed.
+    can then no longer drop the box to first while the fronts still roll at speed. The same guard
+    refuses a kickdown while the fronts spin on snow (a lower gear would only spin them more).
   - **During a shift** (0.3 s, R7) no drive reaches the wheels, and the gearbox brings the engine
-    speed smoothly to the new gear's speed.
+    speed smoothly to the new gear's speed, never past the 6500 rpm limit. Before the clutch locks
+    at the end, it checks the gear again: if the front wheels would put the engine past the upshift
+    point, it shifts up instead. The engine therefore never runs past the limit, whatever the
+    wheels do.
   - **Engine throttle map.** Part throttle gives a share of the full-throttle torque that is larger
     at low engine speed and smaller at high speed, as in a real engine: share = θ / (θ + (1 - θ)·n /
     4000 rpm). At 0.3 pedal that is about 60 % of full torque at 1200 rpm (about 75 N·m), 30 % at
@@ -315,10 +324,14 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Launch clutch.** Its capacity follows engine speed (R7: from 1000 rpm, full at 1800 rpm),
     with both speeds raised by up to 2000 rpm at full pedal, as an automatic's launch map does: a
     0.3-pedal launch takes up drive near 1800 rpm, a full-throttle launch near 3500 rpm, close to
-    the torque peak. Rolling in gear, the clutch also closes on the gearbox input speed (the same
-    1000 to 1800 rpm ramp), so after a wheel lock opens it, it closes again as the wheels turn,
-    without waiting for the pedal or a shift. It slips at its capacity and locks once engine and
-    gearbox speeds meet; a driven wheel its brake holds stays held through the lock.
+    the torque peak. It slips at that capacity and locks once engine and gearbox speeds meet, so a
+    gentle launch on snow takes up drive without flaring the front wheels. A locked clutch also
+    holds on the gearbox input speed (the same 1000 to 1800 rpm ramp), so rolling in gear it stays
+    locked whatever the pedal. Rolling in gear with the clutch open and the engine below the
+    gearbox speed (after a wheel lock opened it, or coasting off from rest), the gearbox
+    rev-matches: it brings the engine up to the gearbox speed over 0.3 s, as in a shift, and then
+    locks. Releasing the brake after a four-wheel lock therefore frees the front wheels as fast as
+    the rear ones. A driven wheel its brake holds stays held through the lock.
   - **Brakes** release at the same rate as they build (full to zero in 0.15 s). The handbrake adds
     1200 N·m to each rear wheel at once (not used by MVP drills).
 - **Alternatives:** shift points on engine speed alone, without throttle (sluggish when cruising or
@@ -326,10 +339,14 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   second while the wheels spun and gripped in turn); part throttle linear in the pedal (the car
   could not pull away up an 8 % grade at 0.3 pedal, and a full-throttle launch locked near
   1360 rpm); a clutch on engine speed alone (it stayed open after a wheel lock until the next
-  shift); an upshift allowed only when the new gear can still accelerate the car (needs a load
+  shift); a clutch that closes on the gearbox speed while slipping (after a four-wheel lock on snow
+  the tires had to drag the idling engine up, and the fronts stayed locked for up to 1 s after the
+  brake was released; a gentle launch flared the fronts as it locked); a gearbox that reads the
+  locked wheels as the car stopping (it dropped to first, then over-revved the engine on
+  release); an upshift allowed only when the new gear can still accelerate the car (needs a load
   estimate; the throttle map already stops cycling on 7 to 8 % grades, and the hold covers the
-  rest); a hard rev limiter cut; a torque cut that also
-  closes the throttle (adds engine braking on snow when TCS acts); faster brake release than build.
+  rest); a hard rev limiter cut; a torque cut that also closes the throttle (adds engine braking
+  on snow when TCS acts); faster brake release than build.
 - **Why:** typical behaviour of a front-drive automatic, kept simple, with no gear hunting that a
   driver would notice or that would upset a drill. All values are calibration, to be tuned against
   the validation targets.

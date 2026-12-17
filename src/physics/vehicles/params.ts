@@ -134,8 +134,9 @@ export interface VehicleParams {
   /**
    * Rise of the launch clutch's engagement and lock speeds at full pedal, rpm, linear in the pedal:
    * a gentle launch takes up drive just above idle, a full-throttle launch lets the engine rev
-   * toward its torque peak first (an automatic's launch map). Rolling, the clutch closes on the
-   * gearbox input speed instead (`clutchEngageRpm` to `clutchLockRpm`), whatever the pedal.
+   * toward its torque peak first (an automatic's launch map). Rolling, a locked clutch also holds
+   * on the gearbox input speed (`clutchEngageRpm` to `clutchLockRpm`), whatever the pedal; an open
+   * one with the engine below the gearbox speed is closed by a rev-match (../drivetrain).
    */
   clutchLaunchRpmRise: number;
   /**

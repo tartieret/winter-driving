@@ -19,11 +19,15 @@
  * **Launch clutch** (spec 4.4: no torque converter). Its torque capacity (`clutchCapacity`) rises
  * linearly with engine speed from 0 at `clutchEngageRpm` to `clutchTorqueCapacity` at
  * `clutchLockRpm`, both raised with the pedal (`clutchLaunchRpmRise`), so a gentle launch takes up
- * drive just above idle and a full-throttle one near the torque peak; rolling in gear, the same
- * ramp on the gearbox input speed closes it whatever the engine does. Slipping, it passes its
- * capacity in the direction of the speed difference. Locked, it passes what keeps the engine and
- * the gearbox input together, and opens again as soon as that exceeds the capacity (pulling away,
- * hard braking, the car slowing to a stop).
+ * drive just above idle and a full-throttle one near the torque peak. Slipping, it passes its
+ * capacity in the direction of the speed difference and locks once the speeds meet. Locked, it
+ * passes what keeps the engine and the gearbox input together, holding up to the larger of that
+ * capacity and the same ramp on the gearbox input speed (so a locked clutch stays locked while
+ * rolling in gear), and opens again as soon as the torque exceeds it (pulling away, hard braking,
+ * the car slowing to a stop). Rolling in gear with the clutch open and the engine below the
+ * gearbox input speed (after a wheel lock opened it, or coasting off from rest), the gearbox
+ * rev-matches: it brings the engine up to the gearbox speed over `shiftTime`, as in a shift, and
+ * then locks, instead of letting the tires drag the engine up through a closing clutch.
  *
  * **Gearbox.** Six forward gears, a fixed shift schedule on road speed and the accelerator pedal:
  * shift up when the engine speed the current gear would give at the road speed passes an upshift
@@ -32,13 +36,17 @@
  * gearbox controller reads it from the ABS wheel speed sensors: spinning the driven wheels on snow
  * does not upshift (it would then shift straight back down once they grip, over and over), and the
  * engine runs into the rev limiter instead, as it does in a real car. A downshift is refused if
- * the fastest wheel says it would over-rev the engine (`selectGear`). Every upshift lands above the
+ * the fastest wheel says it would over-rev the engine (`selectGear`). While all four wheels are
+ * stopped or locked (no road speed to read), the gearbox holds its gear until a stop at
+ * `ROAD_SPEED_HOLD_DECELERATION` would be over. Every upshift lands above the
  * new gear's downshift point, so the gearbox never hunts at a steady speed
  * (`validateShiftSchedule`); at a steady pedal a shift is not reversed within `minTimeInGear`
- * (no 1-2-1-2 cycling on a climb). A shift takes `shiftTime`,
- * during which no torque crosses the gearbox and the gearbox controls the engine speed, moving it
- * linearly toward the new gear's speed (as a real automatic does with spark retard and its
- * clutches); at the end the launch clutch is locked again if the speeds match.
+ * (no 1-2-1-2 cycling on a climb), except an upshift after a downshift made while braking. A shift
+ * takes `shiftTime`, during which no torque crosses the gearbox and the gearbox controls the engine
+ * speed, moving it linearly toward the new gear's speed, never past the rev limit (as a real
+ * automatic does with spark retard and its clutches). At the end the gearbox checks the gear again:
+ * if the driven wheels would put the engine past the upshift point, it shifts up instead of
+ * locking; otherwise the launch clutch locks.
  *
  * **Open differential.** Equal torque to both driven wheels, which spin freely at different rates.
  *
@@ -69,7 +77,7 @@
  */
 
 import type { PowertrainState } from './types';
-import { radiansPerSecondToRpm, rpmToRadiansPerSecond } from './units';
+import { GRAVITY, radiansPerSecondToRpm, rpmToRadiansPerSecond } from './units';
 import type { TorquePoint, VehicleParams } from './vehicles/params';
 import { createWheelPair, integrateWheelPair, integrateWheelSpin } from './wheel';
 
@@ -98,6 +106,21 @@ export const SHIFT_HYSTERESIS_MIN_MARGIN = 0.05;
  * owner-review R12): the hold is for a steady pedal, not for a driver asking for more or less.
  */
 export const SHIFT_HOLD_PEDAL_CHANGE = 0.1;
+
+/**
+ * Wheel spin rate at or below which a wheel counts as stopped or locked, rad/s (about 0.03 m/s).
+ * While every wheel is at or below it, the wheel speeds say nothing about the road speed.
+ */
+export const STOPPED_WHEEL_SPIN = 0.1;
+
+/**
+ * Hardest deceleration the gearbox assumes the car can make, m/s² (1.2 g, calibration,
+ * owner-review R12). The road speed it reads never falls faster than this, so wheels locking
+ * under the brake do not read as the car stopping; while all four wheels are stopped or locked,
+ * it holds its gear until a stop at this rate from the last road speed would be over, and only
+ * then asks for first.
+ */
+export const ROAD_SPEED_HOLD_DECELERATION = 1.2 * GRAVITY;
 
 /** A per-wheel value; NaN for a missing entry, so a short array shows up instead of reading as 0. */
 const at = (values: ArrayLike<number>, i: number): number => values[i] ?? NaN;
@@ -180,10 +203,12 @@ export function throttleShare(
  *
  * - Launch map: rises linearly with engine speed from 0 at `clutchEngageRpm` to full at
  *   `clutchLockRpm`, both raised by the pedal times `clutchLaunchRpmRise`, so a harder launch lets
- *   the engine rev higher before the clutch takes up drive (an automatic's launch control).
- * - Rolling map: the same ramp on the gearbox input speed (unraised), so that rolling in gear the
- *   clutch closes and pulls the engine up to the gearbox speed, whatever the pedal, and opens again
- *   only as the car slows toward a stop.
+ *   the engine rev higher before the clutch takes up drive (an automatic's launch control). This is
+ *   the capacity of a slipping clutch (call with `inputRpm` 0).
+ * - Rolling map: the same ramp on the gearbox input speed (unraised). It only adds to what a
+ *   locked clutch holds, so rolling in gear it stays locked whatever the pedal and opens only as
+ *   the car slows toward a stop. It never closes a slipping clutch: an open clutch with the engine
+ *   below the gearbox speed is closed by a rev-match (see the module doc).
  *
  * @param engineRpm engine speed, rpm
  * @param throttle accelerator pedal, 0..1
@@ -313,6 +338,17 @@ export class Drivetrain {
   private lastShiftDirection = 0;
   /** Accelerator pedal when the last shift started, 0..1. */
   private lastShiftThrottle = 0;
+  /** Whether any brake acted when the last shift started. */
+  private lastShiftBraking = false;
+  /**
+   * Road speed the gearbox reads, as a wheel spin rate, rad/s: the undriven wheels' mean spin, but
+   * falling no faster than `ROAD_SPEED_HOLD_DECELERATION`; held while every wheel is stopped.
+   */
+  private roadSpinEstimate = 0;
+  /** Time every wheel has been stopped or locked, s. */
+  private stoppedTime = 0;
+  /** Whether the current `shiftTimeLeft` is a rev-match in gear rather than a gear change. */
+  private revMatching = false;
 
   private readonly d0: number;
   private readonly d1: number;
@@ -321,6 +357,7 @@ export class Drivetrain {
   private readonly drivenInertia: number;
   private readonly freeInertia: number;
   private readonly idleSpeed: number;
+  private readonly revLimitSpeed: number;
   private readonly pair = createWheelPair();
 
   constructor(private readonly params: Readonly<VehicleParams>) {
@@ -333,6 +370,7 @@ export class Drivetrain {
     this.drivenInertia = params.drivenAxle === 'front' ? front : rear;
     this.freeInertia = params.drivenAxle === 'front' ? rear : front;
     this.idleSpeed = rpmToRadiansPerSecond(params.idleRpm);
+    this.revLimitSpeed = rpmToRadiansPerSecond(params.revLimitRpm);
     this.reset(0);
   }
 
@@ -352,8 +390,12 @@ export class Drivetrain {
     }
     this.gear = selectGear(p, 1, spin, 0);
     this.shiftTimeLeft = 0;
+    this.revMatching = false;
     this.timeInGear = Infinity;
     this.lastShiftDirection = 0;
+    this.lastShiftBraking = false;
+    this.roadSpinEstimate = spin;
+    this.stoppedTime = 0;
     const synced = overallRatio(p, this.gear) * spin;
     this.clutchLocked = radiansPerSecondToRpm(synced) >= p.clutchEngageRpm;
     this.engineSpeed = this.clutchLocked ? synced : this.idleSpeed;
@@ -407,19 +449,51 @@ export class Drivetrain {
     const outputSpeed = 0.5 * (s0 + s1);
 
     this.timeInGear += dt;
-    if (this.shiftTimeLeft <= 0) {
-      const roadSpin = 0.5 * (at(spin, this.f0) + at(spin, this.f1));
-      const fastest = Math.max(at(spin, 0), at(spin, 1), at(spin, 2), at(spin, 3));
-      const target = selectGear(p, this.gear, roadSpin, throttle, fastest);
+    // Road speed: it falls no faster than the car could slow (wheels locking under the brake are
+    // not the car stopping), and with every wheel stopped or locked there is none to read, so the
+    // gear is held until the estimate reaches zero. A rev-match may give way to a gear change.
+    const fastest = Math.max(at(spin, 0), at(spin, 1), at(spin, 2), at(spin, 3));
+    const rolling = fastest > STOPPED_WHEEL_SPIN;
+    const decel = ROAD_SPEED_HOLD_DECELERATION / R;
+    if (rolling) {
+      this.stoppedTime = 0;
+      const measured = 0.5 * (at(spin, this.f0) + at(spin, this.f1));
+      this.roadSpinEstimate = Math.max(measured, this.roadSpinEstimate - decel * dt, 0);
+    } else {
+      // Held, not lowered: on release the gearbox reads a speed at or above the car's, so the gear
+      // it picks can only be too high (no over-rev); zero once a hardest stop would be over.
+      this.stoppedTime += dt;
+      if (decel * this.stoppedTime >= this.roadSpinEstimate) this.roadSpinEstimate = 0;
+    }
+    const canShift = this.shiftTimeLeft <= 0 || this.revMatching;
+    if (canShift && (rolling || this.roadSpinEstimate === 0)) {
+      const roadSpin = this.roadSpinEstimate;
+      const target = selectGear(p, this.gear, roadSpin, throttle, Math.max(fastest, roadSpin));
       const direction = Math.sign(target - this.gear);
       if (direction !== 0 && this.allowShift(direction, roadSpin, throttle)) {
-        this.gear = target;
-        this.shiftTimeLeft = p.shiftTime;
-        this.shiftStartEngineSpeed = this.engineSpeed;
-        this.clutchLocked = false;
-        this.timeInGear = 0;
-        this.lastShiftDirection = direction;
-        this.lastShiftThrottle = throttle;
+        const braking =
+          at(brakeTorque, 0) > 0 ||
+          at(brakeTorque, 1) > 0 ||
+          at(brakeTorque, 2) > 0 ||
+          at(brakeTorque, 3) > 0;
+        this.startShift(target, throttle, braking);
+      }
+    }
+
+    // Rolling in gear with the clutch open and the engine below the gearbox speed: rev-match over
+    // a shift's time, then lock (module doc), rather than drag the engine up through the tires.
+    // If the driven wheels would put the engine past the upshift point, shift up instead.
+    if (this.shiftTimeLeft <= 0 && !this.clutchLocked) {
+      const input = overallRatio(p, this.gear) * outputSpeed;
+      if (this.engineSpeed < input && radiansPerSecondToRpm(input) >= p.clutchEngageRpm) {
+        const g = this.gearUnderUpshift(outputSpeed, throttle);
+        if (g !== this.gear) {
+          this.startShift(g, throttle, false);
+        } else {
+          this.shiftTimeLeft = p.shiftTime;
+          this.shiftStartEngineSpeed = this.engineSpeed;
+          this.revMatching = true;
+        }
       }
     }
 
@@ -442,14 +516,25 @@ export class Drivetrain {
       // Ends after exactly shiftTime / dt steps, not one more for a rounding residue.
       this.shiftTimeLeft -= dt;
       if (this.shiftTimeLeft < 1e-6 * dt) this.shiftTimeLeft = 0;
-      const synced = G * 0.5 * (pair.spin0 + pair.spin1);
-      const target = Math.max(synced, this.idleSpeed);
+      const carrier = 0.5 * (pair.spin0 + pair.spin1);
+      const synced = G * carrier;
+      const target = Math.min(Math.max(synced, this.idleSpeed), this.revLimitSpeed);
       const progress = 1 - this.shiftTimeLeft / p.shiftTime;
       this.engineSpeed =
         this.shiftStartEngineSpeed + (target - this.shiftStartEngineSpeed) * progress;
-      if (this.shiftTimeLeft === 0) this.clutchLocked = synced >= this.idleSpeed;
+      if (this.shiftTimeLeft === 0) {
+        this.revMatching = false;
+        // Check the gear again before locking: if the driven wheels would put the engine past the
+        // upshift point (they spun up during the shift), shift up instead.
+        const g = this.gearUnderUpshift(carrier, throttle);
+        if (g !== this.gear) this.startShift(g, throttle, false);
+        else this.clutchLocked = synced >= this.idleSpeed && synced <= this.revLimitSpeed;
+      }
     } else {
-      const capacity = clutchCapacity(p, rpm, throttle, radiansPerSecondToRpm(G * outputSpeed));
+      // A slipping clutch has its launch capacity; a locked one also holds on the gearbox speed.
+      const capacity = this.clutchLocked
+        ? clutchCapacity(p, rpm, throttle, radiansPerSecondToRpm(G * outputSpeed))
+        : clutchCapacity(p, rpm, throttle);
       // Speeds already equal with the clutch open: try to carry the torque locked.
       if (!this.clutchLocked && capacity > 0 && this.engineSpeed === G * outputSpeed) {
         this.clutchLocked = true;
@@ -528,7 +613,8 @@ export class Drivetrain {
    * the last one waits until `minTimeInGear` has passed since it, unless the current gear would put
    * the engine below the closed-throttle downshift point (a downshift) or past the full-throttle
    * upshift point (an upshift). A pedal moved by more than `SHIFT_HOLD_PEDAL_CHANGE` since the
-   * last shift lifts the hold, so a kickdown answers at once.
+   * last shift lifts the hold, so a kickdown answers at once. An upshift after a downshift made
+   * while braking is never held.
    *
    * @param direction +1 for an upshift, -1 for a downshift
    * @param roadSpin road speed as a wheel spin rate, rad/s
@@ -538,14 +624,43 @@ export class Drivetrain {
     const p = this.params;
     if (direction !== -this.lastShiftDirection || this.timeInGear >= p.minTimeInGear) return true;
     if (Math.abs(throttle - this.lastShiftThrottle) > SHIFT_HOLD_PEDAL_CHANGE) return true;
+    // A downshift made while braking followed the car slowing, not a load: no cycling to stop.
+    if (direction > 0 && this.lastShiftBraking) return true;
     const rpm = inputRpm(p, this.gear, roadSpin);
     return direction < 0 ? rpm < p.shiftDownRpm : rpm > p.shiftUpRpm;
   }
 
-  /** Gearbox input speed, rpm: the engaged gear times the driven wheels' mean spin. */
-  private inputRpm(): number {
-    const carrier = 0.5 * (at(this.spinRate, this.d0) + at(this.spinRate, this.d1));
-    return inputRpm(this.params, this.gear, carrier);
+  /**
+   * Starts a shift into `gear`: the clutch opens and the engine speed moves toward the new gear's
+   * speed over `shiftTime`.
+   *
+   * @param braking whether any brake acts as the shift starts (see `allowShift`)
+   */
+  private startShift(gear: number, throttle: number, braking: boolean): void {
+    this.lastShiftDirection = Math.sign(gear - this.gear);
+    this.gear = gear;
+    this.shiftTimeLeft = this.params.shiftTime;
+    this.shiftStartEngineSpeed = this.engineSpeed;
+    this.clutchLocked = false;
+    this.timeInGear = 0;
+    this.lastShiftThrottle = throttle;
+    this.lastShiftBraking = braking;
+    this.revMatching = false;
+  }
+
+  /**
+   * The current gear, or the lowest higher one, in which the driven wheels' mean spin keeps the
+   * gearbox input at or under the upshift point at this pedal (over-rev guard before a lock).
+   *
+   * @param carrier the driven wheels' mean spin, rad/s
+   * @param throttle accelerator pedal, 0..1
+   */
+  private gearUnderUpshift(carrier: number, throttle: number): number {
+    const p = this.params;
+    const up = upshiftRpm(p, throttle);
+    let g = this.gear;
+    while (g < p.gearRatios.length && inputRpm(p, g, carrier) > up) g++;
+    return g;
   }
 
   private publish(Te: number, throttle: number): void {
@@ -559,6 +674,6 @@ export class Drivetrain {
         ? 0
         : this.clutchLocked
           ? 1
-          : clutchCapacity(p, rpm, throttle, this.inputRpm()) / p.clutchTorqueCapacity;
+          : clutchCapacity(p, rpm, throttle) / p.clutchTorqueCapacity;
   }
 }

@@ -7,6 +7,7 @@ import {
   engineTorque,
   fullThrottleTorque,
   overallRatio,
+  ROAD_SPEED_HOLD_DECELERATION,
   selectGear,
   SHIFT_HOLD_PEDAL_CHANGE,
   throttleShare,
@@ -100,7 +101,7 @@ describe('launch clutch', () => {
     expect(clutchCapacity(p, 1400 + 0.5 * rise, 0.5)).toBeCloseTo(150, 9);
   });
 
-  it('closes on the gearbox input speed when rolling in gear, whatever the engine speed', () => {
+  it('holds a locked clutch on the gearbox input speed when rolling in gear, whatever the engine speed', () => {
     expect(clutchCapacity(p, p.idleRpm, 1, p.clutchLockRpm)).toBe(p.clutchTorqueCapacity);
     expect(clutchCapacity(p, p.idleRpm, 0, 1400)).toBeCloseTo(150, 9);
     expect(clutchCapacity(p, p.idleRpm, 0, p.clutchEngageRpm)).toBe(0);
@@ -108,7 +109,7 @@ describe('launch clutch', () => {
 
   it('closes again after a wheel lock opened it, with no shift', () => {
     // Snow, 30 km/h in second: a full brake locks the fronts and opens the clutch; on release the
-    // wheels spin up and the clutch closes on the gearbox speed, in the same gear.
+    // wheels spin up, the gearbox rev-matches the engine and the clutch locks, in the same gear.
     // Only the front brakes act (as an aid would apply them), so the road speed the gearbox reads
     // from the rear wheels holds it in gear.
     const car = new StraightLineCar(snow, kmhToMetresPerSecond(30));
@@ -153,6 +154,24 @@ describe('launch clutch', () => {
       expect(locked).toBe(true);
       expect(car.speed).toBeGreaterThan(kmhToMetresPerSecond(15));
       expect(slipRpm).toBeLessThan(2000); // a gentle launch, not a flare
+    });
+  }
+
+  for (const grade of [0, 0.08]) {
+    it(`takes up drive without flaring the fronts at 0.3 pedal on snow, grade ${grade * 100} %`, () => {
+      // The slipping clutch holds its launch capacity until the gearbox speed meets the engine's,
+      // so the engine's flywheel is not dumped into the tires as the clutch locks.
+      const car = new StraightLineCar(snow, 0, p, grade);
+      let t = 0;
+      let maxSlip = 0;
+      let locked = false;
+      car.run(8, { throttle: 0.3, brake: 0, torqueCut: 0 }, (c) => {
+        t += DT;
+        if (c.drivetrain.state.clutch === 1) locked = true;
+        if (t > 0.5) maxSlip = Math.max(maxSlip, c.slip[0] ?? NaN, c.slip[1] ?? NaN);
+      });
+      expect(locked).toBe(true);
+      expect(maxSlip).toBeLessThan(0.2);
     });
   }
 
@@ -314,6 +333,120 @@ describe('shift schedule', () => {
       expect(minFrontFx).toBeGreaterThan(-400);
     });
   }
+
+  it('holds its gear while all four wheels are locked, then asks for first once a 1.2 g stop is over', () => {
+    const speed = kmhToMetresPerSecond(90);
+    const d = new Drivetrain(p);
+    d.reset(speed);
+    const gear = d.state.gear;
+    expect(gear).toBeGreaterThan(2);
+    const zero = [0, 0, 0, 0];
+    const brake = [3000, 3000, 3000, 3000];
+    const holdTime = speed / ROAD_SPEED_HOLD_DECELERATION;
+    let t = 0;
+    let firstAt = -1;
+    for (let k = 0; k < 4000; k++) {
+      d.spinRate.fill(0);
+      d.step(0, 0, zero, zero, brake, DT);
+      t += DT;
+      if (t < holdTime - DT) expect(d.state.gear).toBe(gear);
+      if (d.state.gear === 1 && firstAt < 0) firstAt = t;
+    }
+    expect(firstAt).toBeGreaterThanOrEqual(holdTime - DT);
+    expect(firstAt).toBeLessThan(holdTime + 0.01);
+  });
+
+  for (const speedKmh of [50, 90]) {
+    for (const lock of [0.3, 1]) {
+      it(`frees the fronts at once after a ${lock} s four-wheel lock from ${speedKmh} km/h on snow`, () => {
+        // ABS off, full brake: all four wheels lock. The gear is held (no road speed to read) and,
+        // on release, the gearbox rev-matches the engine before the clutch locks, so the driven
+        // fronts recover as fast as the free rears and can steer again (spec 11 V4).
+        const car = new StraightLineCar(snow, kmhToMetresPerSecond(speedKmh));
+        const gear = car.drivetrain.state.gear;
+        let maxRpm = 0;
+        car.run(lock, { throttle: 0, brake: 1, torqueCut: 0 }, (c) => {
+          maxRpm = Math.max(maxRpm, c.drivetrain.state.engineRpm);
+          expect(c.drivetrain.state.gear).toBe(gear);
+        });
+        expect(car.drivetrain.spinRate).toEqual([0, 0, 0, 0]);
+        let t = 0;
+        let released = -1;
+        let front = 0;
+        let rear = 0;
+        car.run(2, { throttle: 0, brake: 0, torqueCut: 0 }, (c) => {
+          t += DT;
+          maxRpm = Math.max(maxRpm, c.drivetrain.state.engineRpm);
+          if (released < 0 && c.brakes.torque[0] === 0) released = t;
+          if (released < 0) return;
+          if (Math.min(c.slip[0] ?? NaN, c.slip[1] ?? NaN) < -0.2) front = t - released;
+          if (Math.min(c.slip[2] ?? NaN, c.slip[3] ?? NaN) < -0.2) rear = t - released;
+        });
+        expect(released).toBeGreaterThan(0);
+        expect(front).toBeLessThan(0.15);
+        expect(front).toBeLessThanOrEqual(rear + 0.005);
+        expect(car.drivetrain.state.clutch).toBe(1);
+        expect(maxRpm).toBeLessThanOrEqual(upshiftRpm(p, 0));
+      });
+    }
+  }
+
+  it('never passes the rev limit after a four-wheel lock, from 20 to 130 km/h on snow', () => {
+    for (let speedKmh = 20; speedKmh <= 130; speedKmh += 10) {
+      for (const lock of [0.3, 0.6, 1, 1.5]) {
+        for (const throttle of [0, 0.5]) {
+          const car = new StraightLineCar(snow, kmhToMetresPerSecond(speedKmh));
+          let maxRpm = 0;
+          const track = (c: StraightLineCar) => {
+            maxRpm = Math.max(maxRpm, c.drivetrain.state.engineRpm);
+          };
+          car.run(lock, { throttle: 0, brake: 1, torqueCut: 0 }, track);
+          car.run(1.5, { throttle, brake: 0, torqueCut: 0 }, track);
+          const label = `${speedKmh} km/h, lock ${lock} s, throttle ${throttle}`;
+          expect(maxRpm, label).toBeLessThanOrEqual(p.revLimitRpm);
+        }
+      }
+    }
+  });
+
+  it('lets an upshift after a downshift made while braking skip the minimum time in gear', () => {
+    // Drivetrain alone, wheel speeds scripted: third at 2000 rpm, then a slower road speed (with
+    // or without a brake) asks for second, then a rising one asks for third again.
+    const spinFor = (rpm: number, gear: number) =>
+      rpmToRadiansPerSecond(rpm) / overallRatio(p, gear);
+    const zero = [0, 0, 0, 0];
+    for (const braking of [true, false]) {
+      const d = new Drivetrain(p);
+      d.reset(spinFor(2000, 3) * R);
+      expect(d.state.gear).toBe(3);
+      let t = 0;
+      let downAt = -1;
+      let upAt = -1;
+      for (let k = 0; k < 8000; k++) {
+        t += DT;
+        // The road speed rises over 1 s, so the locked clutch carries the engine along.
+        const rise = Math.min(Math.max(t - 1, 0), 1);
+        const spin = spinFor(1400, 3) + (spinFor(3300, 2) - spinFor(1400, 3)) * rise;
+        d.spinRate.fill(spin);
+        const brake = t < 1 && braking ? [50, 50, 50, 50] : zero;
+        d.step(0, 0, zero, zero, brake, DT);
+        if (d.state.gear === 2 && downAt < 0) downAt = t;
+        if (d.state.gear === 3 && downAt > 0 && upAt < 0) upAt = t;
+      }
+      expect(downAt).toBeGreaterThan(0);
+      expect(downAt).toBeLessThan(1);
+      if (braking) {
+        // Up as soon as second passes the closed-throttle upshift point on the way.
+        const crossing =
+          (upshiftRpm(p, 0) - 1400 * (overallRatio(p, 2) / overallRatio(p, 3))) /
+          (3300 - 1400 * (overallRatio(p, 2) / overallRatio(p, 3)));
+        expect(upAt).toBeGreaterThanOrEqual(1 + crossing);
+        expect(upAt).toBeLessThan(1 + crossing + 0.01);
+      } else {
+        expect(upAt - downAt).toBeGreaterThanOrEqual(p.minTimeInGear - DT);
+      }
+    }
+  });
 
   it('holds a gear at least minTimeInGear before reversing a shift at a steady pedal', () => {
     // Road speed scripted: high enough in first to upshift at 0.3 pedal, then, 1 s later, low
