@@ -607,6 +607,85 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   pressure, through a probe), or change the default there; the synthetic tests in
   `harness/metrics.test.ts` pin each definition.
 
+### R16. ABS: control cycle, reference speed and how it shares the brakes with TCS and ESC
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #15
+
+- **Decided:**
+  - **What ABS reads.** The four wheel speed sensors (speed without direction), the yaw rate sensor
+    (the car has ESC; its magnitude only), the pedals and its own brake pressures, plus a nominal
+    model of the car (mass, track, brake torque per unit pressure, wheel inertias, drag area), as a
+    production ECU carries. It never reads the body's speed, the tire model's slip or the surface's
+    friction.
+  - **Reference speed** (the ABS's estimate of the car's speed). It follows the fastest wheel up at
+    once (a wheel with no engine torque on it cannot turn faster than the road); a driven wheel is
+    left out under throttle, and after a lift-off until it is back within 10 % of the car's speed
+    (the undriven wheels, or the reference while they are slower). While every wheel is slower it
+    ramps down: at most 1.2 g while no wheel is regulated and one still rolls (so it follows a car
+    braking gently), and otherwise at an estimated deceleration: the braking force the wheels pass
+    to the road (brake torque plus wheel inertia times wheel deceleration, over the radius; a wheel
+    turning under a tenth of the reference counts as locked and its brake torque is left out, and so
+    are the driven wheels left out above), plus air drag and a dry-road rolling resistance of 0.012,
+    over the mass, filtered with 0.05 s and bounded to 0.05 to 1.2 g. When the fastest wheel ends
+    its re-acceleration after a release, or rolls with no brake on it, a reference above it comes
+    down to it. It keeps measuring while ABS is switched off. On snow the reference runs up to 1.5
+    m/s low (the wheels never spin all the way back up between cycles); on dry, about 1 m/s.
+  - **Turns.** The inner wheels roll slower than the outer ones by the yaw rate times the track,
+    with no slip. The wheel sensors cannot tell forward from backward travel (a car sliding backward
+    after a spin), so the ABS does not know which side is inner: each wheel's slip is read against
+    the reference less half that spread, within ±|r|·t/(2v) of its true value (about ±4 % at 0.5
+    rad/s and 10 m/s). A speed sample taken from a wheel in a turn sets the reference |r|·t above
+    it, in case it is an inner wheel, so the outer wheels never read their slip low. Bringing each
+    wheel to the centre line with a signed correction was tried and dropped: the sign guessed from
+    the wheel speeds flips during ABS cycles and at the end of a spin, and then raises the
+    reference.
+  - **Control cycle per wheel** (Bosch cycle, thresholds relative to the car's estimated
+    deceleration): start regulating when a wheel decelerates 1 g faster than the car with a slip
+    above 0.1 (hold), or with a slip above 0.16 (λ1, release), or above 0.5 whatever; release to at
+    least 60 % of the break-away pressure and until the wheel picks up 0.5 g faster than the car or
+    is back under slip 0.1; hold while it re-accelerates; build at the full rate to 95 % of the
+    break-away pressure, then in pulses of 3 ms build and 7 ms hold. Hand the wheel back after
+    0.1 s at the full source pressure with no break-away, or under 1.5 m/s (5.4 km/h).
+  - **Sharing the brakes** (settles the round-2 review of PR #87 on `src/physics/aids/hook.ts`).
+    Each wheel's demand is the highest of the pedal, TCS's and ESC's requests; a pressure ceiling
+    from ESC caps it below all of them. ABS regulates every wheel that has a demand, whatever its
+    source, and caps it; where ESC asks for a lower release slip on a wheel, that slip replaces
+    0.16. With ABS off and TCS or ESC on, each limits its own request. TCS and ESC read one
+    another's and ABS's activity of the previous step.
+- **Measured (50 to 0 km/h, full brake, `src/physics/aids/abs.test.ts`):** packed snow 27.98 m with
+  ABS, 27.58 m without (all four wheels locked); dry asphalt 11.87 m and 11.95 m (only the rear
+  wheels lock without ABS: the front brakes cannot lock the fronts on dry). ABS cycles at 5 to 15
+  Hz on snow and on the dry rear wheels, from 50 and from 100 km/h (about 5.4 Hz on the dry rear
+  wheels from 100 km/h, the closest to the limit); no wheel stays locked longer than 0.2 s. A 90°
+  steering input one second into the snow stop turns the car more than 2.5 times as far as with
+  the wheels locked. Braking gently (pedal 0.05 to 0.3 from 70 km/h, snow and dry), ABS never
+  engages.
+- **Still open, for the validation issue (#22):** with ABS off and the steering wheel at 90°, the
+  locked car still turns about 24° on snow (spec 11 V4 wants under 3°): the combined-slip model
+  leaves a locked tire about 30 % of its lateral grip. That is a tire model question (spec 4.2),
+  not an ABS one.
+- **Still open, ABS trade-off:** with throttle and brake pressed together (a pad, or the keyboard's
+  pedal ramps overlapping), the driven wheels are left out of the deceleration estimate, since
+  their brake force and the engine's torque cannot be told apart. The estimate then reads low and
+  the reference high, so ABS releases early (the safe side) rather than late. A nominal engine
+  torque model would narrow it.
+- **Alternatives:** reading the true car speed (simpler, but an ABS that knows what a real one
+  cannot would stop better than the car it models); a fixed reference slope per surface (needs μ,
+  which the ABS must not know); a slope fitted between re-acceleration peaks (drifted on snow,
+  where wheels rarely recover fully, and let the reference collapse); a slip-only controller
+  without the deceleration thresholds (cycles slower and depends on the peak slip of the surface).
+- **Why:** the textbook cycle, with thresholds that mean the same on snow and dry, regulates near
+  the peak of the tire's curve without knowing where it is. The values are the ones that keep
+  every wheel unlocked on snow and on dry at 50 and 100 km/h, with the cycle above 5 Hz: a
+  shallower release (70 %) let the snow wheels lock for 0.2 to 0.4 s; λ1 at 0.2 or a fast build
+  to 80 or 90 % let the dry rear wheels cycle at 4.4 to 4.9 Hz from 100 km/h; the slip needed to
+  start a hold keeps ABS out of gentle braking, where a wheel briefly slows as its tire force
+  builds.
+- **Where:** `src/physics/aids/abs.ts` (the `ABS_*` constants), `src/physics/aids/driverAids.ts`
+  (demand, ceiling, slip limit), the conflict rule in `src/physics/aids/hook.ts`.
+- **To reverse:** change the constants or the rule there; `abs.test.ts` and `driverAids.test.ts`
+  check each behaviour.
+
 ## Blocked
 
 ### B1. Hosting for the public site
