@@ -144,6 +144,9 @@ export function smoothingFactor(dtS: number, tauS: number): number {
 /**
  * Drives a Three.js perspective camera from the interpolated vehicle state, in one of the camera
  * modes. Reads the state only.
+ *
+ * The app shell must call `snap()` whenever it calls `SnapshotBuffer.startRun()` (scenario load,
+ * reset): otherwise the chase camera keeps the old run's heading and swings round to the new one.
  */
 export class CameraRig {
   private modeValue: CameraMode;
@@ -184,7 +187,10 @@ export class CameraRig {
     this.applyFov();
   }
 
-  /** Forgets the chase camera's smoothing state (after a reset or a jump of the car). */
+  /**
+   * Forgets the chase camera's smoothing state. Call it with every `SnapshotBuffer.startRun()`
+   * (scenario load, reset) and after any jump of the car.
+   */
   snap(): void {
     this.chaseHeading = undefined;
   }

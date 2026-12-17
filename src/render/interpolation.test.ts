@@ -317,6 +317,61 @@ describe('SnapshotBuffer', () => {
     }
   });
 
+  describe('when the worker runs slow (spec 2: the simulation slows, no step is skipped)', () => {
+    // A 144 Hz display for 5 s. The simulation advances at `speed` of real time. `postEveryS`: the
+    // worker posts a snapshot every 1/60 s of simulation time (arrivals spread out), or every
+    // 1/60 s of wall time (each snapshot advances less). Counts frames that repeat the previous
+    // render time, and the largest step between frames.
+    function slowRun(speed: number, cadence: 'simulation' | 'wall') {
+      const buffer = new SnapshotBuffer();
+      buffer.startRun(1);
+      const frameS = 1 / 144;
+      const arrivalS = cadence === 'simulation' ? SNAPSHOT_INTERVAL_S / speed : SNAPSHOT_INTERVAL_S;
+      let n = 0;
+      let previous: number | undefined;
+      let repeated = 0;
+      let frames = 0;
+      let largestStepS = 0;
+      for (let i = 0; i * frameS < 5; i++) {
+        const nowS = i * frameS;
+        while (n * arrivalS <= nowS) {
+          const simS = n * arrivalS * speed;
+          buffer.push(1, stateAt(Math.floor(simS * 1000) / 1000));
+          n++;
+        }
+        const t = buffer.sample(nowS)?.time;
+        if (t === undefined) throw new Error('no state');
+        if (nowS > 1 && previous !== undefined) {
+          frames++;
+          if (t <= previous) repeated++;
+          largestStepS = Math.max(largestStepS, t - previous);
+        }
+        previous = t;
+      }
+      return { repeated, frames, largestStepS, rate: buffer.simulationRate };
+    }
+
+    for (const speed of [0.5, 0.3]) {
+      for (const cadence of ['simulation', 'wall'] as const) {
+        it(`slows the picture smoothly at ${speed}x, snapshots on the ${cadence} clock`, () => {
+          const run = slowRun(speed, cadence);
+          expect(run.frames).toBeGreaterThan(500);
+          expect(run.repeated).toBe(0);
+          // Each frame moves by about speed x frame time: no catch-up then freeze.
+          expect(run.largestStepS).toBeLessThan((speed / 144) * 1.6);
+          expect(run.rate).toBeCloseTo(speed, 1);
+        });
+      }
+    }
+
+    it('reads real time as rate 1', () => {
+      const run = slowRun(1, 'simulation');
+      expect(run.repeated).toBe(0);
+      expect(run.rate).toBeGreaterThan(0.95);
+      expect(run.rate).toBeLessThanOrEqual(1);
+    });
+  });
+
   it('holds the newest snapshot when snapshots stop (pause), without stepping back', () => {
     const buffer = new SnapshotBuffer();
     buffer.startRun(1);

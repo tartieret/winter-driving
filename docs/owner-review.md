@@ -107,10 +107,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
 
-### R6. Cameras: placement, field of view and chase lag
+### R10. Cameras: placement, field of view and chase lag
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #30 ·
-**PR:** (this PR)
+**PR:** #82
 
 - **Decided:** the driver camera (the default) sits at the driver's eye in the left seat, 1.2 m
   above the ground, 0.37 m left of the centreline and 1.45 m behind the front axle. It is fixed in

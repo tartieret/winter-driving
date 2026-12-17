@@ -27,5 +27,8 @@ the checks under `Unreleased`, then rename that heading to the release version.
   move without stutter or judder; the driver view sits in the left seat, the horizon stays level
   and the hood stays still; the chase view follows without lag that feels sluggish or sway that
   feels queasy; five minutes in the driver and chase views cause no discomfort or motion
-  sickness, at the default field of view and at the narrowest and widest. Why: tests check the
-  interpolation and camera placement, not how the motion feels on real displays.
+  sickness, at the default field of view and at the narrowest and widest. In the driver view at
+  1280x800, the red hood fills roughly the bottom 30 % of the screen (eye 1.2 m high, belt line
+  0.9 to 0.95 m): check the road ahead stays readable; if not, raise the eye (`DRIVER_EYE_HEIGHT`
+  in `src/render/cameras.ts`, R10) or lower the cowl in `src/render/sedan.ts`. Why: tests check
+  the interpolation and camera placement, not how the motion feels on real displays.

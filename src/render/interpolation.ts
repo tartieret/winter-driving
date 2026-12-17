@@ -269,14 +269,24 @@ export interface SnapshotBufferOptions {
   resyncS?: number;
 }
 
+/** Slowest simulation rate the render clock follows, as a fraction of real time. */
+const MIN_SIMULATION_RATE = 0.05;
+/** Wall time, s, the arrivals held must span before their rate is trusted (else real time). */
+const MIN_RATE_SPAN_S = 0.03;
+
 /**
  * The latest snapshots of the current run and a render clock that trails them.
  *
  * Use: `startRun(runId)` when the main thread sends `loadScenario` or `reset` (the id it put in the
- * message); `pushMessage` (or `push`) for every snapshot; `sample(nowS)` once per animation frame
+ * message), together with `CameraRig.snap()` so the chase camera does not swing; `pushMessage` (or `push`) for every snapshot; `sample(nowS)` once per animation frame
  * with the wall clock in seconds. Snapshots of any other run are dropped (worker messages in flight
  * from an abandoned run, docs: src/worker/protocol.ts). After a pause, the clock waits at the
  * newest snapshot until snapshots resume, then eases back to one interval behind.
+ *
+ * The render clock runs at the simulation's own rate: snapshot times against their arrival times
+ * on the wall clock. When the worker cannot keep up it slows the simulation rather than skipping
+ * steps (spec 2), and the picture slows with it, smoothly, instead of catching up with each
+ * snapshot and then freezing on it. Gaps longer than `resyncS` (a pause, a stall) do not count.
  */
 export class SnapshotBuffer {
   readonly delayS: number;
@@ -286,6 +296,8 @@ export class SnapshotBuffer {
 
   /** Snapshots in time order, oldest first. */
   private readonly states: VehicleState[] = [];
+  /** Wall time, s, each snapshot arrived; `undefined` until stamped by the next `sample`. */
+  private readonly arrivals: (number | undefined)[] = [];
   private runId: number | undefined;
   private clockS: number | undefined;
   private lastNowS: number | undefined;
@@ -317,30 +329,58 @@ export class SnapshotBuffer {
   startRun(runId: number): void {
     this.runId = runId;
     this.states.length = 0;
+    this.arrivals.length = 0;
     this.clockS = undefined;
     this.lastNowS = undefined;
   }
 
   /**
    * Adds a snapshot message: decodes it only if it belongs to the current run. Returns whether it
-   * was kept.
+   * was kept. `arrivalS` is the wall time it arrived, on the clock given to `sample`; without it,
+   * the next `sample` stamps it.
    */
-  pushMessage(message: SnapshotMessage): boolean {
+  pushMessage(message: SnapshotMessage, arrivalS?: number): boolean {
     if (message.runId !== this.runId) return false;
-    return this.push(message.runId, decodeVehicleState(message.state));
+    return this.push(message.runId, decodeVehicleState(message.state), arrivalS);
   }
 
   /**
    * Adds a decoded snapshot. The buffer keeps the object (do not change it afterwards). Dropped,
    * returning false, when it belongs to another run or is not newer than the newest snapshot.
+   * `arrivalS` as for `pushMessage`.
    */
-  push(runId: number, state: VehicleState): boolean {
+  push(runId: number, state: VehicleState, arrivalS?: number): boolean {
     if (runId !== this.runId) return false;
     const newest = this.newest;
     if (newest !== undefined && state.time <= newest.time) return false;
     this.states.push(state);
-    if (this.states.length > this.capacity) this.states.shift();
+    this.arrivals.push(arrivalS);
+    if (this.states.length > this.capacity) {
+      this.states.shift();
+      this.arrivals.shift();
+    }
     return true;
+  }
+
+  /**
+   * Simulation seconds per wall second over the snapshots held, in [MIN_SIMULATION_RATE, 1]: 1 in
+   * real time, below 1 when the worker runs slow. Intervals longer than `resyncS` on the wall clock
+   * (pause, stall) are left out; a burst of late snapshots reads as real time (clamped to 1).
+   */
+  get simulationRate(): number {
+    let simS = 0;
+    let wallS = 0;
+    for (let i = 1; i < this.states.length; i++) {
+      const a = this.arrivals[i - 1];
+      const b = this.arrivals[i];
+      if (a === undefined || b === undefined) continue;
+      const dWall = b - a;
+      if (dWall > this.resyncS) continue;
+      simS += (this.states[i] as VehicleState).time - (this.states[i - 1] as VehicleState).time;
+      wallS += Math.max(0, dWall);
+    }
+    if (wallS < MIN_RATE_SPAN_S) return 1;
+    return Math.min(1, Math.max(MIN_SIMULATION_RATE, simS / wallS));
   }
 
   /**
@@ -353,13 +393,17 @@ export class SnapshotBuffer {
     const newest = this.newest;
     if (first === undefined || newest === undefined) return undefined;
     this.output ??= cloneVehicleState(newest);
+    for (let i = this.arrivals.length - 1; i >= 0 && this.arrivals[i] === undefined; i--) {
+      this.arrivals[i] = nowS;
+    }
 
     const target = newest.time - this.delayS;
     if (this.clockS === undefined || this.lastNowS === undefined) {
       this.clockS = target;
     } else {
-      const dtS = Math.max(0, nowS - this.lastNowS);
-      // Where the clock should be now, against where running at wall-clock speed would put it.
+      // Wall time elapsed, in simulation seconds at the simulation's current rate.
+      const dtS = Math.max(0, nowS - this.lastNowS) * this.simulationRate;
+      // Where the clock should be now, against where running at the simulation rate would put it.
       const gap = target - (this.clockS + dtS);
       if (gap > this.resyncS) {
         // Far behind (snapshots arrived in a burst): jump. Far ahead is held by the clamp below.

@@ -144,7 +144,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
       step,
       state: encodeVehicleState(state),
     };
-    buffer.pushMessage(message);
+    buffer.pushMessage(message, performance.now() / 1000);
   };
   post();
   window.setInterval(post, SNAPSHOT_INTERVAL_S * 1000);
