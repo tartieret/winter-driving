@@ -1,0 +1,223 @@
+/**
+ * Vehicle parameters (docs/spec.md, section 4.4) and the chassis quantities derived from them.
+ *
+ * `VehicleParams` holds the numbers a car is described by; `deriveChassis` turns them into what the
+ * body and suspension use (axle positions, corner hardpoints, spring, damper and anti-roll bar
+ * rates). The drivetrain, brakes and aero fields are read by their own modules.
+ *
+ * Units are SI (m, s, kg, N, N·m, rad) unless the field name says otherwise (`Rpm`). Positions are
+ * in the vehicle frame (ISO 8855: x forward, y left, z up, origin at the centre of gravity).
+ */
+
+import type { PerWheel, Vec3 } from '../types';
+import { GRAVITY } from '../units';
+
+/** One point of the engine's full-throttle torque curve. */
+export interface TorquePoint {
+  /** Engine speed, rpm. */
+  rpm: number;
+  /** Full-throttle torque at the crankshaft, N·m. */
+  torque: number;
+}
+
+/** Everything that describes one car. Every value of the MVP sedan is calibration (spec 4.4). */
+export interface VehicleParams {
+  // Mass and inertia
+  /** Total mass with the driver, kg. All of it is sprung (spec 4.1: no unsprung bodies). */
+  mass: number;
+  /** Yaw inertia about the vehicle z axis through the centre of gravity, kg·m². */
+  yawInertia: number;
+  /** Roll inertia about the vehicle x axis through the centre of gravity, kg·m². */
+  rollInertia: number;
+  /** Pitch inertia about the vehicle y axis through the centre of gravity, kg·m². */
+  pitchInertia: number;
+
+  // Geometry
+  /** Distance between the front and rear axles, m. */
+  wheelbase: number;
+  /** Distance between the front tire centrelines, m. */
+  trackFront: number;
+  /** Distance between the rear tire centrelines, m. */
+  trackRear: number;
+  /** Centre of gravity height above flat ground, at rest, m. */
+  cgHeight: number;
+  /** Share of the weight on the front axle at rest, 0..1. Dimensionless. */
+  frontLoadShare: number;
+
+  // Wheels
+  /** Tire rolling radius, m. */
+  rollingRadius: number;
+  /** Spin inertia of one front wheel, including its share of the driveline, kg·m². */
+  wheelInertiaFront: number;
+  /** Spin inertia of one rear wheel, kg·m². */
+  wheelInertiaRear: number;
+
+  // Suspension
+  /** Undamped natural frequency of the front axle in heave, Hz. */
+  suspensionFrequencyFront: number;
+  /** Undamped natural frequency of the rear axle in heave, Hz. */
+  suspensionFrequencyRear: number;
+  /** Damping ratio of the front dampers, dimensionless. */
+  dampingRatioFront: number;
+  /** Damping ratio of the rear dampers, dimensionless. */
+  dampingRatioRear: number;
+  /** Wheel travel from full droop to the bump stop, m. */
+  suspensionTravel: number;
+  /** Bump stop rate as a multiple of the corner's spring rate, dimensionless. */
+  bumpStopRateFactor: number;
+  /** Total roll stiffness of springs and anti-roll bars together, N·m/rad. */
+  rollStiffness: number;
+  /** Share of the roll stiffness on the front axle, 0..1. Dimensionless. */
+  rollStiffnessFrontShare: number;
+
+  // Steering
+  /** Steering wheel angle over road-wheel angle, dimensionless. */
+  steeringRatio: number;
+  /** Largest road-wheel steer angle, rad. */
+  maxRoadWheelAngle: number;
+
+  // Engine and gearbox (read by the drivetrain)
+  /** Full-throttle torque curve, rpm ascending; linear in between, flat outside. */
+  torqueCurve: readonly TorquePoint[];
+  /** Idle speed, rpm. */
+  idleRpm: number;
+  /** Rev limiter, rpm. */
+  revLimitRpm: number;
+  /** Forward gear ratios, first to top, dimensionless. */
+  gearRatios: readonly number[];
+  /** Final drive ratio, dimensionless. */
+  finalDriveRatio: number;
+  /** Automatic gearbox: shift up above this engine speed, rpm. */
+  shiftUpRpm: number;
+  /** Automatic gearbox: shift down below this engine speed, rpm. */
+  shiftDownRpm: number;
+  /** Driven axle. The MVP sedan has an open front differential. */
+  drivenAxle: 'front' | 'rear';
+
+  // Brakes
+  /** Largest brake torque on one front wheel, N·m. */
+  brakeTorqueMaxFront: number;
+  /** Largest brake torque on one rear wheel, N·m. */
+  brakeTorqueMaxRear: number;
+
+  // Aerodynamics
+  /** Drag coefficient times frontal area, Cd·A, m². */
+  dragArea: number;
+}
+
+/** One corner of the suspension, in the vehicle frame. */
+export interface CornerSetup {
+  /**
+   * Top of the suspension axis, m, vehicle frame. The suspension ray starts here and runs along the
+   * body's -z axis. It sits where the wheel centre is at full bump, so the ray always starts above
+   * the road while the suspension has travel left.
+   */
+  hardpoint: Vec3;
+  /** Ray length from the hardpoint to the road at full droop (zero compression), m. */
+  maxLength: number;
+  /** Compression at which the bump stop engages, m (the suspension travel). */
+  bumpStopCompression: number;
+  /** Spring rate at the wheel, N/m. */
+  springRate: number;
+  /** Damper rate at the wheel, N·s/m. */
+  damperRate: number;
+  /** Bump stop rate beyond `bumpStopCompression`, N/m. */
+  bumpStopRate: number;
+  /** Anti-roll bar rate of this corner's axle, N/m of compression difference across the axle. */
+  antiRollBarRate: number;
+  /** Static load at rest on flat ground, N. */
+  staticLoad: number;
+  /** Static compression at rest on flat ground, m. */
+  staticCompression: number;
+}
+
+/** Quantities derived from `VehicleParams` that the body and suspension use. */
+export interface Chassis {
+  /** Distance from the centre of gravity forward to the front axle, m. */
+  cgToFrontAxle: number;
+  /** Distance from the centre of gravity back to the rear axle, m. */
+  cgToRearAxle: number;
+  /** Principal inertias about the vehicle axes (x roll, y pitch, z yaw), kg·m². */
+  inertia: Vec3;
+  /** Corners in wheel order FL, FR, RL, RR. */
+  corners: PerWheel<CornerSetup>;
+  /** Roll stiffness of the front springs alone, N·m/rad. */
+  springRollStiffnessFront: number;
+  /** Roll stiffness of the rear springs alone, N·m/rad. */
+  springRollStiffnessRear: number;
+}
+
+/**
+ * Derives the chassis from the parameters.
+ *
+ * - Axle positions from the static load share: a = L·(1 - share), b = L·share.
+ * - Spring rate per corner from the axle frequency and the corner's static mass:
+ *   k = m_corner·(2πf)². The static compression is then g/(2πf)², the same for any mass.
+ * - Damper rate c = 2ζ·√(k·m_corner).
+ * - Anti-roll bars make up the roll stiffness each axle needs beyond its springs. An axle's spring
+ *   roll stiffness is k·t²/2; a bar of rate k_bar (force per metre of compression difference)
+ *   adds k_bar·t². Throws if the springs alone already exceed an axle's share.
+ * - Hardpoints sit at the wheel centre's height at full bump, so that at rest on flat ground the
+ *   centre of gravity is at `cgHeight` with the body level.
+ */
+export function deriveChassis(p: VehicleParams): Chassis {
+  const a = p.wheelbase * (1 - p.frontLoadShare);
+  const b = p.wheelbase * p.frontLoadShare;
+
+  const axle = (front: boolean) => {
+    const share = front ? p.frontLoadShare : 1 - p.frontLoadShare;
+    const frequency = front ? p.suspensionFrequencyFront : p.suspensionFrequencyRear;
+    const zeta = front ? p.dampingRatioFront : p.dampingRatioRear;
+    const track = front ? p.trackFront : p.trackRear;
+    const rollShare = front ? p.rollStiffnessFrontShare : 1 - p.rollStiffnessFrontShare;
+    const cornerMass = (p.mass * share) / 2;
+    const omega = 2 * Math.PI * frequency;
+    const springRate = cornerMass * omega * omega;
+    const springRoll = (springRate * track * track) / 2;
+    const barRoll = rollShare * p.rollStiffness - springRoll;
+    if (barRoll < 0) {
+      throw new Error(
+        `${front ? 'Front' : 'Rear'} springs give ${springRoll.toFixed(0)} N·m/rad of roll ` +
+          `stiffness, more than the axle's share of ${(rollShare * p.rollStiffness).toFixed(0)}.`,
+      );
+    }
+    const staticCompression = GRAVITY / (omega * omega);
+    return {
+      x: front ? a : -b,
+      halfTrack: track / 2,
+      cornerMass,
+      springRate,
+      springRoll,
+      damperRate: 2 * zeta * Math.sqrt(springRate * cornerMass),
+      antiRollBarRate: barRoll / (track * track),
+      staticCompression,
+    };
+  };
+
+  const corner = (ax: ReturnType<typeof axle>, left: boolean): CornerSetup => {
+    // Ray length to the road at rest: wheel radius plus the travel left before the bump stop.
+    const staticLength = p.rollingRadius + p.suspensionTravel - ax.staticCompression;
+    return {
+      hardpoint: { x: ax.x, y: left ? ax.halfTrack : -ax.halfTrack, z: staticLength - p.cgHeight },
+      maxLength: p.rollingRadius + p.suspensionTravel,
+      bumpStopCompression: p.suspensionTravel,
+      springRate: ax.springRate,
+      damperRate: ax.damperRate,
+      bumpStopRate: p.bumpStopRateFactor * ax.springRate,
+      antiRollBarRate: ax.antiRollBarRate,
+      staticLoad: ax.cornerMass * GRAVITY,
+      staticCompression: ax.staticCompression,
+    };
+  };
+
+  const front = axle(true);
+  const rear = axle(false);
+  return {
+    cgToFrontAxle: a,
+    cgToRearAxle: b,
+    inertia: { x: p.rollInertia, y: p.pitchInertia, z: p.yawInertia },
+    corners: [corner(front, true), corner(front, false), corner(rear, true), corner(rear, false)],
+    springRollStiffnessFront: front.springRoll,
+    springRollStiffnessRear: rear.springRoll,
+  };
+}
