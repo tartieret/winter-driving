@@ -67,7 +67,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R3. Keyboard and gamepad smoothing rates the spec does not set
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #26 ·
-**PR:** see the PR for #26
+**PR:** #76
 
 - **Decided:** keyboard steering ramps from centre to the current range in 0.75 s and returns to
   centre in 0.4 s from it, both capped at 720°/s at the steering wheel (the gamepad's limit), so a

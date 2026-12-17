@@ -16,7 +16,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Keyboard and gamepad feel** (PR for #26, once the HUD and a drill are wired in). On the
+- **Keyboard and gamepad feel** (#76, once the HUD and a drill are wired in). On the
   keyboard: tap and hold left and right at low speed and at 100 km/h; the steering should ramp
   smoothly to full lock (low speed) or a quarter of lock (100 km/h) and return to centre without a
   snap; the HUD should show the requested and the actual steering and pedals; Shift should hold the
