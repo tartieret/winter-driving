@@ -218,6 +218,44 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Where:** `src/physics/suspension.ts` (`applyForces`, `MIN_CONTACT_COSINE`).
 - **To reverse:** apply the force along the body's z axis at the hardpoint in `applyForces`.
 
+### R9. Look of the roads and terrain
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #29 ·
+**PR:** #81
+
+- **Decided:** roads are marked as a BC two-lane highway: a dashed yellow centre line (3 m dashes,
+  6 m gaps) and solid white edge lines 0.3 m inside each edge, all 12 cm wide. The 3 m / 6 m
+  centre line follows the Alberta Highway Pavement Marking Guide (2003, broken yellow centre line
+  on rural two-lane highways) and the Ontario Traffic Manual Book 11; in Ontario 3 m / 9 m is the
+  rural pattern for white lane lines between lanes of the same direction, not for the centre line.
+  The BC MoTI Manual of Standard Traffic Signs and Pavement Markings (section 7.2.2) could not be
+  read from this environment, so the owner should confirm against it; those guides also give
+  10 cm lines, so 12 cm may be slightly wide. On packed snow the
+  road is pale grey-white with darker packed wheel tracks in each lane, and the paint shows only
+  in patches where the snow cover is thin; on dry asphalt it is dark grey with clear markings and
+  a little drifted snow along the edges. The ground beside the road stays at the road's level for
+  4 m, with a snowbank (its height comes from the scenario) between about 0.4 m and 3.6 m from the
+  edge, then rolls up or down by up to 4 m over the next 16 m (seeded, so the same scenario always
+  has the same hills). Under a bridge the ground drops 8 m. The terrain is flat-shaded low-poly
+  snow. All textures are generated in code, nothing to license. Where the terrain of one road
+  reaches over another road (two roads side by side, the legs of a switchback), it is clamped to
+  stay at least 0.1 m under that road's surface and rises from its edge no steeper than 1 in 1, so
+  it never shows through a road or becomes a hidden bump for the collider. Known gaps for #18 and
+  the highway issue (#44): under a bridge the ground drops right at the paved edge, so the deck
+  shows as a sheet with an open side, and there is no terrain beyond station 0 or the road's end.
+- **Alternatives:** fully white snow roads with no visible markings (no lane cue for the driver);
+  clear markings on snow (unrealistic, and suggests more grip than there is); image textures (an
+  asset and a licence to track); a rectangular terrain grid (too many vertices for the 10 km
+  highway).
+- **Why:** partly covered markings are what spec 9 asks for and what drivers see in BC winters;
+  the wheel tracks give a lane cue on snow; the flat zone and snowbank keep the edge readable and
+  the terrain never rises into the road.
+- **Where:** `src/render/roadMesh.ts` (`ROAD_COLOURS`, `MARKING_PERIOD`, `DASH_LENGTH`,
+  `LINE_WIDTH`), `src/scenarios/terrain.ts` (`TERRAIN_RELIEF`, `FLAT_DISTANCE`, `RELIEF_RAMP`,
+  `SNOWBANK_PROFILE`, `BRIDGE_DROP`, `ROAD_CLEARANCE`, `ROAD_CLAMP_SLOPE`, `ROAD_CLAMP_REACH`).
+- **To reverse:** change those constants; the terrain shape also changes the collider (#18), so
+  physics tests that drive off the road may need new expected values.
+
 ## Blocked
 
 ### B1. Hosting for the public site
