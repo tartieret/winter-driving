@@ -258,7 +258,7 @@ export function interpolateVehicleState(
 export interface SnapshotBufferOptions {
   /** How far the render time trails the newest snapshot, s. Default: one snapshot interval. */
   delayS?: number;
-  /** Snapshots kept, at least 2. Default 4. */
+  /** Snapshots kept, at least 2. Default 8. */
   capacity?: number;
   /**
    * Time constant, s, over which the render clock closes a gap to its target by running at most
@@ -293,7 +293,7 @@ export class SnapshotBuffer {
 
   constructor(options: SnapshotBufferOptions = {}) {
     this.delayS = options.delayS ?? SNAPSHOT_INTERVAL_S;
-    this.capacity = Math.max(2, options.capacity ?? 4);
+    this.capacity = Math.max(2, options.capacity ?? 8);
     this.correctionS = options.correctionS ?? 0.1;
     this.resyncS = options.resyncS ?? 0.25;
   }
@@ -370,7 +370,8 @@ export class SnapshotBuffer {
         this.clockS += dtS * rate;
       }
       // Never past the newest snapshot: when snapshots stop (pause, a stalled worker), hold it.
-      this.clockS = Math.min(this.clockS, newest.time);
+      // Never before the oldest one held: after a burst, skip ahead rather than freeze on it.
+      this.clockS = Math.min(Math.max(this.clockS, first.time), newest.time);
     }
     this.lastNowS = nowS;
     return this.stateAt(this.clockS);

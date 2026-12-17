@@ -282,6 +282,41 @@ describe('SnapshotBuffer', () => {
     }
   });
 
+  it('keeps interpolating after a burst of late snapshots', () => {
+    const buffer = new SnapshotBuffer({ capacity: 4 });
+    buffer.startRun(1);
+    let n = 0;
+    let nowS = 0;
+    const frameS = 1 / 60;
+    const pushUpTo = (timeS: number): void => {
+      while (n * SNAPSHOT_INTERVAL_S <= timeS + 1e-9)
+        buffer.push(1, stateAt(n++ * SNAPSHOT_INTERVAL_S));
+    };
+    for (; nowS < 1; nowS += frameS) {
+      pushUpTo(nowS);
+      buffer.sample(nowS);
+    }
+    // The worker stalls for 100 ms (frames go on, the clock holds the newest snapshot), then
+    // posts its backlog at once.
+    const stallEndS = nowS + 0.1;
+    for (; nowS < stallEndS; nowS += frameS) buffer.sample(nowS);
+    let previous = buffer.sample(nowS)?.time ?? 0;
+    pushUpTo(nowS);
+    const times: number[] = [];
+    // A 144 Hz display: several frames per snapshot, so a frozen clock would repeat a time.
+    for (let i = 0; i < 60; i++) {
+      const t = buffer.sample(nowS)?.time ?? 0;
+      times.push(t);
+      nowS += 1 / 144;
+      pushUpTo(nowS);
+    }
+    // Within the snapshots held, and moving forward every frame (not frozen on the oldest).
+    for (const t of times) {
+      expect(t).toBeGreaterThan(previous);
+      previous = t;
+    }
+  });
+
   it('holds the newest snapshot when snapshots stop (pause), without stepping back', () => {
     const buffer = new SnapshotBuffer();
     buffer.startRun(1);
