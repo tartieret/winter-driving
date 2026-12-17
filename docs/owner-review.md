@@ -110,7 +110,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R6. Floor on the friction coefficient under extreme load
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #10 ·
-**PR:** #TBD
+**PR:** #79
 
 - **Decided:** the load-sensitive friction coefficient μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0) of spec
   4.2 never drops below 10% of μ0. With kμ = 0.1 the linear law only gets there at about 10 times
