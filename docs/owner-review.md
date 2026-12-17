@@ -569,6 +569,26 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants or rules there; `stepClock.test.ts`, `recorder.test.ts` and
   `loop.test.ts` check each one.
 
+### R17. A drivable preview on the default page until the app shell
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #31
+(groundwork) · **PR:** pending
+
+- **Decided:** the default page (`/`) is a drivable preview: a start overlay that says it is an
+  unvalidated preview and a practice aid, a choice of packed snow or a dry road, then free driving
+  on a closed loop of about 1.4 km (two straights with a gentle S-bend, two 80 m hairpins), a
+  chase camera by default, and a minimal HUD (speed, gear, steering and pedal bars showing both
+  the requested and the smoothed value, ABS light). R returns to the start, C changes camera, Esc
+  returns to the overlay. No drills, scoring, storage or sound.
+- **Alternatives:** keep the "under construction" page until the app shell (#31) is done; show the
+  preview only behind a URL flag (`/?drive`).
+- **Why:** the owner asked to drive what exists as a progress check. The overlay says plainly that
+  the handling is not calibrated, so nobody mistakes it for practice.
+- **Where:** `src/app/preview.ts`, `src/app/previewHud.ts`, `src/app/previewScenario.ts`,
+  `src/main.ts`, `src/ui/style.css`.
+- **To reverse:** the app shell (#31) replaces `startPreview` in `src/main.ts`; delete `src/app/preview*`
+  and `tests/e2e/preview.spec.ts`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

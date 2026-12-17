@@ -16,6 +16,15 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Drivable preview (preview shell PR).** On a laptop in Chrome, Firefox and Safari, open `/`
+  (on a build: `npm run build && npm run preview`), press Start on packed snow, then on a dry road.
+  Drive a full lap with the keyboard and, if available, a gamepad: the car should accelerate,
+  brake, steer and follow the bends without stutter; the HUD bars should move smoothly, with the
+  line (requested) leading the bar (smoothed) on the keyboard. Check R returns the car to the start
+  at rest with the camera behind it, C cycles chase, top-down and driver, Esc shows the overlay and
+  Start begins a fresh run, and switching tabs while driving pauses the car. Why: the Playwright
+  test only checks that the speed rises; how it drives and looks needs a person.
+
 - **Physics worker rate (#20).** On the reference laptop in Chrome, Firefox and Safari, open
   `/?worker&seconds=30` (on a build: `npm run build && npm run preview`) and wait for the result
   line. It should read 990 to 1010 steps per second, with no running-slow report. Repeat with
