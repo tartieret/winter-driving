@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Until the setup issue adds package.json, there is nothing to check: the job passes
+      # Before the setup issue added package.json there was nothing to check: kept for safety
       - name: Check for package.json
         id: pkg
         run: |

@@ -41,23 +41,27 @@ no secrets, no personal data, no private notes.
 - **Input:** Gamepad API and keyboard events (mouse steering optional)
 - **Storage:** localStorage (settings, scores) and IndexedDB (replays); no accounts, backend or
   analytics
-- **Hosting:** static (GitHub Pages or Cloudflare Pages)
+- **Hosting:** static, on Netlify, deployed from the release branch `release/web` (W13, W14)
 - **Tests:** Vitest for unit and physics validation tests, Playwright for browser smoke tests
 
 If `docs/spec.md` and this section disagree, the spec wins: update this section in the same PR.
 
 ## Commands
 
-Set by the setup issue; update this section when it merges. Node runs on the host (no Docker).
+Node runs on the host (no Docker), version in `.nvmrc`.
 
 ```bash
 npm ci               # install from the lockfile
-npm run dev          # Vite dev server (port from VITE_PORT in .env, default 5173)
-npm run lint         # ESLint + Prettier check
+npm run dev          # Vite dev server (port from VITE_PORT in .env, default 5173, strictPort)
+npm run lint         # ESLint + Prettier check (npm run format fixes formatting)
 npm run typecheck    # tsc --noEmit
 npm test             # Vitest, including the physics validation suite
-npm run build        # production build into dist/
+npm run build        # typecheck, then the production build into dist/
+npm run test:e2e     # Playwright smoke tests against a production preview (PREVIEW_PORT in .env, default 4173)
 ```
+
+Playwright needs its Chromium (`npx playwright install chromium`). On a machine with a
+preinstalled Chromium of another Playwright version, set `PW_CHROMIUM_PATH` to its executable.
 
 ## Code Organisation (target)
 
@@ -119,11 +123,13 @@ Multi-agent work follows `docs/workflow.md`. The short version:
 - Each project has an integration branch (section 3 of the workflow): `feat/mvp` for the MVP.
   Project PRs target it, never `main`. One issue = one worktree (`.claude/worktrees/issue-<N>`) =
   one branch (`mvp/<N>-<slug>`) = one draft PR.
-- Only the lead merges, only into the integration branch, after CI and an independent review. Only
-  the product owner merges into `main`.
+- Only the lead merges, after CI and an independent review: issue PRs into the integration branch,
+  and the integration branch into `main` at each phase boundary (W13, W14). No branch protection;
+  the merge gate is the rule. Merging into `release/web` releases the site: only with the owner's
+  go.
 - Decisions listed in section 10 of the workflow are recorded in `docs/owner-review.md` and do not
-  stop the work; hard stops (merging into `main`, deploying, accounts, credentials, domains, DNS,
-  repository settings, permission settings) park the issue.
+  stop the work; hard stops (accounts, money, credentials, domains, DNS, the Netlify site's
+  settings, analytics, the licence, permission settings) park the issue.
 - Each worktree runs its own dev server: `scripts/worktree-env.sh` writes a git-ignored `.env` with
   its own Vite port (5200+N). Tests need no server and run in parallel.
 - The MVP's goal is `docs/goals/mvp.md`, its decisions are in `docs/decisions.md` (W-numbers).
