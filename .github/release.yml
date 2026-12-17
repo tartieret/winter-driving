@@ -1,0 +1,20 @@
+changelog:
+  categories:
+    - title: Enhancements
+      labels:
+        - enhancement
+      exclude:
+        labels:
+          - dependencies
+          - bug
+    - title: Bugfixes
+      labels:
+        - bug
+        - fix
+    - title: Maintenance
+      labels:
+        - chore
+        - security
+    - title: Dependencies
+      labels:
+        - dependencies
