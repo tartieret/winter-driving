@@ -15,7 +15,8 @@ technical spec is `docs/spec.md`.
 
 - **Decided:** build with the lead, implementer and reviewer workflow of `docs/workflow.md`: one
   integration branch per project (`feat/mvp`), one worktree, branch and draft PR per issue,
-  independent review and CI before the lead merges, only the owner merges into `main`.
+  independent review and CI before the lead merges, only the owner merges into `main` (superseded
+  by W13 for merges into `main`).
 - **Added for this project:** a `physics-reviewer` agent and a physics gate on every change to the
   vehicle model, because a model that feels plausible but is wrong is the largest risk.
 - **Dropped from A320 Expert:** Docker stacks, payments and mobile gates, Semgrep and the release
@@ -95,8 +96,7 @@ technical spec is `docs/spec.md`.
 
 ## W8. Static hosting, no shared memory
 
-**Date:** 2026-12-17 · **Status:** Architecture proposed in the spec PR; the hosting choice is the
-owner's
+**Date:** 2026-12-17 · **Status:** Decided; the host is superseded by W13 (Netlify)
 
 - **Decided:** the app works without cross-origin isolation: the worker and the main thread talk by
   `postMessage`, never `SharedArrayBuffer`. Proposed host: GitHub Pages, deployed from `main` by
@@ -145,3 +145,20 @@ owner's
 - **Why:** the concept asks that technique outrank survival and that outcome weigh least. The
   numbers are a starting point; changes go to `docs/owner-review.md`.
 - **Where:** `docs/spec.md`, section 8.4.
+
+## W13. Netlify hosting, agents control the repository
+
+**Date:** 2026-12-17 · **Status:** Decided by the owner
+
+- **Decided:** the site is hosted on Netlify, deployed from `main`. The owner gave the agents full
+  control of the repository and wants no branch protection: the lead merges into `main` as well,
+  through PRs that pass the merge gate (`docs/workflow.md`, section 8). Supersedes W8's proposed
+  host and W1's "only the owner merges into `main`".
+- **Kept:** no `SharedArrayBuffer` (W8). Netlify can send the COOP and COEP headers that shared
+  memory needs, so W8 can be revisited if the worker protocol ever becomes a bottleneck, but those
+  headers also block embedding third-party content and nothing needs shared memory at the snapshot
+  rate.
+- **Alternatives:** GitHub Pages (W8's proposal), Cloudflare Pages.
+- **Why:** owner's choice.
+- **Where:** `netlify.toml` (#56), `docs/spec.md` section 13, `docs/workflow.md` sections 1, 8, 10
+  and 11. Creating the Netlify site and linking it to the repository needs the owner's account.
