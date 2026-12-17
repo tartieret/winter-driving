@@ -1,11 +1,13 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RigidBody } from '../../physics/body';
-import { FlatGround, groundHit, type GroundQuery } from '../../physics/ground';
+import { FlatGround, PlaneGround, groundHit, type GroundQuery } from '../../physics/ground';
+import { quatFromAxisAngle } from '../../physics/math';
 import { Suspension } from '../../physics/suspension';
 import { SEDAN, SEDAN_CHASSIS } from '../../physics/vehicles/sedan';
 import { GRAVITY } from '../../physics/units';
-import { tinyScenario } from '../../scenarios/examples/tiny';
+import { roadSurfacePoint, sampleRoad, type RoadGeometry } from '../../scenarios/geometry';
+import { TINY_ROAD_LENGTH, tinyScenario } from '../../scenarios/examples/tiny';
 import type { Road, Scenario, SurfacePatch } from '../../scenarios/types';
 import { validateScenario } from '../../scenarios/validate';
 import { createRapierWorld, loadRapier, type RapierWorld } from './rapierWorld';
@@ -32,6 +34,17 @@ function straightScenario(
     surfacePatches: patches,
     objects,
     scenery: { shaded: [] },
+  };
+  expect(validateScenario(scenario).ok).toBe(true);
+  return scenario;
+}
+
+/** The tiny scenario with its road started at (x, 0, z) instead of the origin. */
+function tinyAt(x: number, z: number): Scenario {
+  const road = tinyScenario.roads[0] as Road;
+  const scenario: Scenario = {
+    ...tinyScenario,
+    roads: [{ ...road, start: { ...road.start, position: { x, y: 0, z } } }],
   };
   expect(validateScenario(scenario).ok).toBe(true);
   return scenario;
@@ -180,6 +193,41 @@ describe('RapierGround.castRay', () => {
   });
 });
 
+describe('the road/terrain seam', () => {
+  // Rapier is single precision: far from the origin it can name the road collider for a point a
+  // fraction of a millimetre past the road's edge. The wheel must still find the ground there.
+  const sweep = async (x0: number, z0: number): Promise<number> => {
+    const w = await build(tinyAt(x0, z0));
+    const geometry = w.geometries[0] as RoadGeometry;
+    const hit = groundHit();
+    const origin = { x: 0, y: 0, z: 0 };
+    let misses = 0;
+    let rays = 0;
+    for (let station = 1; station < TINY_ROAD_LENGTH - 1; station += 1.37) {
+      const sample = sampleRoad(geometry, station);
+      for (const edge of [-3.5, 3.5])
+        for (let k = -200; k <= 200; k++) {
+          // Every 10 µm across a ±2 mm band on each edge.
+          roadSurfacePoint(sample, edge + k * 1e-5, origin);
+          origin.y += 0.5;
+          rays++;
+          if (!w.ground.castRay(origin, down, 1, hit)) misses++;
+          else expect(Math.abs(hit.distance - 0.5)).toBeLessThan(2e-3);
+        }
+    }
+    expect(rays).toBeGreaterThan(50_000);
+    return misses;
+  };
+
+  it('never loses a wheel ray across the seam at the origin', async () => {
+    expect(await sweep(0, 0)).toBe(0);
+  });
+
+  it('never loses a wheel ray across the seam 12.7 km from the origin, at (9000, -9000)', async () => {
+    expect(await sweep(9000, -9000)).toBe(0);
+  });
+});
+
 describe('surface patches', () => {
   // Dry right half from station 40 to 80 on a packed snow road.
   const dryRight: SurfacePatch = {
@@ -237,5 +285,49 @@ describe('the sedan on a Rapier road', () => {
     expect(onRapier.body.position.x).toBeCloseTo(0, 9);
     expect(onRapier.body.position.z).toBeCloseTo(-100, 9);
     expect(onRapier.body.position.y).toBeCloseTo(onPlane.body.position.y, 9);
+  });
+
+  it('sees the same corner hits and loads on an 8 % Rapier grade as on PlaneGround.withGrade', async () => {
+    // A graded road is where the float32 mesh and the exact plane could disagree. The car is
+    // pitched nose up to the grade, its CG at its static height along the normal. No tires and no
+    // hold force: on both grounds it slides down the same plane, so the two runs stay comparable.
+    const grade = 0.08;
+    const w = await build(straightScenario(grade));
+    const plane = PlaneGround.withGrade(grade, 'packedSnow');
+    const k = Math.hypot(1, grade);
+    const place = (): ReturnType<typeof makeCar> => {
+      const car = makeCar(-100);
+      quatFromAxisAngle({ x: 1, y: 0, z: 0 }, Math.atan(grade), car.body.orientation);
+      car.body.position.y = grade * 100 + SEDAN.cgHeight / k;
+      car.body.position.z = -100 + (SEDAN.cgHeight * grade) / k;
+      return car;
+    };
+    const onRapier = place();
+    const onPlane = place();
+    const compare = (): void => {
+      onRapier.suspension.corners.forEach((c, i) => {
+        const p = onPlane.suspension.corners[i] as (typeof onPlane.suspension.corners)[number];
+        expect(c.inContact).toBe(true);
+        expect(p.inContact).toBe(true);
+        expect(c.surface).toBe('packedSnow');
+        for (const axis of ['x', 'y', 'z'] as const) {
+          expect(c.contactPoint[axis]).toBeCloseTo(p.contactPoint[axis], 5);
+          expect(c.normal[axis]).toBeCloseTo(p.normal[axis], 6);
+        }
+        expect(c.compression).toBeCloseTo(p.compression, 5);
+        expect(c.load).toBeLessThan(p.load + 0.5); // N
+        expect(c.load).toBeGreaterThan(p.load - 0.5);
+      });
+    };
+    onRapier.suspension.measure(onRapier.body, w.ground);
+    onPlane.suspension.measure(onPlane.body, plane);
+    compare();
+    settle(onRapier, w.ground, 1);
+    settle(onPlane, plane, 1);
+    compare();
+    // The springs carry the weight's component along the normal, m·g·cos(grade).
+    const total = onRapier.suspension.corners.reduce((a, c) => a + c.load, 0);
+    expect(total).toBeCloseTo((SEDAN.mass * GRAVITY) / k, -1);
+    expect(onRapier.body.position.z).toBeCloseTo(onPlane.body.position.z, 6);
   });
 });

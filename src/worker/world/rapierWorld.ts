@@ -217,14 +217,29 @@ export class RapierGround implements GroundQuery {
       this.target,
     );
     if (!hit) return false;
-    const info = this.colliders.get(hit.collider.handle);
+    let info = this.colliders.get(hit.collider.handle);
     if (!info) return false;
     const approx = this.approx;
     approx.x = originWorld.x + dirWorld.x * hit.timeOfImpact;
     approx.y = originWorld.y + dirWorld.y * hit.timeOfImpact;
     approx.z = originWorld.z + dirWorld.z * hit.timeOfImpact;
-    const triangle = info.locator.locate(approx);
-    if (triangle < 0) return false;
+    let triangle = info.locator.locate(approx);
+    if (triangle < 0) {
+      // Single precision can name the road for a point just past its edge (or the terrain for one
+      // just inside): road and terrain share the seam vertex for vertex, so the other ground
+      // meshes hold it. Take the one whose plane is closest in height (insertion order on a tie).
+      let bestGap = Infinity;
+      for (const [handle, other] of this.colliders) {
+        if (handle === hit.collider.handle) continue;
+        const t = other.locator.locate(approx);
+        if (t >= 0 && other.locator.lastGap < bestGap) {
+          bestGap = other.locator.lastGap;
+          triangle = t;
+          info = other;
+        }
+      }
+      if (triangle < 0) return false;
+    }
     const n = info.locator.normal(triangle, this.normal);
     // Top side only: the ray must come down onto the triangle's face.
     const approach = -(n.x * dirWorld.x + n.y * dirWorld.y + n.z * dirWorld.z);

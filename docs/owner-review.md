@@ -259,7 +259,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R13. Rapier world: object sizes, ground only for the wheels, surface by triangle
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #18 ·
-**PR:** (this PR)
+**PR:** #84
 
 - **Decided:** Rapier `@dimforge/rapier3d-compat` 0.21.0 (pinned; W4 chose Rapier) adds about
   1.65 MB gzip to the worker (4.4 MB raw: the WebAssembly is embedded as text, no CDN), well
@@ -271,7 +271,15 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   surface of the road triangle under it, the same one the renderer paints: exact at the start and
   end of a patch (the mesh has a row there), but across the road a patch edge follows the mesh's
   triangles (columns every 1/8 of the width) unless it lies on a column already (the centreline,
-  the quarter lines and the edges do).
+  the quarter lines and the edges do). A wheel on the road/terrain seam never loses the ground:
+  a hit counts up to 1 mm past a triangle's edge (an absolute distance, so it holds 13 km from
+  the origin as well as at it), and a hit Rapier names on the wrong side of the seam is looked
+  up in the other ground mesh. Known gap, for #19 and the renderer: a guard rail placed past the
+  paved edge stands on the road's plane extended, not on the terrain (the tiny scenario's rail,
+  1 m past the edge, has its foot inside the snowbank rise, so part of its 0.75 m is under the
+  snow). Harmless for the wheels, which ignore objects; #19 (the car body meeting the rail) and
+  whoever draws the rail should place it on the terrain height, or both keep the road plane, so
+  the collider and the picture agree.
 - **Alternatives:** the patch looked up from the exact station and offset of the hit (exact, but
   the physics could then disagree with what the driver sees by up to half a column); wheel rays
   that also hit objects (a car would drive up a guard rail); Rapier's non-compat package (the

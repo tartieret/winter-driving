@@ -18,8 +18,15 @@ import type { Vec3 } from '../../physics/types';
 /** Side of a grid cell, m. */
 export const LOCATOR_CELL = 4;
 
-/** Barycentric slack for a point on an edge, so rounding never leaves a hit between triangles. */
-const EDGE_SLACK = 1e-5;
+/**
+ * How far past a triangle's edge, in plan, a point still counts as on it, m. An absolute distance
+ * (not a barycentric fraction), so it holds as well 9 km from the origin as at it: there Rapier's
+ * single precision can report a hit up to about half a millimetre past the collider's edge (a
+ * float32 step at 8 to 16 km is 0.98 mm), and a wheel on the road/terrain seam must not miss.
+ * The extra strip extends the triangle's own plane by 1 mm: a height error under 0.1 mm even on
+ * a steep snowbank.
+ */
+export const EDGE_SLACK = 1e-3;
 
 /** Triangles whose plan area is under this, m², are (near) vertical: no ray hit uses them. */
 const MIN_PLAN_AREA = 1e-9;
@@ -94,23 +101,29 @@ export class TriangleLocator {
       zMin = Math.min(zMin, z);
       zMax = Math.max(zMax, z);
     }
-    out[0] = Math.floor(xMin / LOCATOR_CELL);
-    out[1] = Math.floor(xMax / LOCATOR_CELL);
-    out[2] = Math.floor(zMin / LOCATOR_CELL);
-    out[3] = Math.floor(zMax / LOCATOR_CELL);
+    // Widened by the edge slack, so a point just past an edge finds the triangle in its cell.
+    out[0] = Math.floor((xMin - EDGE_SLACK) / LOCATOR_CELL);
+    out[1] = Math.floor((xMax + EDGE_SLACK) / LOCATOR_CELL);
+    out[2] = Math.floor((zMin - EDGE_SLACK) / LOCATOR_CELL);
+    out[3] = Math.floor((zMax + EDGE_SLACK) / LOCATOR_CELL);
   }
 
   /**
    * The triangle holding a point in plan. Where several do (a road over another leg of itself,
-   * overlapping terrain ribbons), the one whose plane passes closest to the point's height.
+   * overlapping terrain ribbons), the one whose plane passes closest to the point's height. A point
+   * up to `EDGE_SLACK` past an edge in plan counts as on the triangle.
    *
-   * @returns the triangle index, or -1 when no triangle holds the point
+   * @returns the triangle index, or -1 when no triangle holds the point; `lastGap` is then the
+   *   vertical gap, m, between the point and that triangle's plane (Infinity on a miss)
    */
   locate(point: Vec3): number {
     const cell = this.cells.get(
       cellKey(Math.floor(point.x / LOCATOR_CELL), Math.floor(point.z / LOCATOR_CELL)),
     );
-    if (!cell) return -1;
+    if (!cell) {
+      this.lastGap = Infinity;
+      return -1;
+    }
     const p = this.positions;
     let best = -1;
     let bestGap = Infinity;
@@ -128,11 +141,16 @@ export class TriangleLocator {
       // Twice the signed plan area; the barycentric weights below divide by it, so either winding
       // works.
       const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
-      if (Math.abs(area) < 2 * MIN_PLAN_AREA) continue;
+      const absArea = Math.abs(area);
+      if (absArea < 2 * MIN_PLAN_AREA) continue;
       const u = ((bx - point.x) * (cz - point.z) - (cx - point.x) * (bz - point.z)) / area;
       const v = ((cx - point.x) * (az - point.z) - (ax - point.x) * (cz - point.z)) / area;
       const w = 1 - u - v;
-      if (u < -EDGE_SLACK || v < -EDGE_SLACK || w < -EDGE_SLACK) continue;
+      // A weight times twice the area over the opposite edge's length is the signed plan distance
+      // from that edge (negative outside): allow EDGE_SLACK metres outside each edge.
+      if (u * absArea < -EDGE_SLACK * Math.hypot(cx - bx, cz - bz)) continue;
+      if (v * absArea < -EDGE_SLACK * Math.hypot(ax - cx, az - cz)) continue;
+      if (w * absArea < -EDGE_SLACK * Math.hypot(bx - ax, bz - az)) continue;
       const height =
         u * (p[3 * a + 1] as number) + v * (p[3 * b + 1] as number) + w * (p[3 * c + 1] as number);
       const gap = Math.abs(height - point.y);
@@ -141,8 +159,12 @@ export class TriangleLocator {
         best = t;
       }
     }
+    this.lastGap = bestGap;
     return best;
   }
+
+  /** The vertical gap, m, between the last `locate` point and the triangle found (Infinity if none). */
+  lastGap = Infinity;
 
   /**
    * The unit normal of a triangle, from its winding (up for the meshes of src/scenarios).

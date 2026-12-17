@@ -7,7 +7,7 @@ import {
 } from '../../scenarios/geometry';
 import { tinyScenario } from '../../scenarios/examples/tiny';
 import type { Road } from '../../scenarios/types';
-import { TriangleLocator } from './triangleLocator';
+import { EDGE_SLACK, TriangleLocator } from './triangleLocator';
 
 /** A 4 m x 2 m quad at y = 0 as two triangles, counter-clockwise seen from above. */
 const quad = new TriangleLocator(
@@ -25,6 +25,27 @@ describe('TriangleLocator', () => {
 
   it('accepts a point on the shared edge', () => {
     expect([0, 1]).toContain(quad.locate({ x: -2, y: 0, z: -1 }));
+  });
+
+  it('allows the same absolute slack past an edge near and far from the origin', () => {
+    for (const [x0, z0] of [
+      [0, 0],
+      [9000, -9000],
+    ] as const) {
+      // A long, thin road-like strip: 7 m wide, 50 m long.
+      const strip = new TriangleLocator(
+        new Float32Array([x0, 0, z0, x0, 0, z0 - 50, x0 - 7, 0, z0, x0 - 7, 0, z0 - 50]),
+        new Uint32Array([0, 1, 3, 0, 3, 2]),
+      );
+      const at = (x: number): number => strip.locate({ x, y: 0, z: z0 - 25 });
+      expect(at(x0 + 0.5 * EDGE_SLACK)).toBe(0);
+      expect(at(x0 + 2 * EDGE_SLACK)).toBe(-1);
+      expect(at(x0 - 7 - 0.5 * EDGE_SLACK)).toBe(1);
+      expect(at(x0 - 7 - 2 * EDGE_SLACK)).toBe(-1);
+      expect(strip.lastGap).toBe(Infinity);
+      at(x0 - 3);
+      expect(strip.lastGap).toBe(0);
+    }
   });
 
   it('gives upward normals for counter-clockwise triangles', () => {

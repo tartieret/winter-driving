@@ -102,6 +102,8 @@ export function objectShapes(object: ScenarioObject, geometry: RoadGeometry): Ob
       ];
     }
     case 'guardRail': {
+      // Past the paved edge the rail stands on the road's plane extended, not on the terrain (the
+      // snowbank rises there): known gap for #19 and the renderer (docs/owner-review.md, R13).
       const span = object.stationEnd - object.stationStart;
       const pieces = Math.max(1, Math.ceil(span / GUARD_RAIL_PIECE));
       const shapes: ObjectShape[] = [];
