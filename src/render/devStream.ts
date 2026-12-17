@@ -1,11 +1,12 @@
 /**
  * A synthetic snapshot stream for the `?scene` development view: the sedan driving a steady
- * circle, generated without any physics. It only exercises the snapshot buffer, interpolation and
+ * circle, or along a scenario road, generated without any physics. It only exercises the snapshot buffer, interpolation and
  * cameras until the physics worker and the app shell exist. Not a model of anything: the drill
  * scenes always run the real physics.
  */
 import { orientationFromEuler, wrapAngle } from '../physics/frames';
 import type { PerWheel, VehicleState, WheelState } from '../physics/types';
+import { type RoadGeometry, roadSurfacePoint, sampleRoad } from '../scenarios/geometry';
 import type { SedanDimensions } from './sedan';
 
 /** Circle radius, m, and speed, m/s (about 29 km/h). The car circles to the left. */
@@ -90,5 +91,55 @@ export function circleDriveState(timeS: number, step: number, dims: SedanDimensi
       aids: { abs: true, tcs: true, esc: true },
     },
     collision: false,
+  };
+}
+
+/**
+ * The synthetic state at simulation time `timeS`: driving along `road` at `DEV_CIRCLE_SPEED`,
+ * `offset` m left of the centreline, from `startStation` to the road's end, then again from
+ * `startStation`. The body follows the road's heading, grade and bank, the CG `cgHeight` above
+ * the surface, the front wheels steered to the road's kinematic angle.
+ */
+export function roadDriveState(
+  timeS: number,
+  step: number,
+  dims: SedanDimensions,
+  road: RoadGeometry,
+  startStation: number,
+  offset: number,
+): VehicleState {
+  const speed = DEV_CIRCLE_SPEED;
+  const span = Math.max(road.length - startStation, 1);
+  const sample = sampleRoad(road, startStation + ((speed * timeS) % span));
+  const point = roadSurfacePoint(sample, offset);
+  const heading = wrapAngle(sample.heading);
+  const pitch = -Math.atan(sample.grade);
+  const roll = -sample.bank;
+  const yawRate = speed * sample.curvature;
+  const steerAngle = Math.atan(dims.wheelbase * sample.curvature);
+  const base = circleDriveState(timeS, step, dims);
+  const wheels = base.wheels.map((wheel, i) => ({
+    ...wheel,
+    steerAngle: i < 2 ? steerAngle : 0,
+  })) as unknown as PerWheel<WheelState>;
+  return {
+    ...base,
+    position: { x: point.x, y: point.y + dims.cgHeight, z: point.z },
+    orientation: orientationFromEuler(heading, pitch, roll),
+    velocityWorld: {
+      x: -speed * Math.sin(heading),
+      y: speed * sample.grade,
+      z: -speed * Math.cos(heading),
+    },
+    angularVelocityWorld: { x: 0, y: yawRate, z: 0 },
+    angularVelocity: { x: 0, y: 0, z: yawRate },
+    acceleration: { x: 0, y: speed * yawRate, z: 0 },
+    heading,
+    roll,
+    pitch,
+    yawRateTarget: yawRate,
+    steeringWheelAngle: steerAngle * 15,
+    roadWheelAngle: steerAngle,
+    wheels,
   };
 }

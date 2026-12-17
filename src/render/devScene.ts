@@ -1,13 +1,16 @@
 /**
- * Development view of the scene, behind the `?scene` URL flag (src/main.ts): the sedan driving a
- * circle on the snow from a synthetic 60 Hz snapshot stream (./devStream, no physics), drawn
- * through the snapshot buffer and the cameras, as the app will draw the worker's snapshots.
+ * Development view of the scene, behind the `?scene` URL flag (src/main.ts): the tiny example
+ * scenario's road and terrain, and the sedan driving along the road from the scenario's start
+ * from a synthetic 60 Hz snapshot stream (./devStream, no physics), drawn through the snapshot
+ * buffer and the cameras, as the app will draw the worker's snapshots.
  *
  * Keys: C cycles the camera (driver, chase, top-down), [ and ] narrow and widen the field of view.
  * URL parameters: `quality=low|medium|high` picks a preset, `camera=driver|chase|topDown` the
- * first camera. The app shell replaces this view.
+ * first camera, `station=120` where along the road the drive starts. The app shell replaces this
+ * view.
  */
-import { CylinderGeometry, InstancedMesh, MeshLambertMaterial, Object3D } from 'three';
+import { tinyScenario } from '../scenarios/examples/tiny';
+import { buildRoadGeometry } from '../scenarios/geometry';
 import { PROTOCOL_VERSION, type SnapshotMessage } from '../worker/protocol';
 import { encodeVehicleState } from '../worker/stateCodec';
 import {
@@ -17,7 +20,7 @@ import {
   nextCameraMode,
   parseCameraMode,
 } from './cameras';
-import { DEV_CIRCLE_RADIUS, circleDriveState } from './devStream';
+import { roadDriveState } from './devStream';
 import { SnapshotBuffer, SNAPSHOT_INTERVAL_S } from './interpolation';
 import { DEFAULT_QUALITY_PRESET, parseQualityPreset, renderSettingsFor } from './quality';
 import {
@@ -26,37 +29,12 @@ import {
   createRenderer,
   createWinterScene,
   focusSunOn,
-  type WinterScene,
 } from './scene';
+import { createScenarioWorld } from './roadMesh';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
 /** Field of view change per key press, degrees. */
 const FOV_STEP_DEG = 5;
-
-/** Marker posts along both edges of the circle, so the motion reads on plain snow. */
-function addCircleMarkers(winter: WinterScene): void {
-  const perRing = 36;
-  const radii = [DEV_CIRCLE_RADIUS - 4, DEV_CIRCLE_RADIUS + 4];
-  const height = 1;
-  const posts = new InstancedMesh(
-    new CylinderGeometry(0.06, 0.06, height, 6),
-    new MeshLambertMaterial({ color: 0x3b4650 }),
-    perRing * radii.length,
-  );
-  const dummy = new Object3D();
-  let index = 0;
-  for (const radius of radii) {
-    for (let i = 0; i < perRing; i++) {
-      const angle = (i / perRing) * 2 * Math.PI;
-      dummy.position.set(radius * Math.cos(angle), height / 2, radius * Math.sin(angle));
-      dummy.updateMatrix();
-      posts.setMatrixAt(index++, dummy.matrix);
-    }
-  }
-  posts.castShadow = true;
-  posts.name = 'dev-markers';
-  winter.scene.add(posts);
-}
 
 export function startDevScene(host: HTMLElement, search: string): void {
   const params = new URLSearchParams(search);
@@ -85,9 +63,25 @@ export function startDevScene(host: HTMLElement, search: string): void {
 
   const winter = createWinterScene();
   const dims = GENERIC_SEDAN_DIMENSIONS;
+  const world = createScenarioWorld(tinyScenario);
+  winter.scene.add(world.group);
+  // The placeholder ground stays as a far snowfield, just under the lowest terrain.
+  winter.ground.position.y = world.minY - 0.5;
+
+  // The synthetic car drives the start road from the scenario's start (or `station`), at the
+  // start's offset, along the road's heading, grade and bank.
+  const start = tinyScenario.start;
+  const startRoad = tinyScenario.roads.find((road) => road.id === start.road);
+  if (!startRoad) throw new Error(`no road "${start.road}"`);
+  const road = buildRoadGeometry(startRoad);
+  const stationParam = Number(params.get('station') ?? Number.NaN);
+  const startStation = Math.min(
+    Math.max(Number.isFinite(stationParam) ? stationParam : start.station, 0),
+    road.length,
+  );
+
   const car = new SedanModel(dims);
   winter.scene.add(car.root, car.contactShadow);
-  addCircleMarkers(winter);
 
   const settings = renderSettingsFor(preset, window.devicePixelRatio);
   applySceneSettings(winter, settings);
@@ -135,7 +129,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
   const startMs = performance.now();
   const post = (): void => {
     const step = Math.floor(performance.now() - startMs);
-    const state = circleDriveState(step / 1000, step, dims);
+    const state = roadDriveState(step / 1000, step, dims, road, startStation, start.offset);
     const message: SnapshotMessage = {
       type: 'snapshot',
       v: PROTOCOL_VERSION,

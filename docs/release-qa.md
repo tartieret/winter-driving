@@ -16,6 +16,26 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Keyboard and gamepad feel** (#76, once the HUD and a drill are wired in). On the
+  keyboard: tap and hold left and right at low speed and at 100 km/h; the steering should ramp
+  smoothly to full lock (low speed) or a quarter of lock (100 km/h) and return to centre without a
+  snap; the HUD should show the requested and the actual steering and pedals; Shift should hold the
+  pedals at half. Switch to another window while holding a key: the car must not keep steering or
+  accelerating, with the keys or the pad. Typing in a text field and browser shortcuts (Ctrl, Cmd,
+  Alt) must work as usual; on macOS, pressing Cmd releases the driving keys. With a pad connected
+  and left untouched, the keyboard must still drive. With a real Xbox and a PlayStation pad: the
+  car should not drift with the stick released (dead zone), small stick and trigger movements
+  should give fine control, a slow squeeze of a trigger after using the keyboard should drive the
+  car, and a full flick of the stick should turn the wheel visibly but not instantly (720°/s).
+  Why: smoothing rates and the curve are calibration values (owner review R4) that only a driver
+  can judge.
+
+- **Road and terrain (#29, PR #81).** Open `/?scene`, `/?scene&station=60` and `/?scene&station=150` in
+  Chrome, Firefox and Safari on a laptop with integrated graphics. Check the road meets the snow
+  along both edges with no gap or flicker, the yellow centre dashes show only in patches on the
+  snowy part and clearly on the dry start, the snowbanks read as low ridges beside the road, and the
+  road surface does not shimmer badly at a distance. Why: headless tests use software WebGL and
+  cannot judge texture filtering or the look on real GPUs.
 - **Scene and sedan (#28, PR #77).** Open `/?scene`, then `/?scene&quality=low` and
   `/?scene&quality=high`, on a laptop with integrated graphics in Chrome, Firefox and Safari. Check
   the car sits on the snow with all four tires touching, the front wheels steer and all four turn,
@@ -23,7 +43,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
   software WebGL and cannot judge the look or the frame rate on real GPUs.
 - **Cameras and smooth motion (#30).** Open `/?scene` on a laptop and on a 120 Hz or 144 Hz screen
   if one is available, in Chrome, Firefox and Safari. Press C to cycle driver, chase and top-down,
-  and [ and ] to change the field of view. Check for each camera: the car and the marker posts
+  and [ and ] to change the field of view. Check for each camera: the car and the road edges
   move without stutter or judder; the driver view sits in the left seat, the horizon stays level
   and the hood stays still; the chase view follows without lag that feels sluggish or sway that
   feels queasy; five minutes in the driver and chase views cause no discomfort or motion
