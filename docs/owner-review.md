@@ -256,6 +256,33 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change those constants; the terrain shape also changes the collider (#18), so
   physics tests that drive off the road may need new expected values.
 
+### R13. Rapier world: object sizes, ground only for the wheels, surface by triangle
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #18 ·
+**PR:** (this PR)
+
+- **Decided:** Rapier `@dimforge/rapier3d-compat` 0.21.0 (pinned; W4 chose Rapier) adds about
+  1.65 MB gzip to the worker (4.4 MB raw: the WebAssembly is embedded as text, no CDN), well
+  inside the 10 MB budget of spec 10. The wheel rays see only the road and the terrain: a wheel
+  never climbs onto a cone, a stopped car or a guard rail (the car body meets those, #19). The
+  objects are typical real sizes: a 71 cm highway cone (18 cm base radius), a stopped car as a
+  4.8 x 1.85 x 1.45 m box, a guard rail 0.75 m high and 0.2 m thick as a chain of boxes at most
+  2 m long; each sits flat on the road, following its grade and bank. A wheel reports the
+  surface of the road triangle under it, the same one the renderer paints: exact at the start and
+  end of a patch (the mesh has a row there), but across the road a patch edge follows the mesh's
+  triangles (columns every 1/8 of the width) unless it lies on a column already (the centreline,
+  the quarter lines and the edges do).
+- **Alternatives:** the patch looked up from the exact station and offset of the hit (exact, but
+  the physics could then disagree with what the driver sees by up to half a column); wheel rays
+  that also hit objects (a car would drive up a guard rail); Rapier's non-compat package (the
+  WebAssembly as a separate file, somewhat smaller, but loaded with a fetch and a bundler
+  plugin).
+- **Why:** what the driver sees is what the tires feel; objects are obstacles, not ground.
+- **Where:** `src/worker/world/objects.ts` (`CONE_SIZE`, `STOPPED_CAR_SIZE`, `GUARD_RAIL_SIZE`,
+  `GUARD_RAIL_PIECE`), `src/worker/world/rapierWorld.ts` (`GROUP_GROUND`, `RapierGround`).
+- **To reverse:** change the size constants; for exact lateral patch edges, have drill data put
+  patch edges on mesh columns, or look the patch up from the hit's station and offset.
+
 ## Blocked
 
 ### B1. Hosting for the public site
