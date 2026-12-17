@@ -1,0 +1,55 @@
+{
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "teammateMode": "in-process",
+  "permissions": {
+    "allow": [
+      "Bash(gh auth status)",
+      "Bash(gh repo view)",
+      "Bash(gh pr list)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh issue list)",
+      "Bash(gh issue view *)",
+      "Bash(gh run list)",
+      "Bash(gh run view *)",
+      "Bash(git status)",
+      "Bash(git status --short)",
+      "Bash(git diff)",
+      "Bash(git diff --stat)",
+      "Bash(git log --oneline -20)",
+      "Bash(git branch --show-current)",
+      "Bash(git rev-parse --show-toplevel)",
+      "Bash(git worktree list)",
+      "Bash(git fetch origin)",
+      "Bash(git fetch origin main)",
+      "Bash(git fetch origin feat/mvp)",
+      "Bash(pwd)"
+    ],
+    "deny": [
+      "Bash(gh auth token*)",
+      "Bash(gh auth status *-t*)",
+      "Bash(gh auth status *--show-token*)",
+      "Bash(gh repo edit*)",
+      "Bash(gh repo delete*)",
+      "Bash(gh repo rename*)",
+      "Bash(gh secret*)",
+      "Bash(gh variable*)",
+      "Bash(gh release*)",
+      "Bash(git push origin main*)",
+      "Bash(git push origin HEAD:main*)",
+      "Bash(git push origin feat/mvp*)",
+      "Bash(git push origin HEAD:feat/mvp*)",
+      "Bash(git push origin +*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push --force-with-lease*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(wrangler*)",
+      "Bash(npx wrangler*)"
+    ]
+  }
+}

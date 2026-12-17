@@ -1,0 +1,69 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  # A draft pull request runs nothing: its jobs are skipped until it is marked ready for review
+  # (ready_for_review), then every push to it runs them. A skipped job reports as passed, so a PR
+  # is only ready to merge once the run that followed "Ready for review" has passed.
+  # Pushes to an integration branch (feat/...) run no CI: each merge into it was tested by its PR.
+  # Add each project's integration branch here (docs/workflow.md, section 14).
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main, feat/mvp]
+  # Any branch, by hand: `gh workflow run ci.yml --ref feat/mvp`
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, typecheck, test, build
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Until the setup issue adds package.json, there is nothing to check: the job passes
+      - name: Check for package.json
+        id: pkg
+        run: |
+          if [ -f package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No package.json yet: skipping the checks." >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.pkg.outputs.present == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        if: steps.pkg.outputs.present == 'true'
+        run: npm ci
+
+      - name: Lint
+        if: steps.pkg.outputs.present == 'true'
+        run: npm run lint
+
+      - name: Typecheck
+        if: steps.pkg.outputs.present == 'true'
+        run: npm run typecheck
+
+      - name: Test (unit and physics validation)
+        if: steps.pkg.outputs.present == 'true'
+        run: npm test
+
+      - name: Build
+        if: steps.pkg.outputs.present == 'true'
+        run: npm run build
