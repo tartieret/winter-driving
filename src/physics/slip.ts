@@ -90,20 +90,31 @@
  * fades smoothly (zero slope at both ends) and is 0 from 0.5 m/s up, so it leaves normal driving
  * untouched. The damped slips are clamped to the same bounds as the states.
  *
- * **How the assembly uses this (#13, #14).** Each step, per wheel: compute Vx, Vy with
- * `wheelCentreVelocity` from the current body velocities and steer angle, and the wheel load Fz;
- * call `stepTireSlip` with them, the current spin rate, the surface under the wheel and a
- * caller-owned `RelaxationLengths`; call `lowSpeedSlip` with the same inputs and that
- * `RelaxationLengths`; feed its `kappa` and `alpha` to `computeTireForces`; then integrate the
- * wheel spin and the body with those forces. Using the slip states advanced with the current
- * velocities and then forces from them makes the tire spring symplectic Euler, stable for the
- * tire-on-wheel mode (about 190 rad/s, 0.19 rad per step). `WheelState.slipRatio` and `slipAngle`
- * report the states κ' and α' (not the damped slips, which equal them from 0.5 m/s up). The
- * damping also acts on the wheel spin: its rate on a wheel is τ·Cc against the wheel's equivalent
- * mass I/R², so `lowSpeedSlipDampingTime` is kept small enough (see sedan.ts) that an explicit
- * wheel update stays non-oscillating; a wheel model that integrates spin implicitly can use
- * dκ/dω = w·τ·R/σx0. A wheel off the ground (Fz ≤ 0) has no deflection: `stepTireSlip` zeroes its
- * states. Reset them with `resetTransientSlip` when the car is placed (scenario start, reset).
+ * **How the assembly uses this (#13, #14; src/physics/vehicle.ts).** Each step, per wheel:
+ * compute Vx, Vy of the wheel centre in the wheel frame from the current body velocities and steer
+ * angle, and the wheel load Fz; call `carryCarcassDeflection`, then `stepTireSlip` with them, the
+ * current spin rate, the surface under the wheel and a caller-owned `RelaxationLengths`; call
+ * `lowSpeedSlip` with the same inputs and that `RelaxationLengths`; feed its `kappa` and `alpha` to
+ * `computeTireForces`; then integrate the wheel spin and the body with those forces. Using the
+ * slip states advanced with the current velocities and then forces from them makes the tire
+ * spring symplectic Euler, stable for the tire-on-wheel mode (about 190 rad/s, 0.19 rad per step).
+ * `WheelState.slipRatio` and `slipAngle` report the states κ' and α' (not the damped slips, which
+ * equal them from 0.5 m/s up). The damping also acts on the wheel spin: through dκ/dω =
+ * w·τ·R/σx0 it is a rotary damper of rate Cc,x·w·τ·R² on the wheel (`lowSpeedSpinDampingRate`).
+ * Integrated explicitly, its decay factor per step is that rate times dt over the wheel's inertia
+ * (0.97 for the rear wheel at 1 ms, 1.94 at 2 ms, where a free wheel would flip its spin every
+ * step), so the vehicle passes it to the wheel update, which treats it implicitly (../drivetrain).
+ * A wheel off the ground (Fz ≤ 0) has no deflection: `stepTireSlip` zeroes its states. Reset them
+ * with `resetTransientSlip` when the car is placed (scenario start, reset).
+ *
+ * **Load changes.** The states are slips, and the force they give scales with the load D(Fz) and
+ * the surface's slope, while a real carcass at a given deflection pushes with Cc·u whatever the
+ * load. Left alone, a load that swings (the suspension working, a car rocking on a slope) would
+ * move the rest point of the tire spring every step and pump energy into it (a braked car on a
+ * slope crept at 2 to 4 mm/s with the load swinging ±20 to 40 %, PR #85 review).
+ * `carryCarcassDeflection`, called before `stepTireSlip`, rescales the states so the deflection,
+ * and so the force, carries over (the linear, small-slip form σ0·s of the deflection; exact at
+ * small slip, where it matters, and second order in the slip elsewhere).
  *
  * Non-finite inputs (NaN, ±Infinity) are not hidden: they give non-finite states, which the
  * physics worker (#20) detects in the state it publishes, as the tire model's doc explains.
@@ -232,6 +243,62 @@ export function relaxationLengths(
 }
 
 /**
+ * Carries the carcass deflection across a change of load or surface (see the module doc, "Load
+ * changes"). On the rising side of the curve the states hold a deflection, u ≈ σ0·s in each
+ * direction (σ0 the zero-slip relaxation length), and a carcass at a given deflection pushes with
+ * Cc·u whatever the load. So when the load or surface under the tire changes, the states are
+ * scaled by σ0(before)/σ0(now), which keeps u and the force. If the new load cannot hold that
+ * force (the scaled normalised slip passes 1), the patch slides: the states stop at the peak, in
+ * the same direction. States past the peak (a slide) hold a kinematic slip, not a deflection, and
+ * are left as they are. Allocation-free.
+ *
+ * Call it once per step, before `stepTireSlip`, with the `RelaxationLengths` that `stepTireSlip`
+ * filled on the previous step (their σx0 and σy0 are the "before"). States that are zero (a reset,
+ * a wheel that was off the ground) are unchanged, so lengths left at their initial floor are safe.
+ *
+ * @param state the wheel's transient slip states, updated in place
+ * @param surface the surface under the tire this step
+ * @param Fz vertical load this step, N; ≤ 0 leaves the states (`stepTireSlip` zeroes them)
+ * @param Fz0 reference (static corner) load, N, > 0
+ * @param carcassLong longitudinal carcass stiffness Cc,x, N/m, > 0
+ * @param carcassLat lateral carcass stiffness Cc,y, N/m, > 0
+ * @param previous the relaxation lengths of the previous step (read only)
+ * @returns `state`
+ */
+export function carryCarcassDeflection(
+  state: TransientSlip,
+  surface: SurfaceParams,
+  Fz: number,
+  Fz0: number,
+  carcassLong: number,
+  carcassLat: number,
+  previous: Readonly<RelaxationLengths>,
+): TransientSlip {
+  if (!(Fz > 0)) return state;
+  const kappaPeak = surface.longitudinalPeakSlip;
+  const alphaPeak = surface.lateralPeakSlipAngle;
+  const s = Math.hypot(state.kappa / kappaPeak, state.alpha / alphaPeak);
+  // No deflection, a slide (kinematic slip), or a non-finite state (left for the worker to see).
+  if (!(s > 0) || s > 1) return state;
+  const D = frictionCoefficient(surface, Fz, Fz0) * Fz;
+  const lon = surface.longitudinal;
+  const lat = surface.lateral;
+  const sigmaX0 = floorSigma((lon.B * lon.C * D) / carcassLong);
+  const sigmaY0 = floorSigma((lat.B * lat.C * D) / carcassLat);
+  if (sigmaX0 === previous.sigmaX0 && sigmaY0 === previous.sigmaY0) return state;
+  let kappa = (state.kappa * previous.sigmaX0) / sigmaX0;
+  let alpha = (state.alpha * previous.sigmaY0) / sigmaY0;
+  const scaled = Math.hypot(kappa / kappaPeak, alpha / alphaPeak);
+  if (scaled > 1) {
+    kappa /= scaled;
+    alpha /= scaled;
+  }
+  state.kappa = clamp(kappa, KAPPA_MIN, KAPPA_MAX);
+  state.alpha = clamp(alpha, -ALPHA_MAX, ALPHA_MAX);
+  return state;
+}
+
+/**
  * One exact step of σ·ds/dt + |Vx|·s = u with u held over the step (see the module doc).
  *
  * @param s the state at the start of the step
@@ -318,9 +385,10 @@ function unloadSlide(
   const s = Math.hypot(sx, sy);
   if (!(s > 1) || !Number.isFinite(s)) return;
   // Rate of change of s from the motion alone (the relaxation term only pulls toward the slide's
-  // own steady slip): negative when the motion unloads the tire.
-  const rate =
-    sx * (ux / (lengths.sigmaX0 * kappaPeak)) + sy * (uy / (lengths.sigmaY0 * alphaPeak));
+  // own steady slip): negative when the motion unloads the tire. Each component moves at u/σ with
+  // the relaxation length of the current state (past the peak both are near `SIGMA_MIN`), so the
+  // test follows the direction in which s actually moves in a combined slide.
+  const rate = sx * (ux / (lengths.sigmaX * kappaPeak)) + sy * (uy / (lengths.sigmaY * alphaPeak));
   if (!(rate < 0)) return;
   const cx = sx / s;
   const cy = sy / s;
@@ -400,6 +468,29 @@ export function lowSpeedDampingWeight(Vx: number): number {
   const speed = Math.abs(Vx);
   if (speed >= LOW_SPEED_DAMPING_SPEED) return 0; // NaN falls through and stays NaN
   return 0.5 * (1 + Math.cos((Math.PI * speed) / LOW_SPEED_DAMPING_SPEED));
+}
+
+/**
+ * Rate of the rotary damper the low-speed damping puts on a wheel's spin, N·m·s/rad: the change of
+ * the tire's longitudinal force with the spin, dFx/dω = C_Fκ·w·τ·R/σx0 = Cc,x·w·τ·R, times the
+ * radius (see the module doc). 0 from 0.5 m/s up and off the ground. The wheel update integrates
+ * it implicitly, so a free wheel settles without chatter at any step.
+ *
+ * @param Vx wheel centre longitudinal velocity, m/s
+ * @param R rolling radius, m
+ * @param carcassLong longitudinal carcass stiffness Cc,x, N/m
+ * @param dampingTime low-speed damping time constant τ, s
+ * @param Fz vertical load, N; ≤ 0 gives 0
+ */
+export function lowSpeedSpinDampingRate(
+  Vx: number,
+  R: number,
+  carcassLong: number,
+  dampingTime: number,
+  Fz: number,
+): number {
+  if (!(Fz > 0)) return 0;
+  return carcassLong * lowSpeedDampingWeight(Vx) * dampingTime * R * R;
 }
 
 /**
