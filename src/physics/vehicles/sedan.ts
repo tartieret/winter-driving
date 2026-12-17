@@ -83,8 +83,15 @@ export const SEDAN: Readonly<VehicleParams> = {
   // (estimate, calibration) A 6-speed automatic (spec 4.4): about 55 km/h at the limiter in first.
   gearRatios: [4.46, 2.51, 1.56, 1.14, 0.85, 0.67],
   finalDriveRatio: 3.32, // (estimate, calibration)
-  shiftUpRpm: 5800, // (estimate, calibration)
-  shiftDownRpm: 1500, // (estimate, calibration)
+  // Shift schedule (estimate, calibration): up at 3000 rpm with the throttle closed rising to 5800 at
+  // full throttle, down at 1500 rpm rising to 3000 (kickdown). Every upshift lands above the
+  // downshift point of the new gear at the same throttle, with the largest ratio step (1.78, first
+  // to second) and a margin of at least 5 %, so the gearbox never hunts at a steady speed
+  // (`validateShiftSchedule` in ../drivetrain checks it; owner-review R12).
+  shiftUpRpm: 5800,
+  shiftDownRpm: 1500,
+  shiftUpRpmClosedThrottle: 3000,
+  shiftDownRpmFullThrottle: 3000,
   // (estimate, calibration) Crankshaft, flywheel and clutch of a 2 L four-cylinder.
   engineInertia: 0.15,
   // (estimate, calibration) Friction and pumping losses with the throttle closed, about 8 % of
@@ -97,8 +104,16 @@ export const SEDAN: Readonly<VehicleParams> = {
   clutchLockRpm: 1800,
   // (estimate, calibration) 1.5 times the peak engine torque: it never slips once locked.
   clutchTorqueCapacity: 300,
+  // (estimate, calibration) At full pedal the clutch takes up drive from 3000 rpm, so a full-throttle
+  // launch pulls away near 3500 rpm, close to the torque peak; at 0.3 pedal near 1800 rpm.
+  clutchLaunchRpmRise: 2000,
+  // (estimate, calibration) At 0.3 pedal: about 60 % of full-throttle torque at 1200 rpm, 30 % at
+  // 4000 rpm, 22 % at 6000 rpm, as a throttled engine fills its cylinders well only at low speed.
+  partThrottleReferenceRpm: 4000,
   // (estimate, calibration) Torque interruption of a conventional automatic's shift.
   shiftTime: 0.3,
+  // (estimate, calibration) Long enough to stop 1-2-1-2 cycling on a 7 to 8 % climb at a steady pedal.
+  minTimeInGear: 5,
   drivenAxle: 'front', // open front differential (spec 4.4)
 
   brakeTorqueMaxFront: 1700, // N·m per wheel (spec 4.4, calibration)

@@ -53,6 +53,17 @@ the checks under `Unreleased`, then rename that heading to the release version.
   in `src/render/cameras.ts`, R10) or lower the cowl in `src/render/sedan.ts`. Why: tests check
   the interpolation and camera placement, not how the motion feels on real displays.
 
+- **Pulling away and gear changes (#13, once the vehicle model and a drill are wired in).** On dry
+  asphalt and on snow, pull away gently and at full throttle, on the flat and up the 8 % grade at
+  light throttle (spec 11 V10), climb a 7 % grade at a steady pedal, cruise at 50 and 90 km/h,
+  then brake to a stop. Check the engine sound or rev display rises smoothly while the clutch takes
+  up, the shifts come at sensible moments, the car never shifts back and forth at a steady speed or
+  on the climb, and the engine settles at idle when stopped. With ABS off on snow, brake hard
+  enough to lock the wheels from 50 and 90 km/h and release: the car steers again at once, there
+  is no jolt as the clutch takes up again, and the rev display never passes the limiter. Why: the
+  shift schedule, launch clutch and rev-match are calibration values (owner review R12) that only
+  a driver can judge.
+
 - **Stored progress and clear my data (#50, once the menus use it).** In Chrome, Firefox and
   Safari: change a setting, finish a drill, reload, and check the setting, the best score and the
   last replay are still there; press "clear my data", reload, and check all three are gone (DevTools,

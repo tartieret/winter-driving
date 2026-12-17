@@ -106,10 +106,20 @@ export interface VehicleParams {
   gearRatios: readonly number[];
   /** Final drive ratio, dimensionless. */
   finalDriveRatio: number;
-  /** Automatic gearbox: shift up above this engine speed, rpm. */
+  /**
+   * Automatic gearbox: shift up above this engine speed at full throttle, rpm. The upshift point
+   * falls linearly with the throttle to `shiftUpRpmClosedThrottle` with the throttle closed.
+   */
   shiftUpRpm: number;
-  /** Automatic gearbox: shift down below this engine speed, rpm. */
+  /**
+   * Automatic gearbox: shift down below this engine speed with the throttle closed, rpm. The
+   * downshift point rises linearly with the throttle to `shiftDownRpmFullThrottle` (kickdown).
+   */
   shiftDownRpm: number;
+  /** Automatic gearbox: shift up above this engine speed with the throttle closed, rpm. */
+  shiftUpRpmClosedThrottle: number;
+  /** Automatic gearbox: shift down below this engine speed at full throttle (kickdown), rpm. */
+  shiftDownRpmFullThrottle: number;
   /**
    * Spin inertia of the engine's rotating parts (crankshaft, flywheel, clutch input), kg·m², about
    * the crankshaft. The drivetrain reflects it to the driven wheels through the engaged gear.
@@ -124,7 +134,8 @@ export interface VehicleParams {
   engineDragTorqueAtRevLimit: number;
   /**
    * Launch clutch (no torque converter, spec 4.4): engine speed at which the clutch starts to take
-   * up drive when pulling away, rpm. Below it the clutch transmits nothing.
+   * up drive when pulling away with the pedal barely pressed, rpm (raised with the pedal by
+   * `clutchLaunchRpmRise`). Below it the clutch transmits nothing.
    */
   clutchEngageRpm: number;
   /**
@@ -135,8 +146,28 @@ export interface VehicleParams {
   clutchLockRpm: number;
   /** Largest torque the launch clutch transmits, N·m, at the crankshaft. */
   clutchTorqueCapacity: number;
+  /**
+   * Rise of the launch clutch's engagement and lock speeds at full pedal, rpm, linear in the pedal:
+   * a gentle launch takes up drive just above idle, a full-throttle launch lets the engine rev
+   * toward its torque peak first (an automatic's launch map). Rolling, a locked clutch also holds
+   * on the gearbox input speed (`clutchEngageRpm` to `clutchLockRpm`), whatever the pedal; an open
+   * one with the engine below the gearbox speed is closed by a rev-match (../drivetrain).
+   */
+  clutchLaunchRpmRise: number;
+  /**
+   * Engine speed at which part-throttle torque is the pedal's share of full-throttle torque, rpm.
+   * Below it a part-open throttle already gives a larger share (the cylinders fill at low speed),
+   * above it a smaller one.
+   */
+  partThrottleReferenceRpm: number;
   /** Time a gear change takes, s, during which no drive torque reaches the wheels. */
   shiftTime: number;
+  /**
+   * Shortest time in a gear before the gearbox reverses its last shift, s (a downshift after an
+   * upshift or the other way round), unless the engine would fall below the closed-throttle
+   * downshift point or past the upshift point. Stops 1-2-1-2 cycling on a steady climb.
+   */
+  minTimeInGear: number;
   /** Driven axle. The MVP sedan has an open front differential. */
   drivenAxle: 'front' | 'rear';
 
