@@ -10,4 +10,10 @@ if (app) {
       startDevScene(app, window.location.search);
     });
   }
+  // Development check of the physics worker's real step rate (tests/e2e/worker.spec.ts).
+  if (new URLSearchParams(window.location.search).has('worker')) {
+    void import('./worker/devRateCheck').then(({ startWorkerRateCheck }) => {
+      startWorkerRateCheck(app, window.location.search);
+    });
+  }
 }

@@ -1,0 +1,405 @@
+import { describe, expect, it } from 'vitest';
+import { decodeReplay, inputAtStep, type ReplayRecord } from '../coach/replay';
+import type { GroundHit, GroundQuery } from '../physics/ground';
+import type { DriverInput, Vec3 } from '../physics/types';
+import { stepVehicle, VEHICLE_STEP } from '../physics/vehicle';
+import { SEDAN } from '../physics/vehicles/sedan';
+import { tinyScenario } from '../scenarios/examples/tiny';
+import type { Scenario } from '../scenarios/types';
+import { rateCheckScenario } from './devRateCheck';
+import {
+  createDriverAids,
+  PhysicsLoop,
+  RECORD_LIMIT_REASON,
+  type LoopWorld,
+  type PhysicsLoopOptions,
+} from './loop';
+import { placeVehicle, vehicleStartOnRoad } from './placement';
+import { isWorkerToMainMessage, PROTOCOL_VERSION, type WorkerToMainMessage } from './protocol';
+import { snapshotCount } from './recorder';
+import { decodeVehicleState, encodeVehicleState } from './stateCodec';
+import { createRapierWorld } from './world/rapierWorld';
+
+interface Posted {
+  message: WorkerToMainMessage;
+  transfer: Transferable[];
+}
+
+function scenarioWith(change: (s: Scenario) => void): Scenario {
+  const s = structuredClone(tinyScenario);
+  change(s);
+  return s;
+}
+
+/** A loop on a fake clock, with everything it posts. */
+function harness(options: Partial<PhysicsLoopOptions> = {}) {
+  let now = 50_000;
+  const posted: Posted[] = [];
+  const loop = new PhysicsLoop({
+    now: () => now,
+    post: (message, transfer) => posted.push({ message, transfer }),
+    replayPrecision: 8,
+    ...options,
+  });
+  const send = (type: string, fields: Record<string, unknown> = {}) =>
+    loop.handle({ type, v: PROTOCOL_VERSION, ...fields });
+  return {
+    loop,
+    posted,
+    send,
+    /** Moves the clock by `ms` and ticks once. */
+    advance(ms: number): void {
+      now += ms;
+      loop.tick();
+    },
+    /** Ticks every `interval` ms for `ms` ms. */
+    run(ms: number, interval = 4): void {
+      for (let t = 0; t < ms; t += interval) {
+        now += Math.min(interval, ms - t);
+        loop.tick();
+      }
+    },
+    messages<T extends WorkerToMainMessage['type']>(type: T) {
+      return posted
+        .map((p) => p.message)
+        .filter((m): m is Extract<WorkerToMainMessage, { type: T }> => m.type === type);
+    },
+    take(): Posted[] {
+      return posted.splice(0, posted.length);
+    },
+  };
+}
+
+type Harness = ReturnType<typeof harness>;
+
+async function loaded(scenario: Scenario = tinyScenario, options = {}): Promise<Harness> {
+  const h = harness(options);
+  await h.send('init');
+  await h.send('loadScenario', { scenario, runId: 1 });
+  return h;
+}
+
+const input = (fields: Partial<DriverInput> = {}): DriverInput => ({
+  steer: 0,
+  throttle: 0,
+  brake: 0,
+  handbrake: false,
+  aids: { abs: true, tcs: true, esc: true },
+  ...fields,
+});
+
+function replayOf(h: Harness): ReplayRecord {
+  const replays = h.messages('replay');
+  expect(replays.length).toBe(1);
+  const result = decodeReplay((replays[0] as { record: ArrayBuffer }).record);
+  if (!result.ok) throw new Error(result.error.message);
+  return result.record;
+}
+
+describe('PhysicsLoop: protocol', () => {
+  it('answers init with ready and refuses other messages before it', async () => {
+    const h = harness();
+    await h.send('start');
+    await h.send('input', { input: input(), sampledAtMs: 1 });
+    await h.send('pause');
+    await h.send('init');
+    expect(h.posted.map((p) => p.message.type)).toEqual(['error', 'ready']);
+    expect(h.posted[0]?.message).toMatchObject({ code: 'notReady' });
+  });
+
+  it('reports bad messages and other protocol versions', async () => {
+    const h = harness();
+    await h.loop.handle({ type: 'start', v: PROTOCOL_VERSION + 1 });
+    await h.loop.handle({ type: 'warp' });
+    await h.loop.handle(null);
+    expect(h.messages('error').map((m) => m.code)).toEqual([
+      'versionMismatch',
+      'badMessage',
+      'badMessage',
+    ]);
+  });
+
+  it('posts one start-state snapshot after loadScenario, with the runId, then waits', async () => {
+    const h = await loaded();
+    const snaps = h.messages('snapshot');
+    expect(snaps.length).toBe(1);
+    expect(snaps[0]).toMatchObject({ runId: 1, step: 0, time: 0 });
+    expect(h.loop.phase).toBe('waiting');
+    // Nothing runs before start, however long the wait.
+    h.run(500);
+    expect(h.messages('snapshot').length).toBe(1);
+  });
+
+  it('places the car at the start state, settled on the road', async () => {
+    const h = await loaded();
+    const snap = h.messages('snapshot')[0] as { state: ArrayBuffer };
+    const state = decodeVehicleState(snap.state);
+    const world = await createRapierWorld(tinyScenario);
+    const start = vehicleStartOnRoad(tinyScenario.start, world.geometries, SEDAN.cgHeight);
+    world.free();
+    expect(state.position.x).toBeCloseTo(start.position.x, 6);
+    expect(state.position.z).toBeCloseTo(start.position.z, 6);
+    expect(state.position.y).toBeGreaterThan(0.3);
+    expect(state.position.y).toBeLessThan(SEDAN.cgHeight + 0.01);
+    expect(state.heading).toBeCloseTo(start.heading, 6);
+    expect(state.speed).toBe(0);
+  });
+
+  it('refuses an invalid scenario, takes its runId and is back to no scenario', async () => {
+    const h = await loaded();
+    h.take();
+    await h.send('loadScenario', { scenario: { id: 'nope' }, runId: 7 });
+    await h.send('start');
+    await h.send('reset', { runId: 8 });
+    expect(h.messages('error').map((m) => m.code)).toEqual([
+      'invalidScenario',
+      'notReady',
+      'notReady',
+    ]);
+    expect(h.loop.phase).toBe('idle');
+  });
+
+  it('posts only messages that pass the main thread guard, buffers in the transfer list', async () => {
+    const h = await loaded(scenarioWith((s) => (s.run.timeLimit = 0.2)));
+    await h.send('start');
+    await h.send('input', { input: input({ throttle: 0.4 }), sampledAtMs: 1 });
+    h.run(300);
+    for (const { message, transfer } of h.posted) {
+      expect(isWorkerToMainMessage(message)).toBe(true);
+      if (message.type === 'snapshot') expect(transfer).toEqual([message.state]);
+      else if (message.type === 'replay') expect(transfer).toEqual([message.record]);
+      else expect(transfer).toEqual([]);
+    }
+    const types = h.posted.map((p) => p.message.type);
+    expect(types.slice(-3)).toEqual(['snapshot', 'runEnd', 'replay']);
+  });
+});
+
+describe('PhysicsLoop: fixed-step clock', () => {
+  it('runs 1000 steps per second of wall time over 10 s, snapshots at 60 Hz', async () => {
+    const h = await loaded();
+    await h.send('start');
+    h.take();
+    // An irregular timer: 4 ms with jitter and a frame-long stall now and then.
+    const rhythm = [4, 4, 5, 3, 4, 17, 4, 4, 2, 6, 33, 4];
+    let elapsed = 0;
+    for (let i = 0; elapsed < 10_000; i++) {
+      const dt = Math.min(rhythm[i % rhythm.length] as number, 10_000 - elapsed);
+      elapsed += dt;
+      h.advance(dt);
+    }
+    const snaps = h.messages('snapshot');
+    const last = snaps[snaps.length - 1] as { step: number; time: number };
+    // Integer intervals: every millisecond is stepped, exactly.
+    expect(last.step).toBe(10_000);
+    expect(Math.abs(last.step / 10 - 1000) / 1000).toBeLessThan(0.01);
+    expect(last.time).toBeCloseTo(10, 9);
+    expect(snaps.length).toBe(600);
+    expect(h.messages('runningSlow')).toEqual([]);
+  });
+
+  it('caps the catch-up at 100 steps, slows down and reports running slow after 1 s', async () => {
+    const h = await loaded();
+    await h.send('start');
+    h.take();
+    h.advance(500);
+    let snaps = h.messages('snapshot');
+    expect(snaps[snaps.length - 1]?.step).toBe(100);
+    for (let i = 0; i < 6; i++) h.advance(200);
+    snaps = h.messages('snapshot');
+    expect(snaps[snaps.length - 1]?.step).toBe(700);
+    expect(h.messages('runningSlow')).toEqual([
+      { type: 'runningSlow', v: PROTOCOL_VERSION, runId: 1, slow: true },
+    ]);
+    h.run(1100);
+    expect(h.messages('runningSlow').map((m) => m.slow)).toEqual([true, false]);
+  });
+
+  it('stops the clock while paused and does not catch up the pause', async () => {
+    const h = await loaded();
+    await h.send('start');
+    h.run(100);
+    await h.send('pause');
+    h.run(1000);
+    await h.send('resume');
+    h.run(100);
+    const snaps = h.messages('snapshot');
+    expect(snaps[snaps.length - 1]?.step).toBe(200);
+    expect(h.messages('runningSlow')).toEqual([]);
+  });
+});
+
+describe('PhysicsLoop: runs and replays', () => {
+  it('ends at the time limit with runEnd and a replay whose snapshots match the run at 60 Hz', async () => {
+    const h = await loaded(scenarioWith((s) => (s.run.timeLimit = 1.5)));
+    await h.send('start');
+    await h.send('input', { input: input({ throttle: 0.3 }), sampledAtMs: 1 });
+    h.run(2000);
+    const ends = h.messages('runEnd');
+    expect(ends).toEqual([expect.objectContaining({ runId: 1, reason: 'timeLimit', step: 1500 })]);
+    expect(h.loop.phase).toBe('ended');
+    const record = replayOf(h);
+    expect(record.end.step).toBe(1500);
+    expect(record.end.reason).toBe('timeLimit');
+    expect(record.snapshots.length).toBe(snapshotCount(1500));
+    expect(record.snapshots.length).toBe(91);
+    expect(record.inputs.reduce((n, r) => n + r.stepCount, 0)).toBe(1500);
+    expect(record.header.scenarioId).toBe('tiny');
+    expect(record.header.physicsStep).toBe(VEHICLE_STEP);
+    // The live snapshots are the replay's, after the start-state one of the load.
+    const live = h.messages('snapshot').slice(1);
+    expect(live.map((m) => m.step)).toEqual(record.snapshots.map((s) => s.step).slice(1));
+    // Nothing more after the end; start needs a reset first.
+    const count = h.posted.length;
+    h.run(500);
+    expect(h.posted.length).toBe(count);
+    await h.send('start');
+    expect(h.messages('error').map((m) => m.code)).toEqual(['notReady']);
+  });
+
+  it('ends a run with no time limit at the recording cap', async () => {
+    const h = await loaded(rateCheckScenario(), { maxRecordedSteps: 300 });
+    await h.send('start');
+    h.run(1000);
+    expect(h.messages('runEnd')).toEqual([
+      expect.objectContaining({ reason: RECORD_LIMIT_REASON, step: 300 }),
+    ]);
+    expect(replayOf(h).snapshots.length).toBe(snapshotCount(300));
+  });
+
+  it('records a run that re-simulates bit for bit from its inputs (W6)', async () => {
+    const h = await loaded(scenarioWith((s) => (s.run.timeLimit = 3)));
+    await h.send('start');
+    // Inputs at about 60 fps, changing every frame.
+    for (let frame = 0; frame * 16.7 < 3100; frame++) {
+      const t = frame / 60;
+      await h.send('input', {
+        input: input({
+          steer: 0.3 * Math.sin(2 * t),
+          throttle: t < 2 ? 0.5 : 0,
+          brake: t < 2 ? 0 : 0.6,
+        }),
+        sampledAtMs: frame * 16.7,
+      });
+      h.run(16.7, 4.175);
+    }
+    const record = replayOf(h);
+    expect(record.end.step).toBe(3000);
+    expect(record.inputs.length).toBeGreaterThan(100);
+
+    const world = await createRapierWorld(tinyScenario);
+    const vehicle = placeVehicle(
+      SEDAN,
+      tinyScenario.start,
+      world.geometries,
+      world.ground,
+      createDriverAids(),
+    );
+    const bySteps = new Map(record.snapshots.map((s) => [s.step, s]));
+    expect(decodeVehicleState(h.messages('snapshot')[0]?.state as ArrayBuffer)).toEqual(
+      bySteps.get(0),
+    );
+    let compared = 0;
+    for (let k = 1; k <= record.end.step; k++) {
+      const state = stepVehicle(
+        vehicle,
+        inputAtStep(record.inputs, k) as DriverInput,
+        VEHICLE_STEP,
+        world.ground,
+      );
+      const recorded = bySteps.get(k);
+      if (recorded) {
+        expect(decodeVehicleState(encodeVehicleState(state))).toEqual(recorded);
+        compared++;
+      }
+    }
+    world.free();
+    expect(compared).toBe(record.snapshots.length - 1);
+  });
+
+  it('gives the same record for the same inputs and timing', async () => {
+    const records: ArrayBuffer[] = [];
+    for (let i = 0; i < 2; i++) {
+      const h = await loaded(scenarioWith((s) => (s.run.timeLimit = 0.5)));
+      await h.send('start');
+      for (let frame = 0; frame < 40; frame++) {
+        await h.send('input', {
+          input: input({ steer: frame / 40, throttle: 0.6 }),
+          sampledAtMs: frame,
+        });
+        h.run(16, 4);
+      }
+      records.push(h.messages('replay')[0]?.record as ArrayBuffer);
+    }
+    expect(new Uint8Array(records[0] as ArrayBuffer)).toEqual(
+      new Uint8Array(records[1] as ArrayBuffer),
+    );
+  });
+
+  it('reset drops the run (no runEnd, no replay) and returns to the same start state', async () => {
+    const h = await loaded();
+    const first = h.messages('snapshot')[0]?.state as ArrayBuffer;
+    const startState = new Uint8Array(first.slice(0));
+    await h.send('start');
+    await h.send('input', { input: input({ throttle: 1 }), sampledAtMs: 1 });
+    h.run(500);
+    h.take();
+    await h.send('reset', { runId: 2 });
+    expect(h.loop.phase).toBe('waiting');
+    const snaps = h.messages('snapshot');
+    expect(snaps.length).toBe(1);
+    expect(snaps[0]).toMatchObject({ runId: 2, step: 0 });
+    expect(new Uint8Array(snaps[0]?.state as ArrayBuffer)).toEqual(startState);
+    expect(h.messages('runEnd')).toEqual([]);
+    expect(h.messages('replay')).toEqual([]);
+    // The next run is tagged with the new runId.
+    await h.send('start');
+    h.run(50);
+    expect(h.messages('snapshot').every((m) => m.runId === 2)).toBe(true);
+  });
+
+  it('applies the scenario aid switches when the drill fixes them, the driver’s otherwise', async () => {
+    const off = { abs: false, tcs: false, esc: false };
+    for (const mayChange of [false, true]) {
+      const h = await loaded(scenarioWith((s) => (s.start.driverMayChangeAids = mayChange)));
+      await h.send('input', { input: input({ aids: off, throttle: 0.2 }), sampledAtMs: 1 });
+      await h.send('start');
+      h.run(20);
+      const snaps = h.messages('snapshot');
+      const state = decodeVehicleState(snaps[snaps.length - 1]?.state as ArrayBuffer);
+      expect(state.input.aids).toEqual(mayChange ? off : tinyScenario.start.aids);
+      expect(state.input.throttle).toBeCloseTo(0.2, 4);
+    }
+  });
+
+  it('reports a non-finite state as an internal error and stops the run', async () => {
+    let calls = 0;
+    const h = harness({
+      createWorld: async (scenario) => {
+        const world = await createRapierWorld(scenario);
+        const ground: GroundQuery = {
+          castRay(origin: Vec3, dir: Vec3, max: number, out: GroundHit): boolean {
+            const hit = world.ground.castRay(origin, dir, max, out);
+            // Corrupt the ground after the settle and a few steps of the run.
+            if (++calls > 4 * 3100) out.point.y = Number.NaN;
+            return hit;
+          },
+        };
+        return { ground, geometries: world.geometries, free: () => world.free() } as LoopWorld;
+      },
+    });
+    await h.send('init');
+    await h.send('loadScenario', { scenario: tinyScenario, runId: 1 });
+    await h.send('start');
+    h.run(500);
+    expect(h.messages('error')).toEqual([
+      expect.objectContaining({ code: 'internal', message: expect.stringMatching(/non-finite/) }),
+    ]);
+    expect(h.loop.phase).toBe('ended');
+    expect(h.messages('replay')).toEqual([]);
+    // Every snapshot posted before the failure was finite.
+    for (const m of h.messages('snapshot')) {
+      expect(Number.isFinite(decodeVehicleState(m.state).position.y)).toBe(true);
+    }
+  });
+});
