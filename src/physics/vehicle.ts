@@ -33,7 +33,7 @@
  * steps give bit-identical states (spec 3, Product Rule 4).
  */
 
-import { NO_AIDS, type AidsSensors, type DriverAids } from './aids/hook';
+import { clearAidActivity, NO_AIDS, type AidsSensors, type DriverAids } from './aids/hook';
 import { RigidBody } from './body';
 import { Brakes } from './brakes';
 import { Drivetrain } from './drivetrain';
@@ -546,6 +546,7 @@ export class Vehicle {
     vehicleToWorldVector(body.orientation, { x: speed, y: 0, z: 0 }, body.velocity);
     this.drivetrain.reset(speed);
     this.aids.reset();
+    clearAidActivity(this.state.aids);
     this.resetTires();
     this.yawRateTarget = 0;
   }
@@ -660,7 +661,8 @@ function wrapPositive(angle: number): number {
  *
  * @param params the car (./vehicles/sedan for the MVP)
  * @param start pose and speed
- * @param aids the driver aids (default `NO_AIDS` until #15 to #17)
+ * @param aids the driver aids: `createDriverAids(params)` (./aids/driverAids) for the car's ABS,
+ *   TCS and ESC; the default, `NO_AIDS`, never intervenes
  */
 export function createVehicle(
   params: Readonly<VehicleParams>,
