@@ -173,8 +173,9 @@ its activity in the vehicle state for the HUD lights and telemetry.
 
 ## 5. Simulation loop
 
-- **Fixed step of 1 ms (1000 Hz)**, semi-implicit Euler for the body, the wheel spin and the
-  transient slip states (W3). The concept's floor of 500 Hz is kept as a margin: if the reference
+- **Fixed step of 1 ms (1000 Hz)**, semi-implicit Euler for the body and the wheel spin (W3). The
+  transient slip states use the exact solution of their linear equations over the step, with the
+  step's velocities and spin held (unconditionally stable, exact for a step change in slip). The concept's floor of 500 Hz is kept as a margin: if the reference
   laptop cannot hold 1000 Hz, the step may move to 2 ms by a decision log entry, after V11 to V13
   pass at that step.
 - **Budget:** one step costs under 0.1 ms on average on the reference laptop (section 10), so the

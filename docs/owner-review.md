@@ -218,6 +218,33 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Where:** `src/physics/suspension.ts` (`applyForces`, `MIN_CONTACT_COSINE`).
 - **To reverse:** apply the force along the body's z axis at the hardpoint in `applyForces`.
 
+### R11. Tire relaxation lengths and low-speed damping
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #11 ·
+**PR:** (this PR)
+
+- **Decided:** the sedan's tires build their slip over 0.2 m of rolling forward and back (σx) and
+  0.4 m sideways (σy), within the usual 0.1 to 0.3 m and 0.3 to 0.6 m of a passenger tire. Below
+  0.5 m/s a damping term with a time constant of 0.02 s fades in (fully on at rest, off from
+  0.5 m/s, MF-Tyre's cosine fade), acting through the tire model so it can never give more grip
+  than the friction ellipse. The slip ratio is kept between -1 (a wheel locked rolling forward)
+  and 5, the slip angle within ±90°.
+- **What it does:** on packed snow and an 8 % grade, a car held on half brake sags about 7 mm
+  downhill onto its tires (spec V12 allows 1 cm), at up to about 5 cm/s for a moment, and is
+  below 1 mm/s within about 2.5 s. Without the damping it keeps rocking on its tires.
+- **Alternatives:** longer relaxation lengths (slower, softer response to steering and more sag on
+  a slope); a stronger damping (settles faster, but a free wheel on dry asphalt chatters from
+  about 0.05 s at static load, half that under hard braking, unless the wheel model integrates
+  the damping implicitly); a damping force added outside the tire model (could exceed the
+  available grip, a hidden help); a slip ratio bound of 10 (only changes how much wheel spin at
+  walking pace the HUD shows).
+- **Why:** typical passenger tire values; the damping is the smallest that settles the car on a
+  slope in a few seconds while keeping a margin against wheel chatter.
+- **Where:** `src/physics/vehicles/sedan.ts` (`relaxationLengthLong`, `relaxationLengthLat`,
+  `lowSpeedSlipDampingTime`), `src/physics/slip.ts` (`KAPPA_MAX`, `LOW_SPEED_DAMPING_SPEED`).
+- **To reverse:** change the values there; `src/physics/slip.test.ts` checks the settling and the
+  chatter margin.
+
 ## Blocked
 
 ### B1. Hosting for the public site

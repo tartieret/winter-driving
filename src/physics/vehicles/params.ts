@@ -56,6 +56,20 @@ export interface VehicleParams {
   /** Spin inertia of one rear wheel, kg·m². */
   wheelInertiaRear: number;
 
+  // Tires (transient slip, spec 4.2; src/physics/slip.ts)
+  /**
+   * Longitudinal relaxation length σx, m: the rolling distance over which the slip ratio κ' builds
+   * toward its steady value (about 63 % after σx).
+   */
+  relaxationLengthLong: number;
+  /** Lateral relaxation length σy, m: the same for the slip angle α'. */
+  relaxationLengthLat: number;
+  /**
+   * Time constant τ of the low-speed damping below 0.5 m/s, s: the tire's damper rate over its
+   * spring rate (src/physics/slip.ts, `lowSpeedSlip`).
+   */
+  lowSpeedSlipDampingTime: number;
+
   // Suspension
   /** Undamped natural frequency of the front axle in heave, Hz. */
   suspensionFrequencyFront: number;
