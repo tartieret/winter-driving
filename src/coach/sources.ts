@@ -118,8 +118,16 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
   'drills.liftOff.brief': {
     cites: [LTDS('p. 117'), LTDS('p. 118'), LTDS('p. 123')],
     topics: ['rearSkid'],
+    ownWording:
+      '"Keep your speed into the curve, and brake when the cue tells you to" (drill 6 set-up)',
   },
   'drills.liftOff.cue': { cites: [LTDS('p. 117')], topics: ['rearSkid'] },
+  // The drill's set-up before the skid, not technique: shown before the cue, never with it.
+  'drills.liftOff.brakeCue': {
+    cites: [LTDS('p. 123')],
+    topics: [],
+    ownWording: '"For this drill only: brake now" (drill 6 set-up, R43)',
+  },
   'drills.overcorrection.brief': {
     cites: [{ source: 'tcEsc' }, LTDS('p. 117'), MPI],
     topics: ['rearSkid'],

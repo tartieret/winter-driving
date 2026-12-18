@@ -80,6 +80,22 @@ export function drillPrompt(
   return { brief, cue };
 }
 
+/**
+ * The text of a marker's drill prompt (`Marker.prompt`, src/scenarios/types.ts), shown while the
+ * drill runs when the car crosses the marker: a drill's key (`STRINGS.coach.drills`) gives its
+ * `cue` (drill 2: `absStop`); `<drill key>-<field>` gives another string of that drill's prompt
+ * (drill 6: `liftOff-brakeCue`, its brake cue before its cue). Null for a key with no text.
+ */
+export function markerPromptText(key: string): string | null {
+  const [drill, field = 'cue', extra] = key.split('-');
+  if (extra !== undefined || drill === undefined || !Object.hasOwn(STRINGS.coach.drills, drill)) {
+    return null;
+  }
+  const prompt = STRINGS.coach.drills[drill as DrillTitleKey] as Readonly<Record<string, string>>;
+  if (field === 'brief' || !Object.hasOwn(prompt, field)) return null;
+  return prompt[field] ?? null;
+}
+
 /** The end-of-session message: points to ICBC guidance and DriveBC (concept, risks). */
 export function endOfSessionMessage(): CoachStrings['endOfSession'] {
   return STRINGS.coach.endOfSession;

@@ -23,6 +23,9 @@
  * start, at rest, keeping the driver's aid switches. A reset is a new start, as R is: nothing
  * acts on a moving car (Product Rule 1).
  *
+ * A drill shows its brief when it starts and each marker's prompt when the car crosses that marker
+ * (src/ui/drillPrompts.ts), one line at a time, cleared when the run ends.
+ *
  * A drill run ends on its end conditions or time limit; the view holds with a notice, and the
  * replay the worker posts then gives the run's report (result, coach events, score, feedback;
  * src/coach/drillReport.ts), scored with the drill's options, for the post-run screen (#48).
@@ -91,6 +94,7 @@ import { buildRoadGeometry, type RoadGeometry } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
 import { safeResetStart } from '../scenarios/safeReset';
 import type { Scenario, StartState } from '../scenarios/types';
+import { DrillPrompts } from '../ui/drillPrompts';
 import { Hud } from '../ui/hud';
 import { LowFrameRateMonitor } from '../ui/hudModel';
 import type { Settings } from '../ui/storage';
@@ -148,6 +152,8 @@ export class NoWebglError extends Error {}
 export class DriveSession {
   readonly view: HTMLElement;
   readonly hud = new Hud();
+  /** The drill's brief and its markers' prompts over the view (src/ui/drillPrompts.ts). */
+  private readonly prompts = new DrillPrompts();
   /** The low-frame-rate warning (spec 10), fed only while a run goes on the road. */
   private readonly frameRate = new LowFrameRateMonitor();
   /** The road shows (no menu over it). */
@@ -224,7 +230,13 @@ export class DriveSession {
     this.notice.hidden = true;
     this.mouseMark = buildMouseMark();
     this.mouseMark.hidden = true;
-    this.view.append(this.hud.root, this.cameraLabel, this.notice, this.mouseMark);
+    this.view.append(
+      this.hud.root,
+      this.cameraLabel,
+      this.prompts.root,
+      this.notice,
+      this.mouseMark,
+    );
 
     try {
       this.renderer = createRenderer(canvas);
@@ -364,6 +376,7 @@ export class DriveSession {
       // Free drive never ends at the recording cap (R32).
       ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
     });
+    this.prompts.startRun(scenario, this.drill?.titleKey ?? null, true);
     // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header).
     this.go('start');
   }
@@ -373,6 +386,7 @@ export class DriveSession {
     this.feedback.unlock();
     this.cancelReset();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
+    if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, true);
     this.go('start');
     // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
     if (this.drill) this.startDrill();
@@ -436,6 +450,7 @@ export class DriveSession {
   setOnRoad(onRoad: boolean): void {
     this.onRoad = onRoad;
     this.hud.root.hidden = !onRoad;
+    this.prompts.setOnRoad(onRoad);
     this.cameraLabel.hidden = !onRoad;
     this.notice.hidden = !(onRoad && (this.ended || this.resetTimer !== null));
     this.showMouseMark();
@@ -535,6 +550,7 @@ export class DriveSession {
         return;
       case 'runEnd':
         if (message.runId !== this.runId) return;
+        this.prompts.clear();
         if (this.scenario?.kind === 'freeDrive') {
           this.beginReset(message.reason);
           return;
@@ -558,9 +574,11 @@ export class DriveSession {
         else if (message.runId === this.runId) this.onReplay(message.record);
         return;
       case 'runEvent':
+        if (message.runId !== this.runId) return;
         // A cone the car hit leaves the world until the run is reset (owner-review R22).
-        if (message.runId === this.runId && message.kind === RUN_EVENT.collision)
+        if (message.kind === RUN_EVENT.collision)
           this.world?.objects.knockAway(message.value ?? -1);
+        this.prompts.runEvent(message.kind, message.time, message.value);
         return;
       case 'error':
         this.fail('workerError', `${message.code}: ${message.message}`);
@@ -675,6 +693,8 @@ export class DriveSession {
     // throttle held from the slide starts again from centre and released, so the reset run
     // begins like a fresh start.
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
+    // A later part of a drill, or a free-drive reset: the markers' prompts, not the brief again.
+    if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, false);
     if (part !== null && this.drill) {
       this.drillPart = part;
       this.partOfRun.set(this.runId, part);
@@ -721,6 +741,7 @@ export class DriveSession {
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
       this.hud.update(state, this.inputDisplay);
+      this.prompts.update(state.time);
       this.renderer.render(this.winter.scene, this.winter.camera);
     }
     requestAnimationFrame(this.frame);

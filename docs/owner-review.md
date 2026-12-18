@@ -1549,7 +1549,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     found says it in those words); "as soon as you feel the car slide" (reaction time);
     "braking hard while steering, uses up the grip" (front skid); "this simulator is a practice aid,
     not driving instruction" and "take a skid-control course to feel a real slide" (end of session,
-    Product Rule 6).
+    Product Rule 6); drill 6's set-up cue "For this drill only: brake now", shown before its cue
+    and never with it, worded so it does not read as advice to brake in a curve (R43).
   - **Which lines a run shows** (`feedbackLines`, `src/coach/feedback.ts`): what happened (one
     line per kind of skid), then what to work on, most points lost first (checks, overcorrection
     and pumping from the events unless a check says the same, prevention only when the car
@@ -2084,6 +2085,93 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   drop the `unwinding` test in `classifyReaction` and the wheel-side test in
   `steerTowardIntendedPath` (the scripted correct driver then scores about 77); drop
   `checkRegrowth` in `CoachEventDetector` (back to one window per skid).
+
+### R43. Drill 6, lift-off in a curve: start speed, the two cues, prompts on the road, end of the run and scoring
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #42 ·
+**PR:** #134
+
+- **Decided:**
+  - **Set-up:** R31's drill 6 place (on the centreline, 60 m before the first 100 m curve, packed
+    snow, ESC off and fixed, ABS and TCS on), with the start speed raised from 55 to **62 km/h**:
+    about 0.30 g on the arc, the lower bound of V6's limit on packed snow (0.30 to 0.40 g).
+    Nothing about the car changes during the run (Product Rule 1). Why the speed (W18, issue
+    #111): with the sourced snow tire a gentle lift does not step the tail out, so the skid comes
+    from braking in the curve near the limit. A test driver who holds the speed and brakes at the
+    cue with the steering held gets a rear-wheel skid the coach detects in every one of 28 inputs
+    (pedal 0.3 to 1, ramped over 0.25 or 0.5 s, 0.3 or 0.6 s after the cue). At 55 km/h the tail
+    passes the coach's 4° at some pedal levels only (#111's spread); at 63 km/h a quick pedal
+    saturates the front first (the coach reports a front skid) in about a third of the inputs, at
+    64 km/h in nearly all. Outside the tested range, at
+    62 km/h: a stab (full pedal in 0.1 s) 0.3 s after the cue slides the front first, and a light
+    pedal (0.2) a second after the cue moves the tail by about 3.4°, under the coach's threshold.
+    **Issue #111 is worked around, not fixed:** its question (is the spread of the braked response
+    over pedal levels real, or a model artefact?) stays open, and drill 6 ships on the speed
+    choice and the check across 28 inputs above.
+  - **Two cues, one after the other (R34 review):** an invisible line 60 m into the arc shows
+    "**For this drill only: brake now.**" (`STRINGS.coach.drills.liftOff.brakeCue`, our wording,
+    citing ICBC Learn to Drive Smart p. 123: "Braking in curves may cause you to skid."; it says
+    it is the drill's set-up, so it does not read as advice to brake in a curve); a second line
+    **25 m** later (about 1.5 s) shows the drill's cue, "Ease off. Do not brake. Look and steer
+    where you want to go." (R34). The brief gains one sentence of our wording: "Keep your speed
+    into the curve, and brake when the cue tells you to." A marker's prompt key is a drill's key
+    (its cue) or `<drill key>-<field>` for another string of its prompt (`markerPromptText`,
+    `src/coach/feedback.ts`).
+  - **Prompts on the road, every drill** (`src/ui/drillPrompts.ts`; spec 8.1): one line in the
+    upper middle of the view. When a drill starts (or restarts), its brief shows; when the car
+    crosses a marker with a prompt (the worker's `markerCrossed` run event), that prompt replaces
+    the line, so drill 6's two cues show one after the other. A line stays until the next one, or
+    for **12 s** (the brief) or **6 s** (a cue) of simulation time, and goes when the run ends,
+    over a menu and in free drive. A later part of a drill (drill 1's second stop) shows its
+    markers' prompts but not the brief again. The brief shows as the car starts to roll, not on a
+    screen before the run (drills start moving at once): drill 6 gives about 7 s before the brake
+    cue. No new wording: the text is the merged coach strings.
+  - **End of the run:** completed when the car crosses the end of the arc (`curve-exit`); failed
+    on a hit, **as soon as one wheel reaches the snowbank** (its centre 0.4 m past the paved edge,
+    where the bank starts to rise, as drill 5 does, R42), when the car stops (under 0.5 m/s for
+    1 s: a spin, or a car braked to a stop in the curve), or at **60 s**. Why the bank: the rigid
+    bank carries a car that runs wide round the curve (issue #133); in review, a driver who held
+    70 or 75 km/h without braking completed the drill on the bank. With the bank check both fail
+    (tested). R29: the exit line is about 220 m past the brake cue, further than a spinning car
+    slides before it stops, and a stopped car fails, so no tail-first completion; no heading
+    check is needed.
+  - **Scoring:** `easeOffInSkid`, `brakeReleasedInRearSkid` (weight **2**: "do not brake" is what
+    the cue asks the driver to unlearn) and `steerTowardIntendedPath`; W12's weights. Prevention:
+    no faster than the start speed from the start to the brake cue.
+  - **Scored on the model** (`tests/validation/liftOffDrill.test.ts`, brake 0.3 to 1 at the cue,
+    reaction 0.6 s to the slide): easing off and steering where you want to go, 100 (96 to 100
+    with reaction times of 0.3 to 1.2 s); the classic mistake, braking harder and holding the
+    wheel, 50 to 54 (the car spins and stops); steering where you want to go but keeping the
+    brake on, 76 (issue #42: braking during the rear skid scores down).
+- **Owner questions:**
+  - The skid needs the speed kept to the cue: a driver who coasts from the start loses more
+    than 10 km/h before it, gets no skid and loses no technique marks (no skid scores in full,
+    spec 8.4; slowing down is the first thing the official technique asks). Should the drill
+    instead start closer to the cue, or count a run without a rear skid as not done?
+  - A driver who ignores the brake cue gets no skid and full marks for the same reason.
+  - **A run that leaves the road can still score about 95** (spec 8.4: the outcome weighs 5 of
+    100). In review, braking at the cue, then releasing and centring the wheel ran off the outside,
+    failed, 95 (centring counted as steering against the swing); ignoring the brake cue and
+    holding the wheel hit the inside cones, failed, 95. A driver who drives off the road and reads
+    95 of 100 may learn the wrong lesson. Options: cap the score of a failed run (drill 3's
+    `failedTotalCap`, PR #124, if it merges), or judge `steerTowardIntendedPath` by the heading
+    against the road. Not done here: it changes spec 8.4's scoring for every drill.
+- **Alternatives:** a lift cue only (W18: no skid with the sourced tire); a faster start (64 km/h
+  or more: braking slides the front first); a lower rear-skid threshold for this drill (spec 8.2
+  sets 4°); the handbrake (not a cause ICBC names, and not in the MVP's controls); 55 km/h with
+  a cue to brake harder (a pedal value the driver cannot see on a keyboard, and #111's spread).
+- **Why:** the drill sets speed, surface and geometry, and the physics produces the skid (Product
+  Rule 1); the technique is ICBC's (Learn to Drive Smart p. 117), and the cues never ask to brake
+  and not to brake at once.
+- **Where:** `src/scenarios/drill6LiftOff.ts` (`LIFT_OFF_CALIBRATION`), `src/scenarios/drills.ts`
+  (`DRILL_SOURCES`), `src/ui/strings.ts` (`coach.drills.liftOff`), `src/coach/sources.ts`,
+  `src/coach/feedback.ts` (`markerPromptText`), `src/ui/drillPrompts.ts` (`PROMPT_HOLD`),
+  `src/app/session.ts`, `src/ui/style.css` (`.drill-prompt`); tests in
+  `src/scenarios/drill6LiftOff.test.ts`, `src/coach/feedback.test.ts`,
+  `src/ui/drillPrompts.test.ts`, `tests/validation/liftOffDrill.test.ts`, `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `LIFT_OFF_CALIBRATION`; the validation test then shows
+  whether the coach still finds the rear skid over the range. Change `PROMPT_HOLD` or drop the
+  `DrillPrompts` line from `src/app/session.ts` to hide the prompts.
 
 ### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
 
