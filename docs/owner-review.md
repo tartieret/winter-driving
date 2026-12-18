@@ -2844,6 +2844,64 @@ R40, R43 and R44
 - **To reverse:** set `sprayParticles` to 0 and `trackLength` to 0 in every preset (a zero
   length draws no track), or revert the PR; the mirror's place is `INTERIOR_LAYOUT.mirror`.
 
+### R55. Graphics upgrade, trees: BC conifers in winter, near and far
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** #157
+
+- **Decided:** (replaces the "Trees" bullet of R53; placement and density are unchanged)
+  - **Species:** three BC conifers in seeded stands about 120 m across, each favouring one species
+    with the others mixed in: spruce (Engelmann, white or Sitka: a cone of drooping branches to the
+    ground, about half the forest), subalpine fir (a narrow spire of short, flat sprays, about
+    30 %) and lodgepole pine (a bare trunk to about 40 % of its height and a short crown of
+    up-swept branches with tufts of long needles, about 20 %). Heights stay 7 to 17 m; each tree
+    gets its own width (from its species' usual width to half as wide again), turn, a lean of up to
+    3 degrees, tint and snow load. Real Engelmann spruce and subalpine fir are narrow, but trees
+    that grow at a road's edge in the open have fuller crowns, and the roadside stands should read
+    as full as the old cones: the crowns are wide at the base, with extra branches in the lowest
+    whorls. No dead snags or bare aspens for now.
+  - **Near trees** (within 80 m at medium, 160 m at high): a trunk and branch cards, about 250 to
+    480 triangles per tree. Each branch is two crossed alpha-tested cards from the trunk out, in
+    whorls up the trunk, shorter toward the top: one seen from the side (the branch, its hanging
+    branchlets and needles, snow resting on top) and one seen from above (a frond with snow clumps
+    on its upper face only). Three crossed core cards fill the crown, so the gaps between branches
+    show dark needles rather than sky. The silhouette is ragged and see-through at the edges.
+  - **Far trees:** one impostor per tree, turned toward the camera about the vertical, showing the
+    same species model drawn from the side at load, so a far tree looks like the near one. Near
+    and far cross-fade over 12 m with a screen-door dither (no blending, no sorting). Low draws
+    impostors only.
+  - **Snow:** on the upper side of every branch and in clumps on the branchlets, from 75 % to
+    110 % of the textures' snow per tree. Trees in a shaded corner (spec 6.2) are darker and bluer
+    by the same factor as the ground there. The snow fades out of a tree's texture as it shrinks
+    into the smallest mipmaps (from about 180 m at 1280x800 and 250 m at 1920x1080 for the far versions, since it depends on
+    the window size), so distant trees read as dark
+    green-grey shapes softened by the fog rather than pale specks; the far versions also fill in
+    at a distance, so a far stand is a solid silhouette.
+  - **Textures:** generated at load (W19), painted in a worker so the page does not stall while
+    they are made (about 150 ms off the main thread); the trees are invisible for that moment
+    after the first load. If the worker has not answered within 4 s, the textures are painted on
+    the main thread instead, so the trees never stay invisible. No specular sheen on needles and
+    snow, so cards seen edge-on do not catch the sky.
+  - **Cost:** the trees are drawn in four draw calls whatever their number (one impostor mesh,
+    one near mesh per species), against one per 200 m cell before.
+  - **Test:** the end-to-end highway test now records the reset notice in the page instead of
+    polling for it during its 1.5 s, which software rendering's long frames could miss.
+- **Alternatives:** (1) keep the low-poly cones with better snow (cheap, but they read as cones,
+  which the owner flagged); (2) tree model files (glTF) from an outside source (a download and a
+  licence, W19); (3) impostors rendered on the GPU at load (needs the renderer when the trees are
+  built; the CPU drawing is deterministic and tested); (4) a hard switch between near and far
+  (cheaper, but the switch shows as a pop at 80 m); (5) wind sway (not needed for driving
+  practice); (6) textures painted on the main thread (simpler, but about 150 ms of stall at load,
+  above the budget).
+- **Why:** the owner looked at the released build and said the trees need improvement
+  (2026-12-18). Real BC roadside forest is spruce, fir and pine with snow on the branches, which a
+  driver sees at 30 to 200 m. Product rule 1 holds: trees are scenery, no collider, and the render
+  never writes the physics.
+- **Where:** `src/render/trees.ts`, `src/render/treeSpecies.ts`, `src/render/materials/tree.ts`,
+  `src/render/materials/treeTextures.ts`, `src/render/materials/treeTextures.worker.ts`,
+  `src/render/quality.ts` (`treeDetailDistance`).
+- **To reverse:** set `treeDetailDistance` to 0 for impostors only, or revert the PR.
+
 ### R56. Graphics upgrade, sky, distance and image quality: clouds, sun disc, mountains, bloom and anti-aliasing
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·

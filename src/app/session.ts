@@ -99,7 +99,12 @@ import type { ReplayFrame } from '../ui/replayViewer';
 import { FrameStats, formatFrameStats, writeFrameStats } from '../render/frameStats';
 import { SnapshotBuffer } from '../render/interpolation';
 import { ReplayFramer, type ReplayScene } from '../render/replayView';
-import { renderSettingsFor, type RenderSettings } from '../render/quality';
+import {
+  DEFAULT_QUALITY_PRESET,
+  QUALITY_PRESETS,
+  renderSettingsFor,
+  type RenderSettings,
+} from '../render/quality';
 import { createScenarioWorld, type ScenarioWorld } from '../render/roadMesh';
 import {
   applyMaterialTier,
@@ -423,6 +428,7 @@ export class DriveSession {
     if (this.world) applyMaterialTier(this.world.group, this.materialTier);
     this.treeDensity = render.treeDensity;
     this.trees?.setDensity(this.treeDensity);
+    this.trees?.setDetailDistance(render.treeDetailDistance);
     // Settings open only from home or the pause menu: the next start or resume compiles first.
     this.needsWarmUp = true;
     for (const mode of CAMERA_MODES)
@@ -708,6 +714,10 @@ export class DriveSession {
     this.world.group.add(trees.group);
     this.trees = trees;
     trees.setDensity(this.treeDensity);
+    trees.setDetailDistance(
+      this.renderSettings?.treeDetailDistance ??
+        QUALITY_PRESETS[DEFAULT_QUALITY_PRESET].treeDetailDistance,
+    );
     applyMaterialTier(this.world.group, this.materialTier);
     this.winter.scene.add(this.world.group);
     this.needsWarmUp = true;
@@ -949,6 +959,7 @@ export class DriveSession {
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
       this.car.setDriverView(this.rig.mode === 'driver');
+      this.trees?.update(this.winter.camera);
       this.hud.update(state, this.inputDisplay);
       this.prompts.update(state.time);
       const renderBegan = this.perf ? performance.now() : 0;
@@ -1019,6 +1030,7 @@ export class DriveSession {
     const frame = driver.tick(dtS);
     if (frame === null || !this.world) return;
     this.replayFramer.apply(this.replayScene, frame, dtS);
+    this.trees?.update(this.winter.camera);
     this.frameRenderer.render();
   }
 }
