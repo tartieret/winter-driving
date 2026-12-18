@@ -1,4 +1,6 @@
 // Entry point: the app shell (src/app/app.ts) on the default page, development views behind flags.
+// The development views ship in the production build on purpose: the browser tests and the release QA
+// open them on a production build (docs/owner-review.md, R49). They read only their own URL flags.
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app) {

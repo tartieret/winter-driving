@@ -52,6 +52,12 @@ jobs:
         if: steps.pkg.outputs.present == 'true'
         run: npm ci
 
+      # Known vulnerabilities in what ships to the browser (the runtime dependencies), high or
+      # critical only, so a low advisory in a build tool does not block a merge (#55).
+      - name: Audit runtime dependencies
+        if: steps.pkg.outputs.present == 'true'
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Lint
         if: steps.pkg.outputs.present == 'true'
         run: npm run lint
