@@ -2046,10 +2046,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     when |body slip| on the skid's side grows by more than **1°** past its lowest value since the
     correct reaction (`regrowthBodySlipAngle`), the coach takes the input baselines again, with a
     fresh 0.7 s reaction grace, and reports the next reaction, right or wrong, then the first
-    correct one if it was wrong (Manitoba Public Insurance, skid control: repeat until control
-    returns). These later reactions are `first: false`, so the reaction-time and first-move
-    checks still judge the skid's first window only; a wrong move in the new window costs marks
-    through `straightenAsCarRecovers` and the overcorrection that follows, not twice. A swing to
+    correct one if it was wrong (ICBC Learn to Drive Smart p. 117: "You may need to repeat Steps 2 and 3 until
+    you regain control"). These later reactions are `first: false`, so the reaction-time and first-move
+    checks still judge the skid's first window only. A wrong move in the new window is reported
+    as an event (shown on the results screen) but is not scored yet; scoring it is a follow-up. A swing to
     the other side is still a new skid (an overcorrection), not a new window.
   - **Scored on the model** (`tests/validation/overcorrectionDrill.test.ts`, scripted lane
     changes of 80° and 95° of steering wheel over 2.3 s and 3 s, no pedal): each makes a rear

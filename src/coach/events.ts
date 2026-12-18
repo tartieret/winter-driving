@@ -55,7 +55,7 @@
  *     correct one (`first: false`).
  *   - After a correct reaction in a rear skid, a slide that grows again on the same side by more
  *     than `regrowthBodySlipAngle` past its lowest value since that reaction opens a new reaction
- *     window (Manitoba Public Insurance, skid control: repeat until control returns; owner-review
+ *     window (ICBC Learn to Drive Smart p. 117: repeat until you regain control; owner-review
  *     R44): baselines are taken again with a fresh `reactionGrace`, and the window's first
  *     reaction (`first: false`), right or wrong, is reported, then the first correct one if it was
  *     wrong.
@@ -178,8 +178,8 @@ export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   reactionGrace: 0.7,
   minSpeed: 3,
   // A slide that grows again by about 1 degree after a correct reaction is not under control yet:
-  // the driver must react again (Manitoba Public Insurance, skid control: repeat until control
-  // returns; owner-review R44).
+  // the driver must react again (ICBC Learn to Drive Smart p. 117: repeat until you regain
+  // control; owner-review R44).
   regrowthBodySlipAngle: degreesToRadians(1),
 };
 
