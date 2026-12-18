@@ -45,6 +45,11 @@
  * (#48). When a drill of several stops ends, the end notice shows their distances side by side
  * (drill 1: dry and packed snow). A restart starts the drill again from its first part.
  *
+ * Replay (issue #49, spec 8.3, W6): the session keeps each drill part's decoded replay record
+ * (`drillReplays`). `startReplay(driver)` hands the view to a replay driver (the replay viewer,
+ * src/ui/replayViewer.ts), whose frames it draws instead of the live snapshots until `stopReplay`:
+ * nothing is sent to the worker, and the recorded snapshots are only read.
+ *
  * Sound and rumble (src/feedback/, issue #34) follow every snapshot while a run goes on the road,
  * and fall silent in the menus, paused and after a run ends. The audio context is created by the
  * first `drive`, `restart` or `resume`, which the app calls only from a click or a key press, so
@@ -60,6 +65,7 @@ import {
   type DrillResult,
 } from '../coach/drillResult';
 import { drillRunReport, type DrillRunReport } from '../coach/drillReport';
+import { decodeReplay, type ReplayRecord } from '../coach/replay';
 import { outcomeForEnd, type ScoreOptions } from '../coach/score';
 import { CarFeedback } from '../feedback/feedback';
 import { bindingsEqual, type InputBindings } from '../input/bindings';
@@ -74,9 +80,11 @@ import {
   CAMERA_MODES,
   CameraRig,
   DEFAULT_FOV_DEG,
+  frameAbovePanel,
   nextCameraMode,
 } from '../render/cameras';
 import type { CameraMode } from '../render/cameras';
+import type { ReplayFrame } from '../ui/replayViewer';
 import { SnapshotBuffer } from '../render/interpolation';
 import { renderSettingsFor } from '../render/quality';
 import { createScenarioWorld, type ScenarioWorld } from '../render/roadMesh';
@@ -147,6 +155,17 @@ export const RESET_DELAY_MS = 1500;
 /** The camera a new session starts with (R19: chase, as in the preview the owner drove). */
 export const START_CAMERA: CameraMode = 'chase';
 
+/** What draws a replay on the session's view: one frame per animation frame (src/ui/replayViewer.ts). */
+export interface ReplayDriver {
+  tick(dtS: number): ReplayFrame | null;
+}
+
+/** A drill part's decoded replay record, kept for the replay viewer (#49). */
+export interface DrillPartReplay {
+  partId: string;
+  record: ReplayRecord;
+}
+
 /** Thrown by `createSession` when the browser cannot start WebGL. */
 export class NoWebglError extends Error {}
 
@@ -208,6 +227,16 @@ export class DriveSession {
   /** The drill part the waiting reset starts, or null (a free-drive reset). */
   private pendingPart: number | null = null;
   private result: DrillResult | null = null;
+  /** The decoded replay record of each part of the drill scored so far, in order. */
+  private replays: DrillPartReplay[] = [];
+  /** The replay shown instead of the live run, or null. */
+  private replayDriver: ReplayDriver | null = null;
+  /** The live camera, restored when a replay ends. */
+  private liveCamera: CameraMode = START_CAMERA;
+  /** The cones hidden by the replay's frame drawn last, as a key ("1,4"). */
+  private replayHidden = '';
+  /** The replay panel's height the camera is framed above, CSS px. */
+  private replayCovered = 0;
 
   /**
    * Builds the 3D view inside `host`'s new `view` element. Throws `NoWebglError` when WebGL is
@@ -352,6 +381,35 @@ export class DriveSession {
     this.startDrill();
   }
 
+  /** The decoded replays of the drill's parts scored so far (empty in free drive). */
+  get drillReplays(): readonly DrillPartReplay[] {
+    return this.replays;
+  }
+
+  /**
+   * Shows `driver`'s frames on the view instead of the live run, with its camera, until
+   * `stopReplay`. Only for a run that has ended: nothing is sent to the worker.
+   */
+  startReplay(driver: ReplayDriver): void {
+    if (this.replayDriver === null) this.liveCamera = this.rig.mode;
+    this.replayDriver = driver;
+    this.replayHidden = '';
+    this.replayCovered = 0;
+    this.rig.snap();
+  }
+
+  /** Back to the live view after `startReplay`, with the driver's camera. */
+  stopReplay(): void {
+    if (this.replayDriver === null) return;
+    this.replayDriver = null;
+    this.rig.setMode(this.liveCamera);
+    this.rig.snap();
+    this.world?.objects.restore();
+    this.replayHidden = '';
+    this.replayCovered = 0;
+    this.resize();
+  }
+
   /** The result of the last drill once it is over, or null (still running, or free drive). */
   get drillResult(): DrillResult | null {
     return this.result;
@@ -398,6 +456,7 @@ export class DriveSession {
     const drill = this.drill as DrillEntry;
     this.drillPart = 0;
     this.drillParts = [];
+    this.replays = [];
     this.partOfRun.clear();
     this.partOfRun.set(this.runId, 0);
     this.result = null;
@@ -641,7 +700,12 @@ export class DriveSession {
     this.partOfRun.delete(message.runId);
     // Parts are scored in order: a replay out of order belongs to an abandoned run.
     if (index !== this.drillParts.length) return;
-    const built = reportDrillPart(drill, index, message.record);
+    const decoded = decodeReplay(message.record);
+    if (!decoded.ok) {
+      console.error(`Winter Driving: no report for the drill part: ${decoded.error.message}`);
+      return;
+    }
+    const built = reportDrillPart(drill, index, decoded.record);
     if (!built.ok) {
       console.error(`Winter Driving: no report for the drill part: ${built.message}`);
       return;
@@ -651,6 +715,7 @@ export class DriveSession {
       this.events.onRunReport?.(built.part.report);
     }
     this.drillParts.push(built.part);
+    this.replays.push({ partId: built.part.partId, record: decoded.record });
     if (nextDrillPart(drill, this.drillParts) !== null) return;
     this.result = drillResult(drill, this.drillParts);
     // A drill of several stops shows their distances side by side in the end notice (R38).
@@ -721,8 +786,8 @@ export class DriveSession {
     const width = this.view.clientWidth || window.innerWidth;
     const height = this.view.clientHeight || window.innerHeight;
     this.renderer.setSize(width, height, false);
-    this.winter.camera.aspect = width / height;
-    this.winter.camera.updateProjectionMatrix();
+    // A replay frames the road above its panel (`frameAbovePanel`); the live view uses it all.
+    frameAbovePanel(this.winter.camera, width, height, this.replayCovered);
   };
 
   /** The frame loop: interpolated state in, draw (the input goes out on its own timer). */
@@ -730,6 +795,11 @@ export class DriveSession {
     const nowS = timeMs / 1000;
     const dtS = this.lastS === undefined ? 0 : nowS - this.lastS;
     this.lastS = nowS;
+    if (this.replayDriver !== null) {
+      this.drawReplay(this.replayDriver, dtS);
+      requestAnimationFrame(this.frame);
+      return;
+    }
     const state = this.buffer.sample(nowS);
     // Time in a menu, paused or after the run's end never counts toward the warning.
     if (this.running && this.onRoad) this.hud.setLowFrameRate(this.frameRate.frame(dtS));
@@ -747,6 +817,29 @@ export class DriveSession {
     }
     requestAnimationFrame(this.frame);
   };
+
+  /** Draws the replay's frame: the recorded state, its camera, the cones hit by then. */
+  private drawReplay(driver: ReplayDriver, dtS: number): void {
+    this.frameRate.reset();
+    const frame = driver.tick(dtS);
+    if (frame === null || !this.world) return;
+    if (frame.camera !== this.rig.mode) this.rig.setMode(frame.camera);
+    if (frame.jumped) this.rig.snap();
+    if (frame.coveredPx !== this.replayCovered) {
+      this.replayCovered = frame.coveredPx;
+      this.resize();
+    }
+    const hidden = frame.hidden.join(',');
+    if (hidden !== this.replayHidden) {
+      this.replayHidden = hidden;
+      this.world.objects.restore();
+      for (const i of frame.hidden) this.world.objects.knockAway(i);
+    }
+    this.car.applyVehicleState(frame.state);
+    focusSunOn(this.winter, frame.state.position);
+    this.rig.update(frame.state, dtS);
+    this.renderer.render(this.winter.scene, this.winter.camera);
+  }
 }
 
 /**

@@ -221,7 +221,7 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   expect(await postRun.locator('.post-run-line').count()).toBeGreaterThanOrEqual(1);
   // The stop, with the speed at braking.
   await expect(postRun.getByRole('rowheader', { name: 'Speed at braking' })).toBeVisible();
-  await expect(postRun.getByRole('button', { name: 'Replay' })).toBeDisabled();
+  await expect(postRun.getByRole('button', { name: 'Replay' })).toBeEnabled();
   await expect(postRun.getByRole('button', { name: 'Retry' })).toBeFocused();
   await shoot(page, 'post-run-drill-2');
   // Retry starts the drill again in under 1 s (issue #48): from the click to the car back at
@@ -298,12 +298,11 @@ test('drill 3 (braking without ABS) runs from the drill list to its end (issue #
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
   // The drill starts at 50 km/h with ABS off; holding the brake stops the car short of the
-  // cones (locked) and ends the run, completed.
+  // cones (locked) and ends the run, completed, on the post-run screen (#48).
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
   await page.keyboard.down('ArrowDown');
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');
-  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
   await expect(app).toHaveAttribute('data-run-outcome', 'completed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThan(0);

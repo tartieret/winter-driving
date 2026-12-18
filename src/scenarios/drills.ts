@@ -17,6 +17,7 @@
  */
 
 import type { ScoreOptions } from '../coach/score';
+import type { ReferenceInputTrace } from '../coach/telemetry';
 import type { DrillTitleKey } from '../ui/strings';
 import { absOffDrillSource } from './absOffDrill';
 import { FEEL_THE_GRIP } from './drill1FeelTheGrip';
@@ -63,6 +64,12 @@ export interface DrillPart {
    * (`ScoreOptions.stoppingDistanceReference`, src/coach/score.ts), or undefined for none.
    */
   readonly stoppingDistanceReference?: number;
+  /**
+   * The part's reference input trace (spec 8.3; issue #51), drawn under the driver's inputs in the
+   * replay's telemetry strip (src/ui/telemetry.ts), or undefined for none. A drill of one part
+   * that has a trace lists its part (id `SINGLE_PART_ID`, the scenario's start) to carry it.
+   */
+  readonly referenceTrace?: ReferenceInputTrace;
 }
 
 /** The id of the one part of a drill that lists no parts. */
@@ -197,6 +204,7 @@ function drillParts(scenario: Scenario, parts: readonly DrillPart[] | undefined)
       id: part.id,
       start,
       ...(reference === undefined ? {} : { stoppingDistanceReference: reference }),
+      ...(part.referenceTrace === undefined ? {} : { referenceTrace: part.referenceTrace }),
     });
   });
 }

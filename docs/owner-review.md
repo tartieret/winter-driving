@@ -2398,6 +2398,65 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** the texts are in `STRINGS.postRun`; the order of the sections is in
   `buildPostRun`; the end-of-session panel is placed in `startShell` (`src/app/app.ts`).
 
+### R47. Replay viewer and telemetry strip: controls, cameras, what the strip shows, and the 30 fps check
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #49 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Where:** Replay (also P) on the post-run screen opens the run on the road with a panel along
+    the bottom; "Back to the results" (also Esc) returns to the post-run screen with Replay
+    focused. Replay is enabled whenever the drill's parts left a replay; otherwise it stays
+    disabled with R46's note, which now reads "No replay was recorded for this run." Free drive gets no replay: its replay is
+    posted only when a run ends (a reset), so its pause menu has none to show yet.
+  - **Playback:** it starts playing at real time (1x) from the start, as the driver saw it, in the
+    chase camera. Play and pause (Space), speeds 0.25x, 0.5x and 1x, a scrubber, the arrows step
+    1 s (Shift: 0.1 s) and pause, C switches chase and top-down, dragging across the strip
+    scrubs. Reaching the end pauses; Play then starts again from the beginning. A drill of several
+    parts (drill 1) has a button per part. The 3D picture is framed above the panel, so the car
+    stays in sight in both cameras. Cones the car hit disappear at the moment of the hit.
+  - **Frames:** the recorded snapshots only (W6): the frame at time t is the snapshot recorded at t,
+    or the blend of the two around it made the same way as the live view (needed for smooth slow
+    motion: 60 Hz at 0.25x would otherwise step at 15 Hz).
+  - **Strip, top to bottom:** speed (driver's unit, scale to the run's top speed); steering (left
+    up, full lock = full height); throttle (green) and brake (red); front (blue) and rear (yellow)
+    slip angle, the mean of each axle's two wheels, in degrees; yaw rate (white) against target
+    (violet dashed) in degrees per second; ABS, TCS and ESC as bars while active. Signed rows scale
+    to the run's largest value, at least 3 degrees (slip) and 10 degrees per second (yaw), so a
+    calm run is not blown up. Event markers (triangle and line) for skids, reactions (green when
+    they match the drill's technique, yellow when not), back in control, overcorrections, pumping
+    and hits, with a legend under the strip.
+  - **Yaw rate target:** the one the model records each step (`VehicleState.yawRateTarget`): the
+    linear bicycle model's steady state r = Vx·δ / (L + K·Vx²), capped at μ·g/|Vx| with ESC's
+    friction estimate, recorded whether ESC is on or off: the line stability control acts on. The
+    coach's skid detector uses the uncapped form; the two differ only past the cap.
+  - **Reference trace (#51):** an optional `referenceTrace` per drill part
+    (`DrillPart.referenceTrace`, a list of time, steer, throttle and brake samples with a note on
+    who recorded it), drawn dashed under the driver's steering and pedals, its legend entry shown
+    only when present. No drill has one yet.
+  - **30 fps check:** headless Chromium draws WebGL in software here and on CI, which holds every 3D
+    view of the app near 10 fps, replay or not (the `?scene` view measures the same). The
+    automated check therefore scrubs a 90 s replay without the WebGL draw (everything else of the
+    frame runs) and requires over 30 fps (it holds 60 fps, about 0.15 ms of main thread per
+    frame), and with the draw checks that scrubbing is no slower than playing. The absolute frame
+    rate with the draw is a release QA check on real GPUs.
+- **Alternatives:** (1) start paused, or at 0.5x (the driver would first see a still or slowed
+  picture of a run they just drove); (2) the strip in its own screen without the 3D view (loses
+  the link between the trace and what the car did); (3) a separate `?replay` page outside the app
+  for the fps check only, without the viewer's real code (would not test what ships); (4) the
+  coach's uncapped yaw target (would not show the line ESC acted on); (5) re-simulating from the
+  inputs for exact frames between snapshots (W6 forbids it).
+- **Why:** spec 8.3 and W6; slow motion and scrubbing are for seeing the moment the grip went and
+  what the driver did with their hands and feet then; the strip puts both on one time axis.
+- **Where:** `src/ui/replayViewer.ts`, `src/ui/telemetry.ts`, `src/coach/telemetry.ts`,
+  `src/render/replayPlayback.ts`, `src/render/cameras.ts` (`frameAbovePanel`), `src/app/replay.ts`,
+  `src/app/session.ts` (`startReplay`, `drillReplays`), `src/app/app.ts`, `src/ui/strings.ts`
+  (`STRINGS.replay`, `STRINGS.telemetry`), `src/ui/style.css`, `src/render/devReplay.ts`
+  (`?replay`), `tests/e2e/replay.spec.ts`.
+- **To reverse:** the start speed and camera are `DEFAULT_REPLAY_SPEED` and
+  `DEFAULT_REPLAY_CAMERA`; the rows, colours and scale floors are at the top of
+  `src/ui/telemetry.ts`; the texts are in `STRINGS.replay` and `STRINGS.telemetry`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

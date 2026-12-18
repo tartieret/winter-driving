@@ -5,7 +5,7 @@ if (app) {
   app.dataset['ready'] = 'true';
   const params = new URLSearchParams(window.location.search);
   // The app shell, loaded on demand so the development views below stay small.
-  if (!params.has('scene') && !params.has('worker')) {
+  if (!params.has('scene') && !params.has('worker') && !params.has('replay')) {
     void import('./app/app').then(({ startApp }) => {
       startApp(app);
     });
@@ -14,6 +14,12 @@ if (app) {
   if (new URLSearchParams(window.location.search).has('scene')) {
     void import('./render/devScene').then(({ startDevScene }) => {
       startDevScene(app, window.location.search);
+    });
+  }
+  // Development view of the replay viewer on a synthetic 90 s drive (tests/e2e/replay.spec.ts).
+  if (params.has('replay')) {
+    void import('./render/devReplay').then(({ startDevReplay }) => {
+      startDevReplay(app, window.location.search);
     });
   }
   // Development check of the physics worker's real step rate (tests/e2e/worker.spec.ts).

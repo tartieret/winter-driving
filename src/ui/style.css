@@ -867,3 +867,139 @@ body.scene-mode #app {
 .post-run-quiet {
   margin: 0.25rem 0;
 }
+
+/* Replay viewer and telemetry strip (src/ui/replayViewer.ts, src/ui/telemetry.ts; issue #49,
+   owner review R47): a panel along the bottom of the view, the road above it. */
+.replay-viewer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.5rem 1rem 0.4rem;
+  background: rgb(12 20 30 / 88%);
+  color: #fff;
+}
+
+.replay-viewer[hidden] {
+  display: none;
+}
+
+.replay-bar,
+.replay-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.replay-title {
+  margin: 0;
+  margin-right: auto;
+  font-size: 1.1rem;
+}
+
+.replay-group {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.replay-group[hidden] {
+  display: none;
+}
+
+.replay-toggle {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.9rem;
+  border: 1px solid rgb(255 255 255 / 45%);
+  border-radius: 0.3rem;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+.replay-toggle[aria-pressed='true'] {
+  background: #2f7de1;
+  border-color: #2f7de1;
+}
+
+.replay-toggle:focus-visible,
+.replay-scrub:focus-visible,
+.telemetry-canvas:focus-visible {
+  outline: 3px solid #f2b705;
+  outline-offset: 2px;
+}
+
+.replay-viewer .menu-button {
+  padding: 0.4rem 1rem;
+  font-size: 0.95rem;
+}
+
+.replay-transport {
+  margin-top: 0.4rem;
+}
+
+.replay-play {
+  min-width: 5.5rem;
+}
+
+.replay-scrub {
+  flex: 1 1 20rem;
+  accent-color: #2f7de1;
+}
+
+.replay-time {
+  min-width: 9rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.telemetry {
+  margin-top: 0.4rem;
+}
+
+.telemetry-canvas {
+  display: block;
+  width: 100%;
+  border-radius: 0.3rem;
+  background: rgb(0 0 0 / 35%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.telemetry-legend,
+.replay-keys {
+  margin: 0.3rem 0 0;
+  font-size: 0.8rem;
+  color: rgb(255 255 255 / 80%);
+}
+
+.telemetry-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+}
+
+.telemetry-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.telemetry-key[hidden] {
+  display: none;
+}
+
+.telemetry-key-title {
+  margin-left: 0.6rem;
+  font-weight: 600;
+}
+
+.telemetry-swatch {
+  display: inline-block;
+  width: 1.1rem;
+  border-top: 2px solid;
+}
+
+.telemetry-swatch.dashed {
+  border-top-style: dashed;
+}
