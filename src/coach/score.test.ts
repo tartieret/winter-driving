@@ -394,6 +394,32 @@ describe('skid technique checks', () => {
     ).toBe(0);
   });
 
+  it('ease off: skips a skid under an ABS stop only in a press-and-hold drill', () => {
+    const events = [onset(1, 0, 'front', 1), recovery(2, 0, 1, 3)];
+    const held = (abs: boolean) => synth(3, () => ({ brake: 1, steer: 0.3, abs }));
+    const absStop = drill(['easeOffInSkid', 'pressAndHoldWithAbs']);
+    const withAbs = check(scoreRun(absStop, held(true), 'completed', { events }), 'easeOffInSkid');
+    expect(withAbs?.exercised).toBe(false);
+    expect(withAbs?.score).toBe(1);
+    const withoutAbs = check(
+      scoreRun(absStop, held(false), 'completed', { events }),
+      'easeOffInSkid',
+    );
+    expect(withoutAbs?.exercised).toBe(true);
+    expect(withoutAbs?.score).toBe(0.5);
+  });
+
+  it('ease off: a curve skid with ABS on and the brake held still loses marks', () => {
+    const curve = drill(['easeOffInSkid', 'noAddedLockInUndersteer']);
+    const events = [onset(1, 0, 'front', 1), recovery(2, 0, 1, 3)];
+    const held = synth(3, () => ({ brake: 1, steer: 0.3, abs: true }));
+    const result = check(scoreRun(curve, held, 'completed', { events }), 'easeOffInSkid');
+    expect(result?.exercised).toBe(true);
+    expect(result?.score).toBeLessThan(1);
+    const eased = synth(3, (t) => ({ brake: t < 1.3 ? 1 : 0, steer: 0.3, abs: true }));
+    expect(check(scoreRun(curve, eased, 'completed', { events }), 'easeOffInSkid')?.score).toBe(1);
+  });
+
   it('straighten as the car recovers: an overcorrection after the skid earns 0', () => {
     const s = drill(['straightenAsCarRecovers']);
     const good = [onset(1, 0, 'rear', 1), recovery(2, 0, 1, 6)];
