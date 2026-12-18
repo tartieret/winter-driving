@@ -85,6 +85,37 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** make 64-bit the default in `encodeReplay` and raise the size budget, or reduce
   the snapshot rate.
 
+### R4. Keyboard and gamepad smoothing rates the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #26 ·
+**PR:** #76
+
+- **Decided:** keyboard steering ramps from centre to the current range in 0.75 s and returns to
+  centre in 0.4 s from it, both capped at 720°/s at the steering wheel (the gamepad's limit), so a
+  return from full lock at parking speed takes 0.73 s. The range shrinks linearly with speed
+  between 20 km/h (full lock) and 100 km/h (25 %). Keyboard pedals reach full in 0.5 s (spec) and
+  release from full in 0.2 s. On the gamepad, the dead zone (0.05, rescaled so the output still
+  runs from 0 to 1) and the `|x|^1.5` curve apply to the stick and both triggers; only steering is
+  rate limited, the triggers are not ramped. The device used last drives the car, switched on a
+  change, never on a held value: the gamepad takes over when a stick or trigger value differs by
+  more than 0.01 (after dead zone and curve) from its value when the keyboard took over (so a slow
+  squeeze counts at any frame rate, and a stick resting off centre does not), the keyboard when a
+  driving key is newly pressed. The steering continues from its current value without a jump; the gamepad
+  pedals are not ramped, so a switch to a trigger sets the pedal to the trigger's value at once.
+  Only pads with the browser's standard mapping are used, and the gamepad reads neutral while the
+  page is unfocused or hidden. Default keys: arrows or WASD (physical positions, so
+  ZQSD on an AZERTY keyboard), Shift for the 50 % cap; gamepad left stick, right trigger
+  throttle, left trigger brake.
+- **Alternatives:** steering rates in absolute units (the same wheel speed at every speed, so the
+  small high-speed range would be reached almost at once); a pedal release as slow as the apply
+  (0.5 s), which delays easing off the brake in a skid; the curve on the stick only.
+- **Why:** range-relative ramps keep the keyboard equally fine at every speed; the 720°/s cap keeps
+  the keyboard no faster than a gamepad; a quick release lets the driver ease off as the coaching
+  asks; the curve on the triggers gives finer control at light pressure for progressive braking.
+- **Where:** `src/input/tuning.ts` (`INPUT_TUNING`, every value in one place), `src/input/bindings.ts`
+  (`DEFAULT_BINDINGS`).
+- **To reverse:** change the values there; `src/input/mapping.test.ts` states the expected timings.
+
 ### R5. Look of the scene and the generic sedan
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #28 ·
@@ -106,6 +137,574 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   body shape), `src/render/quality.ts` (`QUALITY_PRESETS`).
 - **To reverse:** change the colour constants, the body profile or the preset table; nothing else
   depends on them.
+
+### R6. Floor on the friction coefficient under extreme load
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #10 ·
+**PR:** #79
+
+- **Decided:** the load-sensitive friction coefficient μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0) of spec
+  4.2 never drops below 10% of μ0. With kμ = 0.1 the linear law only gets there at about 10 times
+  the static corner load, which a car on the road never reaches; the floor only stops a numerical
+  spike (a crash, a bad ray cast) from flipping the sign of the grip.
+- **How the peak force behaves with load:** the peak force is D = μ(Fz)·Fz. Under the spec's linear
+  law it grows with load up to about 5.5 times the static load (D about 3.0 μ0 times the static
+  load), then falls as the load rises further, down to μ0 times the static load at 10 times the
+  static load. There the floor takes over and D grows again in proportion to the load (1.2 μ0 times
+  the static load at 12 times). That shape comes from the spec's law, not from this decision, and
+  sits far outside normal driving (a car on the road stays below about 2 times the static load).
+- **Alternatives:** no floor (μ turns negative past 11 times the static load and the tire would push
+  the wrong way); a floor at 0; clamping the load at 5.5 times the static load in the μ law, so the
+  peak force never drops as the load rises.
+- **Why:** keeps the tire model well defined for any input without changing any load the car sees
+  in normal driving. A floor at 0 would leave a tire with zero grip at a large load, which is no
+  more physical and makes friction use undefined.
+- **Where:** `src/physics/tire.ts` (`MU_FLOOR_FRACTION`, `frictionCoefficient`).
+- **To reverse:** change `MU_FLOOR_FRACTION`; no other code depends on its value.
+
+### R7. Sedan parameters the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** #80
+
+- **Decided:** starting values, all calibration, for what spec 4.4 leaves open: roll inertia
+  550 kg·m²; pitch inertia 2200 kg·m² (below the spec's 2400 kg·m² yaw inertia, as measured on
+  most cars, and close enough to mass times the two axle distances that the front and rear still
+  ride near their own frequencies); total roll stiffness 100 kN·m/rad (a roll gradient near 5° per
+  g with the roll centres at ground level, see R8), split 60 % front as the spec sets, with
+  anti-roll bars making up what the springs lack; suspension travel 0.20 m from full droop to the
+  bump stop, with a bump stop 10 times the spring rate. For the drivetrain issue (#13): torque
+  curve 120 N·m at 1000 rpm rising to the spec's 200 N·m at 4000 rpm and 165 N·m at 6500 rpm; gear
+  ratios 4.46, 2.51, 1.56, 1.14, 0.85, 0.67 with a 3.32 final drive (about 55 km/h at the limiter
+  in first); idle 800 rpm; shifts up at 5800 rpm and down at 1500 rpm, each shift cutting drive for
+  0.3 s; engine inertia 0.15 kg·m²; engine braking with the throttle closed of 15 N·m at idle
+  rising to 45 N·m at the limiter; a launch clutch that starts to take up drive at 1000 rpm and
+  holds its full 300 N·m by 1800 rpm. The spec's front wheel inertia of 1.2 kg·m² "incl.
+  driveline" is taken as the wheel, tire, brake and half-shaft alone: the engine, reflected
+  through the gearbox, adds about 33 kg·m² at the front axle in first and under 1 kg·m² in sixth,
+  so no single value fits every gear. The drivetrain (#13) adds it through the engaged gear, so
+  wheel spin and lock-up on snow depend on the gear, as in a real car.
+- **Alternatives:** a stiffer roll setup (flatter, more nervous on snow); softer (more body roll
+  than a typical sedan); taller or shorter gearing; a fixed wheel inertia including an average
+  engine share (wrong in every gear but one); a softer or later launch clutch (slower pull-away);
+  longer shifts.
+- **Why:** values typical of a mid-size front-drive sedan, consistent with the spec's numbers, to
+  be tuned against the validation targets.
+- **Where:** `src/physics/vehicles/sedan.ts` (fields described in `src/physics/vehicles/params.ts`).
+- **To reverse:** change the values in that file; the tests derive their expectations from them.
+
+### R8. Suspension load acts along the road normal at the contact point
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #12 ·
+**PR:** #80
+
+- **Decided:** each corner's compression is measured along the suspension axis (spec 4.1), and the
+  resulting load pushes on the body at the tire's contact point, along the road's normal, as the
+  ground's reaction does through the wheel and its links. With the tire forces applied at the same
+  point, the roll and pitch centres sit at ground level: the suspension links move no load
+  themselves (no geometric load transfer) and do not lift or squat the body under cornering or
+  braking forces (no jacking). All load transfer goes through the springs, dampers and anti-roll
+  bars, so the body leans a little more, and settles a little later, than on a car with raised
+  roll centres. The 100 kN·m/rad roll stiffness of R7 was chosen on that basis. A ground hit at
+  more than about 72° to the suspension axis (a curb face or a snowbank wall) does not count as
+  a contact: the car's collider handles those.
+- **Alternatives:** push along the body's own tilted suspension axis. When the body rolls or
+  pitches relative to the road, that adds a sideways push nobody applied (about 8 % of the
+  cornering force at 0.3 g). Or model roll centre heights (link geometry), which the spec does not
+  give.
+- **Why:** correct physics for a simple model: the road's reaction is what loads the car; weight
+  transfer then matches the textbook steady-state values within 1 %, and the front axle takes the
+  spec's 60 % of the roll moment directly.
+- **Where:** `src/physics/suspension.ts` (`applyForces`, `MIN_CONTACT_COSINE`).
+- **To reverse:** apply the force along the body's z axis at the hardpoint in `applyForces`.
+
+### R9. Look of the roads and terrain
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #29 ·
+**PR:** #81
+
+- **Decided:** roads are marked as a BC two-lane highway: a dashed yellow centre line (3 m dashes,
+  6 m gaps) and solid white edge lines 0.3 m inside each edge, all 12 cm wide. The 3 m / 6 m
+  centre line follows the Alberta Highway Pavement Marking Guide (2003, broken yellow centre line
+  on rural two-lane highways) and the Ontario Traffic Manual Book 11; in Ontario 3 m / 9 m is the
+  rural pattern for white lane lines between lanes of the same direction, not for the centre line.
+  The BC MoTI Manual of Standard Traffic Signs and Pavement Markings (section 7.2.2) could not be
+  read from this environment, so the owner should confirm against it; those guides also give
+  10 cm lines, so 12 cm may be slightly wide. On packed snow the
+  road is pale grey-white with darker packed wheel tracks in each lane, and the paint shows only
+  in patches where the snow cover is thin; on dry asphalt it is dark grey with clear markings and
+  a little drifted snow along the edges. The ground beside the road stays at the road's level for
+  4 m, with a snowbank (its height comes from the scenario) between about 0.4 m and 3.6 m from the
+  edge, then rolls up or down by up to 4 m over the next 16 m (seeded, so the same scenario always
+  has the same hills). Under a bridge the ground drops 8 m. The terrain is flat-shaded low-poly
+  snow. All textures are generated in code, nothing to license. Where the terrain of one road
+  reaches over another road (two roads side by side, the legs of a switchback), it is clamped to
+  stay at least 0.1 m under that road's surface and rises from its edge no steeper than 1 in 1, so
+  it never shows through a road or becomes a hidden bump for the collider. Known gaps for #18 and
+  the highway issue (#44): under a bridge the ground drops right at the paved edge, so the deck
+  shows as a sheet with an open side, and there is no terrain beyond station 0 or the road's end.
+- **Alternatives:** fully white snow roads with no visible markings (no lane cue for the driver);
+  clear markings on snow (unrealistic, and suggests more grip than there is); image textures (an
+  asset and a licence to track); a rectangular terrain grid (too many vertices for the 10 km
+  highway).
+- **Why:** partly covered markings are what spec 9 asks for and what drivers see in BC winters;
+  the wheel tracks give a lane cue on snow; the flat zone and snowbank keep the edge readable and
+  the terrain never rises into the road.
+- **Where:** `src/render/roadMesh.ts` (`ROAD_COLOURS`, `MARKING_PERIOD`, `DASH_LENGTH`,
+  `LINE_WIDTH`), `src/scenarios/terrain.ts` (`TERRAIN_RELIEF`, `FLAT_DISTANCE`, `RELIEF_RAMP`,
+  `SNOWBANK_PROFILE`, `BRIDGE_DROP`, `ROAD_CLEARANCE`, `ROAD_CLAMP_SLOPE`, `ROAD_CLAMP_REACH`).
+- **To reverse:** change those constants; the terrain shape also changes the collider (#18), so
+  physics tests that drive off the road may need new expected values.
+
+### R10. Cameras: placement, field of view and chase lag
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #30 ·
+**PR:** #82
+
+- **Decided:** the driver camera (the default) sits at the driver's eye in the left seat, 1.2 m
+  above the ground, 0.37 m left of the centreline and 1.45 m behind the front axle. It is fixed in
+  the car, looks along the car's heading and follows its pitch (nose dive under braking shows),
+  but never its roll, so the horizon stays level. The view shows the hood, no dashboard or pillars.
+  The chase camera sits 6 m behind and 2.2 m above the car, looks at the car, and its heading lags
+  the car's by a 0.2 s time constant, so a skid shows as the car turning in the frame; its
+  distance does not lag. The top-down camera is 28 m above the car, does not turn with it (world
+  north up), so the car's yaw stays visible in a replay. Vertical field of view: 60 degrees for
+  the driver and chase views, 50 for top-down, adjustable from 40 to 90, remembered per camera.
+- **Alternatives:** a driver camera that rolls with the body (more literal, more likely to cause
+  motion sickness); a chase camera that also lags in distance (the car drifts away at speed); a
+  top-down view that turns with the car (hides the yaw the replay is meant to show); a fixed
+  field of view.
+- **Why:** spec 9 sets the three cameras and an adjustable field of view; a level horizon and
+  modest lag are the usual comfort choices in driving games and simulators.
+- **Where:** `src/render/cameras.ts` (constants at the top).
+- **To reverse:** change the constants; the camera tests check frames and directions, not the
+  values.
+
+### R12. Drivetrain and brake behaviour the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #13 ·
+**PR:** #86
+
+- **Decided:**
+  - **Shift schedule.** The automatic shifts up at 3000 rpm with the throttle closed, rising
+    linearly to 5800 rpm at full throttle, and down at 1500 rpm with the throttle closed, rising to
+    3000 rpm at full throttle (kickdown). Every upshift lands at least 5 % above the new gear's
+    downshift point at the same throttle, so it never hunts at a steady speed; the gearbox refuses
+    a schedule that breaks this. It can skip gears (a stop in sixth goes straight to first).
+  - **Minimum time in gear.** At a steady pedal the gearbox does not reverse a shift within 5 s
+    (no 1-2-1-2 cycling on a climb), unless the engine would drop below 1500 rpm or pass 5800 rpm.
+    Moving the pedal by more than 0.1 since the shift lifts the hold, so a kickdown answers at once.
+    An upshift after a downshift made while braking is never held (the car slowed, it was not a
+    load), so rolling down a hill after braking does not wait 5 s in a low gear.
+  - **Road speed for the schedule** comes from the undriven (rear) wheels, as a modern gearbox
+    reads it from the ABS wheel speed sensors. Spinning the front wheels on snow therefore does not
+    upshift: the engine runs into its limiter instead. The speed it reads never falls faster than
+    1.2 g, so wheels locking under the brake do not read as the car stopping. While all four wheels
+    are stopped or locked (ABS off), there is no road speed to read: the gearbox holds its gear
+    until a stop at 1.2 g from the last speed it read would be over, and only then selects first.
+  - **Over-rev guard.** A downshift is refused if, at the speed of the fastest wheel, it would put
+    the engine past the upshift point. Rear wheels locked by the handbrake (or slowed by ABS or ESC)
+    can then no longer drop the box to first while the fronts still roll at speed. The same guard
+    refuses a kickdown while the fronts spin on snow (a lower gear would only spin them more).
+  - **During a shift** (0.3 s, R7) no drive reaches the wheels, and the gearbox brings the engine
+    speed smoothly to the new gear's speed, never past the 6500 rpm limit. Before the clutch locks
+    at the end, it checks the gear again: if the front wheels would put the engine past the upshift
+    point, it shifts up instead. The engine therefore never runs past the limit, whatever the
+    wheels do.
+  - **Engine throttle map.** Part throttle gives a share of the full-throttle torque that is larger
+    at low engine speed and smaller at high speed, as in a real engine: share = θ / (θ + (1 - θ)·n /
+    4000 rpm). At 0.3 pedal that is about 60 % of full torque at 1200 rpm (about 75 N·m), 30 % at
+    4000 rpm and 22 % at 6000 rpm. The closed-throttle drag fades out in the same proportion. This
+    is what lets the sedan pull away up an 8 % grade at 0.3 pedal (spec 11 V10), which needs about
+    32 N·m at the crank in first. An idle governor opens the throttle over the 100 rpm below idle, so the engine never
+    stalls. The rev limiter fades the torque out over the 100 rpm below 6500 rpm instead of a hard
+    cut, so the engine settles there instead of bouncing.
+  - **Engine torque cut** (TCS, ESC) removes combustion torque only: a full cut at full throttle
+    gives no drive and no extra engine braking, and never stalls the engine.
+  - **Launch clutch.** Its capacity follows engine speed (R7: from 1000 rpm, full at 1800 rpm),
+    with both speeds raised by up to 2000 rpm at full pedal, as an automatic's launch map does: a
+    0.3-pedal launch takes up drive near 1800 rpm, a full-throttle launch near 3500 rpm, close to
+    the torque peak. It slips at that capacity and locks once engine and gearbox speeds meet, so a
+    gentle launch on snow takes up drive without flaring the front wheels. A locked clutch also
+    holds on the gearbox input speed (the same 1000 to 1800 rpm ramp), so rolling in gear it stays
+    locked whatever the pedal. Rolling in gear with the clutch open and the engine below the
+    gearbox speed (after a wheel lock opened it, or coasting off from rest), the gearbox
+    rev-matches: it brings the engine up to the gearbox speed over 0.3 s, as in a shift, and then
+    locks. Releasing the brake after a four-wheel lock therefore frees the front wheels as fast as
+    the rear ones. A driven wheel its brake holds stays held through the lock.
+  - **Brakes** release at the same rate as they build (full to zero in 0.15 s). The handbrake adds
+    1200 N·m to each rear wheel at once (not used by MVP drills).
+- **Alternatives:** shift points on engine speed alone, without throttle (sluggish when cruising or
+  late when accelerating); road speed from the driven wheels (on snow the box shifted 1-2-1-2 every
+  second while the wheels spun and gripped in turn); part throttle linear in the pedal (the car
+  could not pull away up an 8 % grade at 0.3 pedal, and a full-throttle launch locked near
+  1360 rpm); a clutch on engine speed alone (it stayed open after a wheel lock until the next
+  shift); a clutch that closes on the gearbox speed while slipping (after a four-wheel lock on snow
+  the tires had to drag the idling engine up, and the fronts stayed locked for up to 1 s after the
+  brake was released; a gentle launch flared the fronts as it locked); a gearbox that reads the
+  locked wheels as the car stopping (it dropped to first, then over-revved the engine on
+  release); an upshift allowed only when the new gear can still accelerate the car (needs a load
+  estimate; the throttle map already stops cycling on 7 to 8 % grades, and the hold covers the
+  rest); a hard rev limiter cut; a torque cut that also closes the throttle (adds engine braking
+  on snow when TCS acts); faster brake release than build.
+- **Why:** typical behaviour of a front-drive automatic, kept simple, with no gear hunting that a
+  driver would notice or that would upset a drill. All values are calibration, to be tuned against
+  the validation targets.
+- **Where:** `src/physics/drivetrain.ts`, `src/physics/brakes.ts`, schedule values in
+  `src/physics/vehicles/sedan.ts` (fields in `src/physics/vehicles/params.ts`).
+- **To reverse:** change the values in those files; the tests derive their expectations from them.
+
+### R13. Rapier world: object sizes, ground only for the wheels, surface by triangle
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #18 ·
+**PR:** #84
+
+- **Decided:** Rapier `@dimforge/rapier3d-compat` 0.21.0 (pinned; W4 chose Rapier) adds about
+  1.65 MB gzip to the worker (4.4 MB raw: the WebAssembly is embedded as text, no CDN), well
+  inside the 10 MB budget of spec 10. The wheel rays see only the road and the terrain: a wheel
+  never climbs onto a cone, a stopped car or a guard rail (the car body meets those, #19). The
+  objects are typical real sizes: a 71 cm highway cone (18 cm base radius), a stopped car as a
+  4.8 x 1.85 x 1.45 m box, a guard rail 0.75 m high and 0.2 m thick as a chain of boxes at most
+  2 m long; each sits flat on the road, following its grade and bank. A wheel reports the
+  surface of the road triangle under it, the same one the renderer paints: exact at the start and
+  end of a patch (the mesh has a row there), but across the road a patch edge follows the mesh's
+  triangles (columns every 1/8 of the width) unless it lies on a column already (the centreline,
+  the quarter lines and the edges do). A wheel on the road/terrain seam never loses the ground:
+  a hit counts up to 1 mm past a triangle's edge (an absolute distance, so it holds 13 km from
+  the origin as well as at it), and a hit Rapier names on the wrong side of the seam is looked
+  up in the other ground mesh. Known gap, for #19 and the renderer: a guard rail placed past the
+  paved edge stands on the road's plane extended, not on the terrain (the tiny scenario's rail,
+  1 m past the edge, has its foot inside the snowbank rise, so part of its 0.75 m is under the
+  snow). Harmless for the wheels, which ignore objects; #19 (the car body meeting the rail) and
+  whoever draws the rail should place it on the terrain height, or both keep the road plane, so
+  the collider and the picture agree.
+- **Alternatives:** the patch looked up from the exact station and offset of the hit (exact, but
+  the physics could then disagree with what the driver sees by up to half a column); wheel rays
+  that also hit objects (a car would drive up a guard rail); Rapier's non-compat package (the
+  WebAssembly as a separate file, somewhat smaller, but loaded with a fetch and a bundler
+  plugin).
+- **Why:** what the driver sees is what the tires feel; objects are obstacles, not ground.
+- **Where:** `src/worker/world/objects.ts` (`CONE_SIZE`, `STOPPED_CAR_SIZE`, `GUARD_RAIL_SIZE`,
+  `GUARD_RAIL_PIECE`), `src/worker/world/rapierWorld.ts` (`GROUP_GROUND`, `RapierGround`).
+- **To reverse:** change the size constants; for exact lateral patch edges, have drill data put
+  patch edges on mesh columns, or look the patch up from the hit's station and offset.
+
+### R14. What the browser stores, and how it degrades
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #50 ·
+**PR:** #83
+
+- **Decided:** settings (quality preset, field of view per camera, control bindings, master volume,
+  disclaimer acknowledged) and the best score of each drill go to `localStorage`, under keys that
+  start with `winter-driving:v1:`; the last replay of each drill goes to IndexedDB (database
+  `winter-driving`). Everything read back is validated; bad or old-version data is ignored and the
+  defaults used, field by field for the settings. The default master volume is 0.8. A replay larger
+  than 20 MB (about 11 minutes of driving) is not stored. When the browser blocks storage (private
+  mode) or its quota is full, the app keeps the data for the session only and says so to the
+  caller, which can tell the driver. "Clear my data" removes every `winter-driving:` key, of any
+  version, and deletes the database.
+- **Alternatives:** best scores in IndexedDB with the replays (spec 8.3 names both places);
+  migrating old-version data instead of ignoring it; resetting all settings when one field is bad.
+- **Why:** scores are tiny and needed at startup, which `localStorage` reads synchronously; spec 13
+  puts scores in `localStorage`. Nothing is stored yet, so there is nothing to migrate: a future
+  format change can add a migration. Field-by-field fallback keeps a driver's other choices when one
+  value goes bad. The volume default leaves headroom below full scale; 20 MB covers any drill with a
+  wide margin while bounding what one record can take.
+- **Where:** `src/ui/storage.ts`, `src/ui/idb.ts`.
+- **To reverse:** change `DEFAULT_AUDIO_VOLUME` or `MAX_STORED_REPLAY_BYTES`, or move the scores
+  to IndexedDB in `src/ui/storage.ts` (and bump `STORAGE_VERSION`).
+
+### R11. Tire relaxation lengths and low-speed damping
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #11 ·
+**PR:** #85
+
+- **Decided:** the tire is a carcass spring (400 kN/m fore and aft, 250 kN/m sideways) in series
+  with a contact patch that follows the surface's slip curve. The relaxation lengths follow as the
+  slip curve's slope over the carcass stiffness (Pacejka, 3rd ed., chapter 7; MF-Tyre and MF-Swift
+  derive theirs the same way), so they depend on the surface, the load and the slip: on dry
+  asphalt at the static load 0.20 m long and 0.46 m lateral for a front tire (0.13 and 0.30 m
+  rear, within the usual 0.1 to 0.3 m and 0.3 to 0.6 m), about 5 times shorter on packed snow
+  (0.04 and 0.13 m front), and falling to 2 mm at the peak of the curve, where the contact patch
+  slides. When a slide ends (a locked wheel as the car stops, a car that stops sliding sideways),
+  the carcass unloads elastically from the force it held. Below 0.5 m/s a damper of time constant
+  0.02 s beside the carcass fades in (fully on at rest, off from 0.5 m/s, MF-Tyre's cosine fade),
+  acting through the tire model so it can never give more grip than the friction ellipse or push
+  the slip past the peak. The slip ratio is kept between -1 (a wheel locked rolling forward) and 5,
+  the slip angle within ±90°.
+- **What it does:** the tire stores at most its deflection at the friction limit (about 1 cm fore
+  and aft on dry asphalt, 4 mm on snow), so when a slide ends the car rocks back by about that
+  much, as a real car does at the end of a hard stop. In the quarter car tests (front corner, flat
+  ground) the rebound after a locked-wheel stop is about 0.08 m/s over 5 mm on snow and 0.22 m/s
+  over 1.4 cm on dry asphalt, and after a sideways slide 0.11 m/s over 9 mm on snow and 0.27 to
+  0.34 m/s over 2 to 3 cm on dry; with one fixed relaxation length it was 1 to 3 m/s over 0.2 to
+  0.9 m. The tests bound the rebound by the carcass energy at the friction limit (speed under
+  μ·Fz/√(Cc·m), travel under twice μ·Fz/Cc), plus 0.13 m/s on snow and 0.35 m/s on dry. The
+  5 cm/s first asked for would need a damping time near 0.2 s (an overdamped release creeps back
+  at about μ·Fz/(τ·Cc)), ten times the present one and the limit at which a free wheel chatters
+  with an explicit spin update, and a tire far more damped than a real one. On packed snow and an 8 % grade, a car held on half brake sags 1.2 mm
+  downhill onto its tires (spec V12 allows 1 cm), at up to about 2 cm/s for a moment, and is below
+  1 mm/s within about 0.5 s. Spec V12 asks for under 1 mm/s throughout: the validation scenario
+  (#24) should start the car settled, with its tire deflections preloaded to the slope load (the
+  slope force over the carcass stiffness), or V12 needs a decision log change.
+- **Integration:** the slip states use the exact solution of their linear equations over the step
+  (spec 5), not the semi-implicit Euler that W3 names for everything: it is unconditionally stable
+  however short the relaxation length gets, and exact for a step change in slip. The body and the
+  wheel spin stay on semi-implicit Euler. W3 in `docs/decisions.md` needs a superseding note.
+- **Alternatives:** one relaxation length per tire for every surface (then the tire on snow is a 5
+  times softer spring that stores the whole slide and throws the car back at 1 to 3 m/s); capping
+  the stored slip at the peak only (halves the rebound, but still stores about 3 times the real
+  deflection on snow); a stronger damping (less rebound, but a free wheel chatters from about
+  0.021 s rear and 0.028 s front with an explicit spin update, unless the wheel model (#13)
+  integrates the damping implicitly);
+  a damping force added outside the tire model (could exceed the available grip, a hidden help); a
+  slip ratio bound of 10 (only changes how much wheel spin at walking pace the HUD shows).
+- **Why:** the carcass stiffness is the tire property the relaxation length comes from; with it
+  the tire is the same spring on every surface and the energy it gives back is physical. The
+  damping is close to the largest that an explicit spin update takes without chatter.
+- **Where:** `src/physics/vehicles/sedan.ts` (`tireCarcassStiffnessLong`,
+  `tireCarcassStiffnessLat`, `lowSpeedSlipDampingTime`), `src/physics/slip.ts` (`SIGMA_MIN`,
+  `KAPPA_MAX`, `LOW_SPEED_DAMPING_SPEED`).
+- **To reverse:** change the values there; `src/physics/slip.test.ts` checks the relaxation
+  lengths, the settling on a slope, the rebound after a slide and the chatter margin.
+
+### R15. Assembled car: steering, wheel frame, settled start and behaviour the spec does not set
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #14 ·
+**PR:** #87
+
+- **Decided:**
+  - **Steering.** Both front wheels turn by the same angle, steer × 35° (no Ackermann geometry);
+    the steering wheel turns 15 times as far, ±525° at full lock (spec 4.4).
+  - **Tire frame and forces.** Each tire's frame lies in the road plane under it: x along the
+    wheel's heading projected onto the road, y to its left. The slips come from the wheel centre's
+    velocity in that frame (spec 4.2); the tire force acts at the contact point, in the road plane
+    (with the load, R8).
+  - **Aerodynamic drag** acts at the centre of gravity against the motion, ½·ρ·Cd·A·v² with
+    ρ = 1.225 kg/m³ (sea level, 15 °C) and Cd·A = 0.65 m² (spec 4.4). No lift.
+  - **Carcass deflection across load changes.** When the load or the surface under a tire changes,
+    its slip states are rescaled so its deflection, and so its force, carries over (a carcass at a
+    given deflection pushes the same whatever the load); if the new load cannot hold that force,
+    the tire slides at its peak. This removes the creep a swinging load caused on a braked car on a
+    slope (PR #85 review), in its small-slip, linear form.
+  - **Low-speed tire damping on the wheel spin** is integrated implicitly (the wheel update adds
+    dt times the damper rate to the wheel's inertia for the step). At the 2 ms fallback step a
+    free rear wheel otherwise flipped its spin every step; now it settles at 1 and 2 ms alike. The
+    damping time stays 0.02 s (R11).
+  - **Settled start.** `settleVehicle` stands the car on the road under it, aligned with the road,
+    and lets it sink onto its springs and tires with every wheel braked, damping its velocities
+    each step for 3 s (a start-up solve, never applied during a run). It then sets every velocity
+    to zero, starts the brakes at the pressure the run asks for, and gives the car its start speed
+    (a moving start rolls freely with undeflected tires). On an 8 % snow grade with the brake at
+    0.5 the car then holds still from the first step: in the test, under 1 µm/s and 1 µm over 60 s
+    (spec 11 V12: under 1 mm/s throughout, under 1 cm). This is the preloaded start R11 asked for.
+  - **Gear changes after a long lock** (amends R12, "During a shift"). The gearbox re-checks the
+    gear every step of a shift, not only at its end, and moves the engine toward the new gear's
+    speed but never past the upshift point at the current pedal (the limiter in sixth). After a
+    four-wheel lock of 2 to 4 s on snow, released with the throttle closed, the engine now stays at
+    or under 3000 rpm; before, it flared to between 3100 and 4700 rpm.
+  - **Yaw rate target** (spec 4.5, `VehicleState.yawRateTarget`). The understeer gradient K of
+    the linear bicycle model is computed from the car: each axle's cornering stiffness at its
+    static load on dry asphalt. With the same tire on every corner and the load sensitivity
+    referred to each corner's own static load (spec 4.2), that gives K = 0. ESC's friction estimate
+    starts at 1.0 until ESC (#17) measures its own.
+- **Observation for calibration (V7, not changed here):** the assembled car understeers, but only
+  a little in the linear range. On dry asphalt at a fixed steering input, the steer beyond the
+  geometric angle L/R grows by about 0.07°/g between 0.1 and 0.35 g and 0.23°/g between 0.35 and
+  0.55 g. The understeer comes from the front drive force and load transfer, not from the axles'
+  cornering stiffness (see the yaw rate target above). If V7 or the driver tests want more, the
+  levers are: refer the load sensitivity to one nominal tire load instead of each corner's static
+  load (the heavier front tires then have less grip per newton), or give the front and rear tires
+  different lateral shapes. Both are spec 4.2 and 4.3 changes for the validation issue.
+- **Still open:** the second half of spec 11 V10 (full throttle with TCS off accelerates less than
+  gentle throttle on an 8 % snow grade) does not hold without TCS: after 8 s, 8.4 m/s at full
+  throttle against 6.2 m/s at 0.3. It belongs with TCS (#16) or a tire calibration.
+- **Alternatives:** Ackermann steering (no driver would notice at drill speeds; adds a geometry
+  parameter); tire velocities at the contact point (a body roll rate would then show as lateral
+  slip); scaling the damping time with the step instead of an implicit update (halves the damping
+  at 2 ms); starting runs from an undeflected tire (the car sags onto its tires at about 2 cm/s,
+  failing V12's "throughout").
+- **Why:** each follows the spec where it speaks and the simplest physical model where it does not;
+  none adds grip or acts on the car during a run.
+- **Where:** `src/physics/vehicle.ts` (`AIR_DENSITY`, `INITIAL_FRICTION_ESTIMATE`,
+  `understeerGradient`, `settleVehicle`), `src/physics/slip.ts` (`carryCarcassDeflection`,
+  `lowSpeedSpinDampingRate`), `src/physics/drivetrain.ts` (shifting branch of `Drivetrain.step`).
+- **To reverse:** change them there; `src/physics/vehicle.test.ts`, `slip.test.ts` and
+  `drivetrain.test.ts` check each behaviour.
+
+### R16. Physics worker: snapshot schedule, running-slow flag, recording cap and start details
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #20 ·
+**PR:** #89
+
+- **Decided:**
+  - **Snapshots on a simulation-time grid.** The worker posts a snapshot at step 0, at the first
+    step of every 1/60 s of simulation time (steps 17, 34, 50, 67, ..., exactly 60 per 1000 steps)
+    and at the last step of a run. The replay record holds the same states, so a replay shows
+    exactly what the driver saw, and a run of N steps holds 1 + floor(0.06·N) snapshots, plus one
+    when the last step is off the grid. When the worker runs slow, fewer arrive per second of wall
+    time; never more than 60 per second of simulation.
+  - **Running slow.** "Behind" means the worker owed more than the 100 ms catch-up cap at a timer
+    tick and dropped the excess (spec 2). The flag goes up after 1 s behind at every tick and comes
+    down after 1 s without being behind, so it does not flicker at the edge. A single stall (a
+    garbage collection, a hidden tab) drops time once and raises nothing.
+  - **Recording cap: 10 minutes.** A run ends with reason `recordLimit` after 600,000 steps. The
+    recorder keeps about 30 KB per second and decodes every snapshot once when the run ends; without
+    a cap a free drive left running would grow without bound.
+  - **Aid switches fixed by the drill.** When a scenario does not let the driver change the aids,
+    the worker applies the scenario's switches whatever the input says. Nothing else of the input
+    is changed.
+  - **Start details.** The car starts with the brakes released (pedal at 0 in `settleVehicle`), and
+    the start state's `gear` is not applied: the automatic gearbox picks the gear from the start
+    speed.
+  - **A non-finite state** stops the run with an `internal` error and no replay; only `reset` or
+    `loadScenario` go on from there.
+- **Alternatives:** snapshots at the wall-clock frame rate (the replay would then depend on the
+  machine); a ring buffer of the last minutes for long drives (needs a replay format change); no
+  cap; a hysteresis-free slow flag (flickers on a machine at the edge).
+- **Why:** each keeps the run deterministic and the worker's memory bounded, and follows spec 2,
+  5 and 8.3 where they speak.
+- **Where:** `src/worker/stepClock.ts`, `src/worker/recorder.ts` (`isSnapshotStep`,
+  `MAX_RECORDED_STEPS`), `src/worker/loop.ts`, `src/worker/placement.ts`.
+- **To reverse:** change the constants or rules there; `stepClock.test.ts`, `recorder.test.ts` and
+  `loop.test.ts` check each one.
+
+### R17. How the validation suite measures a run
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #21 ·
+**PR:** #88
+
+- **Decided:** the conventions the validation tests (spec 11) measure with, which the spec does
+  not set:
+  - **Stopping distance** runs from the moment the brake pedal goes down to the moment the car's
+    speed falls to 0.01 m/s, along the ground path of the centre of gravity. It includes the brake
+    pressure build-up (0.15 s to full pressure, spec 4.5), as a driver's stop does. A stop "from
+    50 km/h" starts the car 1 % faster and presses the pedal the step the speed reaches 50 km/h,
+    so the brake meets the exact speed in motion rather than at a settled start.
+  - **Lateral acceleration** for a peak (V6) is either the measured acceleration averaged over
+    0.5 s (to take out suspension and tire vibration) or speed times yaw rate, the steady-state
+    value on a circle. Both are available; a test names the one it uses.
+  - **Constant-radius runs** (V6 to V9) are driven by a closed-loop test driver that steers to hold
+    the 100 m circle and works the throttle to a target speed. It exists in the tests only, is
+    never shipped, and only produces the driver's input (steering, pedals), as a person would. For
+    the lift-off runs it lets go and holds the steering wheel still, as the standard lift-off test
+    (ISO 9816) does.
+  - **Understeer gradient** (V7) is the slope of the road-wheel angle beyond the geometric angle
+    L/R against the lateral acceleration, on the constant-radius run (SAE J266).
+- **Alternatives:** measuring the stop from full brake pressure or from the first locked or
+  ABS-regulated wheel (shorter by about 2 m from 100 km/h: some magazine tests do this, and if
+  Auto Bild's 43.0 to 46.4 m (V1) is measured that way, the start point should move); ending at
+  exactly zero speed (the last centimetres take long and change nothing); a driver that steers
+  open loop (the car would drift off the circle as the speed rises, so V6 would measure a
+  different radius).
+- **Why:** a driver's stop starts when the pedal goes down; the test driver is the only way to hold
+  a radius while the speed rises; the two lateral acceleration measures agree on a steady circle
+  and differ only in noise.
+- **Where:** `tests/validation/harness/metrics.ts` (`stoppingDistance`, `maxLateralAcceleration`,
+  `centripetalAcceleration`, `understeerGradient`), `tests/validation/harness/driver.ts`,
+  `tests/validation/straightLineStop.test.ts`, `tests/validation/README.md`.
+- **To reverse:** pass `from` to `stoppingDistance` (for instance the first sample at full
+  pressure, through a probe), or change the default there; the synthetic tests in
+  `harness/metrics.test.ts` pin each definition.
+
+### R18. ABS: control cycle, reference speed and how it shares the brakes with TCS and ESC
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #15
+
+- **Decided:**
+  - **What ABS reads.** The four wheel speed sensors (speed without direction), the yaw rate sensor
+    (the car has ESC; its magnitude only), the pedals and its own brake pressures, plus a nominal
+    model of the car (mass, track, brake torque per unit pressure, wheel inertias, drag area), as a
+    production ECU carries. It never reads the body's speed, the tire model's slip or the surface's
+    friction.
+  - **Reference speed** (the ABS's estimate of the car's speed). It follows the fastest wheel up at
+    once (a wheel with no engine torque on it cannot turn faster than the road); a driven wheel is
+    left out under throttle, and after a lift-off until it is back within 10 % of the car's speed
+    (the undriven wheels, or the reference while they are slower). While every wheel is slower it
+    ramps down: at most 1.2 g while no wheel is regulated and one still rolls (so it follows a car
+    braking gently), and otherwise at an estimated deceleration: the braking force the wheels pass
+    to the road (brake torque plus wheel inertia times wheel deceleration, over the radius; a wheel
+    turning under a tenth of the reference counts as locked and its brake torque is left out, and so
+    are the driven wheels left out above), plus air drag and a dry-road rolling resistance of 0.012,
+    over the mass, filtered with 0.05 s and bounded to 0.05 to 1.2 g. When the fastest wheel ends
+    its re-acceleration after a release, or rolls with no brake on it, a reference above it comes
+    down to it. It keeps measuring while ABS is switched off. On snow the reference runs up to 1.5
+    m/s low (the wheels never spin all the way back up between cycles); on dry, about 1 m/s.
+  - **Turns.** The inner wheels roll slower than the outer ones by the yaw rate times the track,
+    with no slip. The wheel sensors cannot tell forward from backward travel (a car sliding backward
+    after a spin), so the ABS does not know which side is inner: each wheel's slip is read against
+    the reference less half that spread, within ±|r|·t/(2v) of its true value (about ±4 % at 0.5
+    rad/s and 10 m/s). A speed sample taken from a wheel in a turn sets the reference |r|·t above
+    it, in case it is an inner wheel, so the outer wheels never read their slip low. Bringing each
+    wheel to the centre line with a signed correction was tried and dropped: the sign guessed from
+    the wheel speeds flips during ABS cycles and at the end of a spin, and then raises the
+    reference.
+  - **Control cycle per wheel** (Bosch cycle, thresholds relative to the car's estimated
+    deceleration): start regulating when a wheel decelerates 1 g faster than the car with a slip
+    above 0.1 (hold), or with a slip above 0.16 (λ1, release), or above 0.5 whatever; release to at
+    least 60 % of the break-away pressure and until the wheel picks up 0.5 g faster than the car or
+    is back under slip 0.1; hold while it re-accelerates; build at the full rate to 95 % of the
+    break-away pressure, then in pulses of 3 ms build and 7 ms hold. Hand the wheel back after
+    0.1 s at the full source pressure with no break-away, or under 1.5 m/s (5.4 km/h).
+  - **Sharing the brakes** (settles the round-2 review of PR #87 on `src/physics/aids/hook.ts`).
+    Each wheel's demand is the highest of the pedal, TCS's and ESC's requests; a pressure ceiling
+    from ESC caps it below all of them. ABS regulates every wheel that has a demand, whatever its
+    source, and caps it; where ESC asks for a lower release slip on a wheel, that slip replaces
+    0.16. With ABS off and TCS or ESC on, each limits its own request. TCS and ESC read one
+    another's and ABS's activity of the previous step.
+- **Measured (50 to 0 km/h, full brake, `src/physics/aids/abs.test.ts`):** packed snow 27.98 m with
+  ABS, 27.58 m without (all four wheels locked); dry asphalt 11.87 m and 11.95 m (only the rear
+  wheels lock without ABS: the front brakes cannot lock the fronts on dry). ABS cycles at 5 to 15
+  Hz on snow and on the dry rear wheels, from 50 and from 100 km/h (about 5.4 Hz on the dry rear
+  wheels from 100 km/h, the closest to the limit); no wheel stays locked longer than 0.2 s. A 90°
+  steering input one second into the snow stop turns the car more than 2.5 times as far as with
+  the wheels locked. Braking gently (pedal 0.05 to 0.3 from 70 km/h, snow and dry), ABS never
+  engages.
+- **Still open, for the validation issue (#22):** with ABS off and the steering wheel at 90°, the
+  locked car still turns about 24° on snow (spec 11 V4 wants under 3°): the combined-slip model
+  leaves a locked tire about 30 % of its lateral grip. That is a tire model question (spec 4.2),
+  not an ABS one.
+- **Still open, ABS trade-off:** with throttle and brake pressed together (a pad, or the keyboard's
+  pedal ramps overlapping), the driven wheels are left out of the deceleration estimate, since
+  their brake force and the engine's torque cannot be told apart. The estimate then reads low and
+  the reference high, so ABS releases early (the safe side) rather than late. A nominal engine
+  torque model would narrow it.
+- **Alternatives:** reading the true car speed (simpler, but an ABS that knows what a real one
+  cannot would stop better than the car it models); a fixed reference slope per surface (needs μ,
+  which the ABS must not know); a slope fitted between re-acceleration peaks (drifted on snow,
+  where wheels rarely recover fully, and let the reference collapse); a slip-only controller
+  without the deceleration thresholds (cycles slower and depends on the peak slip of the surface).
+- **Why:** the textbook cycle, with thresholds that mean the same on snow and dry, regulates near
+  the peak of the tire's curve without knowing where it is. The values are the ones that keep
+  every wheel unlocked on snow and on dry at 50 and 100 km/h, with the cycle above 5 Hz: a
+  shallower release (70 %) let the snow wheels lock for 0.2 to 0.4 s; λ1 at 0.2 or a fast build
+  to 80 or 90 % let the dry rear wheels cycle at 4.4 to 4.9 Hz from 100 km/h; the slip needed to
+  start a hold keeps ABS out of gentle braking, where a wheel briefly slows as its tire force
+  builds.
+- **Where:** `src/physics/aids/abs.ts` (the `ABS_*` constants), `src/physics/aids/driverAids.ts`
+  (demand, ceiling, slip limit), the conflict rule in `src/physics/aids/hook.ts`.
+- **To reverse:** change the constants or the rule there; `abs.test.ts` and `driverAids.test.ts`
+  check each behaviour.
+
+### R19. A drivable preview on the default page until the app shell
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #31
+(groundwork) · **PR:** #91
+
+- **Decided:** the default page (`/`) is a drivable preview: a start overlay that says it is an
+  unvalidated preview and a practice aid, a choice of packed snow or a dry road, then free driving
+  on a closed loop of about 1.4 km (two straights with a gentle S-bend, two 80 m hairpins), a
+  chase camera by default, and a minimal HUD (speed, gear, steering and pedal bars showing both
+  the requested and the smoothed value, ABS light). R returns to the start, C changes camera, Esc
+  returns to the overlay. No drills, scoring, storage or sound.
+- **Alternatives:** keep the "under construction" page until the app shell (#31) is done; show the
+  preview only behind a URL flag (`/?drive`).
+- **Why:** the owner asked to drive what exists as a progress check. The overlay says plainly that
+  the handling is not calibrated, so nobody mistakes it for practice.
+- **Where:** `src/app/preview.ts`, `src/app/previewHud.ts`, `src/app/previewScenario.ts`,
+  `src/main.ts`, `src/ui/style.css`.
+- **To reverse:** the app shell (#31) replaces `startPreview` in `src/main.ts`; delete `src/app/preview*`
+  and `tests/e2e/preview.spec.ts`.
 
 ## Blocked
 

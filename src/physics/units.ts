@@ -37,3 +37,6 @@ export function rpmToRadiansPerSecond(speedRpm: number): number {
 export function radiansPerSecondToRpm(rate: number): number {
   return rate / RADIANS_PER_SECOND_PER_RPM;
 }
+
+/** Standard gravity used by the physics, m/s² (spec 4.1 and 5). */
+export const GRAVITY = 9.81;
