@@ -380,13 +380,13 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
   });
 
   it('reports no reaction for a ramp under way at onset that stops within the reaction time', () => {
-    // The turn key stays held; the ramp reaches 0.3 at 0.225 s, inside the 0.5 s grace.
+    // The turn key stays held; the ramp reaches 0.3 at 0.225 s, inside the 0.7 s grace.
     expect(kinds(events(1, understeer(keyboard(0.3, Infinity), 0.1)))).toEqual(['skidOnset']);
   });
 
   it('calls a turn key held to full lock past the reaction time a wrong reaction', () => {
-    // Steering 0.13 at onset, full lock at 0.75 s, released at 0.9 s.
-    const found = events(1.2, understeer(keyboard(1, 0.9), 0.1));
+    // Skid from the start, full lock at 0.75 s (past the 0.7 s grace), released at 0.9 s.
+    const found = events(1.2, understeer(keyboard(1, 0.9), 0));
     const onset = ofKind(found, 'skidOnset')[0]?.time ?? 0;
     const grace = COACH_EVENT_THRESHOLDS.reactionGrace;
     const reactions = ofKind(found, 'reaction');
@@ -408,10 +408,10 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
   });
 
   it('calls a steady turn-in going on past the reaction time a wrong reaction', () => {
-    // A wheel turned in at 0.5 per s from 0 s to 0.35 (0.7 s): 0.3 of travel after onset.
+    // A wheel turned in at 0.5 per s from 0 s to 0.5 (1 s): 0.45 of travel after onset.
     const found = events(
-      1,
-      understeer((t) => Math.min(0.35, 0.5 * t), 0.1),
+      1.2,
+      understeer((t) => Math.min(0.5, 0.5 * t), 0.1),
     );
     const onset = ofKind(found, 'skidOnset')[0]?.time ?? 0;
     const grace = COACH_EVENT_THRESHOLDS.reactionGrace;

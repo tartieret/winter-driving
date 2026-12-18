@@ -146,7 +146,7 @@ export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   inputMotionWindow: 0.05,
   // Shorter than the fastest brake reaction of an alert driver to an expected signal, about
   // 0.7 s (Green 2000); see owner-review R23.
-  reactionGrace: 0.5,
+  reactionGrace: 0.7,
   minSpeed: 3,
 };
 
