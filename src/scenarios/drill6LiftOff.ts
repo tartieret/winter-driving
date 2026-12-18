@@ -21,8 +21,11 @@
  *
  * The run ends (owner-review R43):
  * - **completed** when the car crosses the end of the curve's arc (`curve-exit`);
- * - **failed** on a collision, when every wheel leaves the road, when the car stops (a spin, or a
- *   car braked to a stop in the curve), or at the time limit.
+ * - **failed** on a collision, as soon as one wheel reaches the snowbank (its centre past the paved
+ *   edge by `LIFT_OFF_CALIBRATION.bankMargin`), when the car stops (a spin, or a car braked to a
+ *   stop in the curve), or at the time limit. The rigid bank pushes a car that runs wide back onto
+ *   the road (issue #133), so a driver who kept the speed up and leant on the bank would otherwise
+ *   complete the curve on the bank instead of the tires.
  *
  * Spin risk (R29): a line crossed tail first counts. The exit line is about 220 m past the brake
  * cue, much further than a car that spins on packed snow slides before it stops, and the run fails
@@ -37,6 +40,7 @@
 import type { ScoreOptions } from '../coach/score';
 import { kmhToMetresPerSecond } from '../physics/units';
 import type { DrillSource } from './drills';
+import { SNOWBANK_PROFILE } from './terrain';
 import {
   TRAINING_ROAD,
   TRAINING_STARTS,
@@ -81,6 +85,11 @@ export const LIFT_OFF_CALIBRATION = {
    * driver's reaction to the brake cue plus the half second the tail takes to go.
    */
   recoverAfterBrake: 25,
+  /**
+   * How far past the paved edge a wheel centre may go before the run fails, m: where the
+   * snowbank starts to rise (`SNOWBANK_PROFILE.riseStart`), as in drill 5 (R42).
+   */
+  bankMargin: SNOWBANK_PROFILE.riseStart,
   /** Time limit of a run, s: the curve takes about 25 s at the start speed. */
   timeLimit: 60,
   /** Under this speed the car has stopped, m/s. */
@@ -133,7 +142,7 @@ export function liftOffScenario(): Scenario {
       timeLimit: c.timeLimit,
       endConditions: [
         { kind: 'collision', outcome: 'failed' },
-        { kind: 'leftRoad', outcome: 'failed' },
+        { kind: 'leftRoad', outcome: 'failed', wheels: 'any', edgeMargin: c.bankMargin },
         {
           kind: 'stopped',
           speedThreshold: c.stoppedSpeed,

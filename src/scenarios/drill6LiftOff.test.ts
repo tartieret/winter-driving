@@ -15,6 +15,7 @@ import {
 } from './drill6LiftOff';
 import { DRILLS } from './drills';
 import { buildRoadGeometry, sampleRoad } from './geometry';
+import { SNOWBANK_PROFILE } from './terrain';
 import {
   TRAINING_CURVE_RADIUS,
   TRAINING_STARTS,
@@ -82,11 +83,18 @@ describe('drill 6, lift-off in a curve: the scenario', () => {
     }
   });
 
-  it('completes at the end of the arc; a hit, leaving the road, stopping or the time limit fail', () => {
+  it('completes at the end of the arc; a hit, a wheel on the snowbank, stopping or the time limit fail', () => {
     expect(scenario.run.timeLimit).toBe(LIFT_OFF_CALIBRATION.timeLimit);
+    // Issue #133: the rigid bank would carry a car that runs wide round the curve.
+    expect(LIFT_OFF_CALIBRATION.bankMargin).toBe(SNOWBANK_PROFILE.riseStart);
     expect(scenario.run.endConditions).toEqual([
       { kind: 'collision', outcome: 'failed' },
-      { kind: 'leftRoad', outcome: 'failed' },
+      {
+        kind: 'leftRoad',
+        outcome: 'failed',
+        wheels: 'any',
+        edgeMargin: LIFT_OFF_CALIBRATION.bankMargin,
+      },
       {
         kind: 'stopped',
         speedThreshold: LIFT_OFF_CALIBRATION.stoppedSpeed,
@@ -127,8 +135,10 @@ describe('drill 6, lift-off in a curve: coaching', () => {
     expect(markerPromptText(LIFT_OFF_PROMPTS.brake)).toBe(STRINGS.coach.drills.liftOff.brakeCue);
     expect(markerPromptText(LIFT_OFF_PROMPTS.recover)).toBe(cue);
     expect(cue).toMatch(/do not brake/i);
-    // The brake cue is the set-up only: it says nothing of the skid technique.
+    // The brake cue is the set-up only: it says nothing of the skid technique, and says it is
+    // this drill's set-up, not advice to brake in a curve (ICBC p. 123).
     expect(STRINGS.coach.drills.liftOff.brakeCue).not.toMatch(/skid|slide|ease|steer/i);
+    expect(STRINGS.coach.drills.liftOff.brakeCue).toMatch(/^for this drill only\b/i);
   });
 
   it('cites a source for every message a drill 6 run can show (spec 8.5)', () => {

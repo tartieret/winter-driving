@@ -238,6 +238,28 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   expect(errors).toEqual([]);
 });
 
+test('a drill shows its brief at the start, then its cue at the marker line', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  await page.locator('.drill-item[data-drill="drill-2-abs-stop"]').getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  const prompt = page.getByTestId('drill-prompt');
+  // Drill 2: the brief first, then at the braking line (about 2.2 s at 50 km/h) its cue, in place
+  // of the brief.
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toHaveAttribute('data-kind', 'brief');
+  await expect(prompt).toContainText('An obstacle appears: stop.');
+  await expect(prompt).toHaveAttribute('data-kind', 'cue', { timeout: 15_000 });
+  await expect(prompt).toHaveText('Press hard and hold. Do not pump.');
+  // Over a menu the prompt hides.
+  await page.keyboard.press('Escape');
+  await expect(prompt).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('drill 6: braking to a stop before the curve ends the run failed, with a score', async ({
   page,
 }) => {
@@ -249,6 +271,8 @@ test('drill 6: braking to a stop before the curve ends the run failed, with a sc
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
+  // The drill's brief shows over the road as the run starts.
+  await expect(page.getByTestId('drill-prompt')).toContainText('Stability control is off');
   // At 62 km/h, 60 m before the curve: brake straight away and hold it. The car stops on the
   // straight (about 2.5 s with ABS on packed snow), and a car that stops does not complete the
   // drill, which is about driving through the curve.

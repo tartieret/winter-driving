@@ -496,8 +496,9 @@ export const STRINGS = {
         // icbcLtds8 p. 117: "Ease off the accelerator" ... "Don't brake".
         cue: 'Ease off. Do not brake. Look and steer where you want to go.',
         // The drill's set-up, shown before `cue` and never with it (R34 review, R43): our
-        // wording. icbcLtds8 p. 123: "Braking in curves may cause you to skid."
-        brakeCue: 'Brake now, in the curve.',
+        // wording, which says it is this drill's set-up, not advice for a real curve.
+        // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
+        brakeCue: 'For this drill only: brake now.',
       },
       overcorrection: {
         // tcEsc: ESC "brakes the outer front wheel to counter the drift".

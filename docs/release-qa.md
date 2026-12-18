@@ -58,9 +58,11 @@ the checks under `Unreleased`, then rename that heading to the release version.
   visible on every surface and camera.
 
 - **Drill 6, lift-off in a curve (#42, R43).** On `/`, Drills, start "Lift-off in a curve
-  (oversteer)", with the keyboard and with a gamepad. Keep about 62 km/h into the curve and brake
-  when the "brake now" cue shows; when the rear slides, come off the brake and steer where you want
-  to go. Check that the HUD speed makes it easy to keep the speed with the keyboard; that braking
+  (oversteer)", with the keyboard and with a gamepad. Read the brief at the start, keep about
+  62 km/h into the curve and brake when the "For this drill only: brake now." cue shows; when the
+  rear slides, come off the brake and steer where you want to go. Check that the brief can be read
+  before the curve at 62 km/h (it shows over the road as the run starts); that the HUD speed makes
+  it easy to keep the speed with the keyboard; that braking
   at the cue makes the rear slide often enough to practise (try a light, a firm and a sudden
   pedal); that the slide can be caught with the keyboard's steering ramp and speed-sensitive
   range as well as with a stick; that the "do not brake" cue comes after the brake cue, readable,
@@ -68,6 +70,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
   tests check with a scripted driver that braking at the cue makes the rear slide across pedal
   levels and that the technique scores higher; they cannot judge whether a person keeps the
   speed, reads the cues in time or can catch the slide with each device.
+
+- **Drill prompts on the road, every drill (#42, R43).** Start drills 2, 5 and 6 and watch the
+  line in the upper middle of the view: the drill's brief at the start, then each cue as the car
+  reaches its line, one at a time, gone after a few seconds and when the run ends; nothing in free
+  drive or over a menu. Check that it is readable on a bright snow scene, does not cover the HUD or
+  the road ahead in the chase and bumper cameras, and that the brief is not too long to read while
+  the car rolls. Why: the tests check which text shows and when; they cannot judge legibility,
+  placement or reading time.
 
 - **Drill 1, feel the grip (#37, R38).** On `/`, open Drills and start "Feel the grip", with the
   keyboard and with a gamepad. Keep about 50 km/h, brake at the painted line beside the cones and

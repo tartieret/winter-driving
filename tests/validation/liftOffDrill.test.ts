@@ -306,6 +306,38 @@ describe('drill 6, lift-off in a curve: the physics produces the rear skid (W18)
   }, 300_000);
 });
 
+describe('drill 6, lift-off in a curve: the snowbank does not carry the car round (issue #133)', () => {
+  /**
+   * TEST DRIVER, NEVER SHIPPED: follows the centreline at a held speed and never brakes ("keep
+   * the throttle and crank the wheel"). Above what the curve holds on packed snow, the car runs
+   * wide; the rigid bank would push it back onto the road and carry it round, so the drill fails
+   * the run as soon as one wheel reaches the bank.
+   */
+  function heldSpeedFollower(speedKmh: number): InputSource {
+    const aids = scenario.start.aids;
+    const pedals: InputSource = {
+      reset() {},
+      sample(_s, out) {
+        out.throttle = 0;
+        out.brake = 0;
+        out.handbrake = false;
+        Object.assign(out.aids, aids);
+      },
+    };
+    const speed = speedKmh / 3.6;
+    return pathDriver({ path: new RoadPath(geometry, 0), base: pedals, speed: () => speed });
+  }
+
+  for (const speedKmh of [70, 75]) {
+    it(`a driver who holds ${speedKmh} km/h round the curve without braking does not complete`, async () => {
+      const run = await runDrill(heldSpeedFollower(speedKmh));
+      process.stdout.write(`drill 6, ${describeRun(`held ${speedKmh} km/h, no brake`, run)}\n`);
+      expect(run.result.outcome).toBe('failed');
+      expect(run.result.reason).toBe('leftRoad');
+    }, 120_000);
+  }
+});
+
 describe('drill 6, lift-off in a curve: the score teaches the technique (ICBC p. 117)', () => {
   type Runs = { brake: number; good: DrillRun; bad: DrillRun; keep: DrillRun }[];
   let runs: Runs = [];

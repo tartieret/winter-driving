@@ -126,7 +126,7 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
   'drills.liftOff.brakeCue': {
     cites: [LTDS('p. 123')],
     topics: [],
-    ownWording: '"Brake now, in the curve" (drill 6 set-up, R43)',
+    ownWording: '"For this drill only: brake now" (drill 6 set-up, R43)',
   },
   'drills.overcorrection.brief': {
     cites: [{ source: 'tcEsc' }, LTDS('p. 117'), MPI],
