@@ -17,7 +17,7 @@
  */
 
 import type { DrillResult } from '../coach/drillResult';
-import type { CoachEvent, InputChange } from '../coach/events';
+import type { CoachEvent, InputChange, ReactionEvent } from '../coach/events';
 import type { FeedbackLine, FeedbackTone } from '../coach/feedback';
 import { endOfSessionMessage } from '../coach/feedback';
 import type { ScoreBreakdown } from '../coach/score';
@@ -55,6 +55,14 @@ export interface ViewEventGroup {
   events: ViewEvent[];
   /** Events not listed (over `MAX_EVENTS_PER_PART`). */
   more: number;
+  /** Nothing happened before the run's end: no coach event, nothing hit. */
+  quiet: boolean;
+}
+
+/** A coaching line, with the parts it came from when it is a "To work on" line of several. */
+export interface ViewCoachingLine extends FeedbackLine {
+  /** The parts' names, in a drill of several parts; empty otherwise or for other tones. */
+  parts: string[];
 }
 
 /** What the post-run screen shows, as text. */
@@ -70,7 +78,7 @@ export interface PostRunView {
   /** The stops side by side, or null when no part had a stop. */
   stops: ViewTable | null;
   events: ViewEventGroup[];
-  coaching: FeedbackLine[];
+  coaching: ViewCoachingLine[];
 }
 
 export interface PostRunInput {
@@ -103,17 +111,39 @@ export function describeInputs(changes: readonly InputChange[]): string {
   return words.length > 0 ? words.join(', ') : S.inputs.none;
 }
 
-/** The text of a coach event, or null for one the screen does not list. */
-export function eventText(event: CoachEvent): string | null {
+/**
+ * Which reaction of its skid this is: the first; the first correct one after a wrong one; or the
+ * first one in a reaction window that the slide opened again by growing after a correct reaction
+ * (src/coach/events.ts, owner-review R44). `previous` is the skid's reaction reported before it.
+ */
+export function reactionKind(
+  event: Readonly<ReactionEvent>,
+  previous: Readonly<ReactionEvent> | null,
+): 'first' | 'corrected' | 'again' {
+  if (event.first) return 'first';
+  // After a wrong reaction the coach reports only the first correct one; a reaction after a
+  // correct one can only come from a reopened window.
+  return previous !== null && !previous.correct && event.correct ? 'corrected' : 'again';
+}
+
+/**
+ * The text of a coach event, or null for one the screen does not list. `previous` is, for a
+ * reaction, the reaction of the same skid reported before it (`reactionKind`).
+ */
+export function eventText(
+  event: CoachEvent,
+  previous: Readonly<ReactionEvent> | null = null,
+): string | null {
   switch (event.kind) {
     case 'skidOnset':
       return event.type === 'front' ? S.events.frontSkid : S.events.rearSkid;
-    case 'reaction': {
-      const what = describeInputs(event.changes);
-      return event.correct
-        ? S.events.reactionCorrect(event.reactionTime, what)
-        : S.events.reactionWrong(event.reactionTime, what);
-    }
+    case 'reaction':
+      return S.events.reaction(
+        reactionKind(event, previous),
+        event.reactionTime,
+        describeInputs(event.changes),
+        event.correct,
+      );
     case 'recovery':
       return S.events.recovered(event.duration);
     case 'overcorrection':
@@ -130,10 +160,13 @@ export function eventText(event: CoachEvent): string | null {
 export function runEvents(
   events: readonly CoachEvent[],
   result: Readonly<RunResult>,
-): { events: ViewEvent[]; more: number } {
+): { events: ViewEvent[]; more: number; quiet: boolean } {
   const timed: { time: number; text: string }[] = [];
+  // The last reaction reported in each skid, so the next one says which it is.
+  const lastReaction = new Map<number, ReactionEvent>();
   for (const e of events) {
-    const text = eventText(e);
+    const text = eventText(e, e.kind === 'reaction' ? (lastReaction.get(e.skid) ?? null) : null);
+    if (e.kind === 'reaction') lastReaction.set(e.skid, e);
     if (text !== null) timed.push({ time: e.time, text });
   }
   for (const hit of result.objectsHit) timed.push({ time: hit.time, text: S.events.hit });
@@ -144,17 +177,34 @@ export function runEvents(
   return {
     events: shown.map((t) => ({ time: S.time(t.time), text: t.text })),
     more: timed.length - (shown.length - 1),
+    quiet: timed.length === 0,
   };
 }
 
 /**
  * The coaching lines of every part, each once, grouped by tone (what happened, what to work on,
  * what went right) in the order the parts gave them. "Nothing to correct" is dropped when a part
- * has something to correct.
+ * has something to correct. With `partNames` (one per entry of `parts`, in a drill of several
+ * parts), each "To work on" line carries the names of the parts that gave it.
  */
-export function mergeFeedback(parts: readonly (readonly FeedbackLine[])[]): FeedbackLine[] {
-  const seen = new Map<string, FeedbackLine>();
-  for (const lines of parts) for (const l of lines) if (!seen.has(l.key)) seen.set(l.key, l);
+export function mergeFeedback(
+  parts: readonly (readonly FeedbackLine[])[],
+  partNames: readonly string[] = [],
+): ViewCoachingLine[] {
+  const seen = new Map<string, ViewCoachingLine>();
+  parts.forEach((lines, i) => {
+    const name = partNames[i];
+    for (const l of lines) {
+      let merged = seen.get(l.key);
+      if (merged === undefined) {
+        merged = { ...l, parts: [] };
+        seen.set(l.key, merged);
+      }
+      if (l.tone === 'fix' && name !== undefined && !merged.parts.includes(name)) {
+        merged.parts.push(name);
+      }
+    }
+  });
   let lines = [...seen.values()];
   if (lines.some((l) => l.tone === 'fix')) lines = lines.filter((l) => l.key !== 'allGood');
   const order: readonly FeedbackTone[] = ['info', 'fix', 'good'];
@@ -271,7 +321,10 @@ export function postRunView(input: PostRunInput): PostRunView {
     breakdown: breakdownTable(input),
     stops: stopsTable(input),
     events,
-    coaching: mergeFeedback(result.parts.map((p) => p.report.feedback)),
+    coaching: mergeFeedback(
+      result.parts.map((p) => p.report.feedback),
+      multi ? result.parts.map((p) => partName(p.partId)) : [],
+    ),
   };
 }
 
@@ -355,8 +408,9 @@ export function buildPostRun(): PostRunScreen {
     for (const line of view.coaching) {
       const li = el('li', `post-run-line tone-${line.tone}`);
       li.dataset['key'] = line.key;
+      const tone = S.tones[line.tone];
       li.append(
-        el('strong', 'post-run-tone', S.tones[line.tone]),
+        el('strong', 'post-run-tone', line.parts.length > 0 ? S.toneParts(tone, line.parts) : tone),
         el('span', undefined, line.text),
       );
       list.append(li);
@@ -367,6 +421,7 @@ export function buildPostRun(): PostRunScreen {
     events.append(el('h3', undefined, S.eventsTitle));
     for (const group of view.events) {
       if (group.heading !== null) events.append(el('h4', undefined, group.heading));
+      if (group.quiet) events.append(el('p', 'menu-notes post-run-quiet', S.noEvents));
       const ol = el('ol', 'post-run-event-list');
       for (const e of group.events) {
         const li = el('li', 'post-run-event');

@@ -822,14 +822,48 @@ body.scene-mode #app {
   opacity: 0.85;
 }
 
+/* Compact, so the drill list's Back button stays on screen at 1280x800 (tests/e2e/app.spec.ts). */
 .end-of-session {
   box-sizing: border-box;
-  margin-top: 1.5rem;
-  padding: 0.5rem 1rem;
+  margin-top: 1rem;
+  padding: 0.4rem 1rem 0.5rem;
   border-left: 4px solid #2f7de1;
   background: rgb(47 125 225 / 15%);
+  font-size: 0.9rem;
+}
+
+.end-of-session h3 {
+  margin: 0.25rem 0 0.35rem;
+  font-size: 1rem;
+}
+
+.end-of-session p {
+  margin: 0 0 0.3rem;
+}
+
+/* The two links side by side, on one line. */
+.end-of-session .end-of-session-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2rem;
+  margin: 0.4rem 0 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.end-of-session .end-of-session-links li {
+  margin-bottom: 0;
+}
+
+/* Back sits closer below the message. */
+.end-of-session:not([hidden]) + .menu-back {
+  margin-top: 1rem;
 }
 
 .end-of-session[hidden] {
   display: none;
+}
+
+.post-run-quiet {
+  margin: 0.25rem 0;
 }

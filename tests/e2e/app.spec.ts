@@ -276,6 +276,8 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
     'href',
     'https://www.drivebc.ca/',
   );
+  // At 1280x800 the drill list's Back button stays on screen below the message.
+  await expect(page.locator('[data-menu="drills"] .menu-back')).toBeInViewport();
   await shoot(page, 'drill-list-end-of-session');
   expect(errors).toEqual([]);
 });
@@ -366,12 +368,16 @@ test('drill 6: braking to a stop before the curve ends the run failed, with a sc
   // drill, which is about driving through the curve.
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(50);
   await page.keyboard.down('ArrowDown');
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThan(0);
   expect(score).toBeLessThanOrEqual(100);
+  // The post-run screen says why, and the drill's prompt line is gone from the road.
+  const postRun = page.locator('[data-menu="postRun"]');
+  await expect(postRun.locator('.post-run-result')).toHaveText(/^Not completed: /);
+  await expect(page.getByTestId('drill-prompt')).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -398,8 +404,12 @@ test('drill 7: change lanes at 70 km/h, the run ends with a score', async ({ pag
   await page.keyboard.down('ArrowRight');
   await page.waitForTimeout(250);
   await page.keyboard.up('ArrowRight');
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 40_000 });
-  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 40_000 });
+  const postRun = page.locator('[data-menu="postRun"]');
+  await expect(postRun).toBeVisible();
+  await expect(postRun.locator('.post-run-event').last()).toContainText('End of the run');
+  await expect(page.getByTestId('drill-prompt')).toBeHidden();
+  await shoot(page, 'post-run-drill-7');
   await expect(app).toHaveAttribute('data-run-outcome', /^(completed|failed)$/, {
     timeout: 10_000,
   });

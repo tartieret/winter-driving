@@ -2233,7 +2233,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 ### R46. Post-run screen: what it shows, its buttons, and where the end-of-session message goes
 
-**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #48
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #48 ·
+**PR:** #137
 
 - **Decided:**
   - **When:** the screen replaces the drill-end notice as soon as the drill is over and scored
@@ -2254,18 +2255,24 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     the stopping distance and the distance the drill allows, one column per part, so drill 1
     shows dry and packed snow side by side.
   - **Events:** per part, in time order with their times (one decimal second): skid onsets
-    (front or rear), the driver's reaction with the inputs it changed and whether it matches the
-    drill's technique, recoveries, overcorrections, pumping, obstacles hit, and the run's end. At
-    most 12 per part, then "and N more". These texts are plain statements, not coaching.
+    (front or rear), the driver's reaction with the inputs it changed, its time from the skid's
+    onset and whether it matches the drill's technique, recoveries, overcorrections, pumping,
+    obstacles hit, and the run's end. A reaction says which it is: "Your first reaction", "Your
+    first correct reaction" (after a wrong one), or "The slide grew again. Your next reaction"
+    (a reaction window the coach opened again, R44). A part with no event before its end says
+    "No skid or other event." At most 12 per part, then "and N more". These texts are plain
+    statements, not coaching.
   - **Coaching:** exactly the lines `feedbackLines` gives (R34), each with its cited source,
     labelled "What happened", "To work on" or "Well done"; for a drill of several parts, each line
-    once, and "Nothing to correct" dropped when another part has something to correct.
+    once, "Nothing to correct" dropped when another part has something to correct, and each "To
+    work on" label followed by the parts it came from ("To work on (packed snow)").
   - **Buttons:** Retry (focused; also R) restarts the drill from its first part with the loaded
     world (about 70 ms in the headless test); Replay is shown disabled, with "Replay comes in a
     later version", until #49 lands (`setReplayAvailable`); Drill list (also Esc).
   - **End-of-session message:** shown on the drill list once the driver leaves a post-run screen,
     below the list: the three lines and the ICBC and DriveBC links of `STRINGS.coach.endOfSession`
-    (R34), opening in a new tab.
+    (R34), opening in a new tab. The panel is compact (smaller text, the two links on one line)
+    so the list's Back button stays on screen at 1280x800 with all seven drills.
 - **Alternatives:** (1) a separate end-of-session screen between the post-run screen and the drill
   list (one more click every time); (2) the message on the post-run screen itself (crowds the
   lesson of the run); (3) points rounded to whole numbers (rows would not add up to the total);

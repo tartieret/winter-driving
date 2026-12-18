@@ -448,16 +448,32 @@ export const STRINGS = {
     /** The coach events of the run (spec 8.2), with their times. */
     eventsTitle: 'What happened, and when',
     eventsPart: (part: string): string => `Part: ${part}`,
-    noEvents: 'No skid or other event in this run.',
+    /** Above the run's end, when the coach found no event and nothing was hit. */
+    noEvents: 'No skid or other event.',
     time: (seconds: number): string => `${seconds.toFixed(1)} s`,
     moreEvents: (count: number): string => `and ${count} more`,
     events: {
       frontSkid: 'Front skid: the front tires slid and the car went straighter than steered.',
       rearSkid: 'Rear skid: the rear of the car slid out.',
-      reactionCorrect: (after: number, what: string): string =>
-        `Your reaction after ${after.toFixed(1)} s (${what}): matches the drill's technique.`,
-      reactionWrong: (after: number, what: string): string =>
-        `Your first reaction after ${after.toFixed(1)} s (${what}): not the drill's technique.`,
+      /**
+       * A reaction to a skid (`ReactionEvent`), timed from the skid's onset: the first one, the
+       * first correct one after a wrong one, or the first one after the slide grew again
+       * (owner-review R44).
+       */
+      reaction: (
+        which: 'first' | 'corrected' | 'again',
+        after: number,
+        what: string,
+        correct: boolean,
+      ): string => {
+        const lead = {
+          first: 'Your first reaction',
+          corrected: 'Your first correct reaction',
+          again: 'The slide grew again. Your next reaction',
+        }[which];
+        const verdict = correct ? "matches the drill's technique" : "not the drill's technique";
+        return `${lead}, ${after.toFixed(1)} s after the skid began (${what}): ${verdict}.`;
+      },
       recovered: (after: number): string =>
         `Back in control, ${after.toFixed(1)} s after the skid began.`,
       overcorrection: 'Skid the other way: an overcorrection.',
@@ -485,6 +501,8 @@ export const STRINGS = {
       fix: 'To work on',
       good: 'Well done',
     },
+    /** A line's label with the parts it came from, in a drill of several parts. */
+    toneParts: (tone: string, parts: readonly string[]): string => `${tone} (${parts.join(', ')})`,
     retry: 'Retry',
     replay: 'Replay',
     /** Shown next to the replay button until replay is available (issue #49). */

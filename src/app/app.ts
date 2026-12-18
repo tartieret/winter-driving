@@ -318,6 +318,8 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   };
   /** From the post-run screen to the drill list, with the end-of-session message. */
   const leavePostRun = (): void => {
+    // The run is over, so this changes nothing on the car: it keeps the session's clock stopped
+    // while the driver is in the menus, as every other way into a menu does.
     session?.pause();
     endOfSession.hidden = false;
     show('drills');

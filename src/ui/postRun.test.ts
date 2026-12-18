@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DrillPartResult, DrillResult } from '../coach/drillResult';
-import type { CoachEvent } from '../coach/events';
+import type { CoachEvent, ReactionEvent } from '../coach/events';
 import { feedbackLines, type FeedbackLine } from '../coach/feedback';
 import type { ScoreBreakdown } from '../coach/score';
 import { kmhToMetresPerSecond } from '../physics/units';
@@ -11,6 +11,7 @@ import {
   MAX_EVENTS_PER_PART,
   mergeFeedback,
   postRunView,
+  reactionKind,
   runEvents,
 } from './postRun';
 import { STRINGS } from './strings';
@@ -93,11 +94,36 @@ describe('eventText', () => {
     const base = { kind: 'reaction', time: 2.5, step: 2500, skid: 0, reactionTime: 0.46 } as const;
     const changes = [{ channel: 'throttle', delta: -0.5 }] as const;
     expect(eventText({ ...base, first: true, correct: true, changes: [...changes] })).toBe(
-      S.events.reactionCorrect(0.46, S.inputs.throttleOff),
+      S.events.reaction('first', 0.46, S.inputs.throttleOff, true),
     );
     expect(eventText({ ...base, first: true, correct: false, changes: [...changes] })).toContain(
-      '0.5 s',
+      '0.5 s after the skid began',
     );
+  });
+
+  it('tells a corrected reaction from one in a window the growing slide opened again', () => {
+    const r = (time: number, first: boolean, correct: boolean): ReactionEvent => ({
+      kind: 'reaction',
+      time,
+      step: time * 1000,
+      skid: 0,
+      reactionTime: time - 2,
+      first,
+      correct,
+      changes: [{ channel: 'steer', delta: -0.2 }],
+    });
+    const wrong = r(2.3, true, false);
+    const fixed = r(2.6, false, true);
+    expect(reactionKind(wrong, null)).toBe('first');
+    expect(reactionKind(fixed, wrong)).toBe('corrected');
+    // Drill 7 (R44): after a correct reaction the slide grows again; the next reaction, right or
+    // wrong, is the first of a new window.
+    expect(reactionKind(r(3.4, false, false), fixed)).toBe('again');
+    expect(reactionKind(r(3.4, false, true), fixed)).toBe('again');
+    expect(eventText(r(3.4, false, false), fixed)).toBe(
+      S.events.reaction('again', 1.4, S.inputs.steerRight, false),
+    );
+    expect(S.events.reaction('again', 1.4, 'x', false)).toMatch(/^The slide grew again\./);
   });
 });
 
@@ -122,6 +148,36 @@ describe('runEvents', () => {
       { time: '9.0 s', text: S.events.end.completed },
     ]);
     expect(listed.more).toBe(0);
+    expect(listed.quiet).toBe(false);
+  });
+
+  it('labels each reaction of a skid by its place, a reopened window included', () => {
+    const r = (time: number, first: boolean, correct: boolean): CoachEvent => ({
+      kind: 'reaction',
+      time,
+      step: time * 1000,
+      skid: 0,
+      reactionTime: time - 1,
+      first,
+      correct,
+      changes: [{ channel: 'steer', delta: 0.2 }],
+    });
+    const listed = runEvents(
+      [r(1.4, true, true), r(2.5, false, false), r(2.9, false, true)],
+      runResult({}),
+    );
+    expect(listed.events.map((e) => e.text)).toEqual([
+      S.events.reaction('first', 0.4, S.inputs.steerLeft, true),
+      S.events.reaction('again', 1.5, S.inputs.steerLeft, false),
+      S.events.reaction('corrected', 1.9, S.inputs.steerLeft, true),
+      S.events.end.completed,
+    ]);
+  });
+
+  it('says when nothing happened before the run end', () => {
+    const listed = runEvents([], runResult({}));
+    expect(listed.quiet).toBe(true);
+    expect(listed.events).toEqual([{ time: '9.0 s', text: S.events.end.completed }]);
   });
 
   it('caps a long list and counts the rest, keeping the run end', () => {
@@ -160,6 +216,22 @@ describe('mergeFeedback', () => {
 
   it('keeps "all good" when nothing is to fix', () => {
     expect(mergeFeedback([[line('allGood', 'good')]]).map((l) => l.key)).toEqual(['allGood']);
+  });
+
+  it('names the parts each "To work on" line came from, in a drill of several parts', () => {
+    const merged = mergeFeedback(
+      [
+        [line('events.frontSkid', 'info'), line('components.smoothness', 'fix')],
+        [line('components.smoothness', 'fix'), line('components.reactionTime', 'fix')],
+      ],
+      ['dry', 'packed snow'],
+    );
+    expect(merged.map((l) => [l.key, l.parts])).toEqual([
+      ['events.frontSkid', []],
+      ['components.smoothness', ['dry', 'packed snow']],
+      ['components.reactionTime', ['packed snow']],
+    ]);
+    expect(S.toneParts(S.tones.fix, ['packed snow'])).toBe('To work on (packed snow)');
   });
 });
 
@@ -240,6 +312,11 @@ describe('postRunView', () => {
       S.eventsPart('dry'),
       S.eventsPart('packed snow'),
     ]);
+    // Every "To work on" line names the parts it came from; no other line does.
+    for (const l of view.coaching) {
+      if (l.tone === 'fix') expect(l.parts.length).toBeGreaterThan(0);
+      else expect(l.parts).toEqual([]);
+    }
   });
 
   it('shows speeds in mph when the driver chose it', () => {
