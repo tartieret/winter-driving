@@ -16,15 +16,25 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Training area (#36, R31).** On the default page, choose "Training area" and drive one lap
-  with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the dry
-  strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad (the
-  road texture is stretched across it, so the lane markings and wheel tracks look wide); that the
-  curves and the hill feel drivable at moderate speed; that a cone you hit disappears and comes
-  back after R; and that the loop's seam near the start is smooth. Why: the tests check the
-  geometry, the starts and that a scripted driver can lap it; they cannot judge what the area
-  looks like or whether a driver can find their way.
-
+- **Training area (#36, R31).** On `/`, open Free drive, choose "Training area" and drive one
+  lap with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the
+  dry strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad
+  (the road texture is stretched across it, so the lane markings and wheel tracks look wide); that
+  the curves and the hill feel drivable at moderate speed; that a cone you hit disappears and
+  comes back after R; and that the loop's seam near the start is smooth. Also drive off the inside
+  of the loop on purpose: the ground ends about 60 m from the road, and the middle of the infield
+  (about 55 m wide beside the pad) has no ground, so a car that gets there falls until R. Note
+  whether a driver reaches it in ordinary practice. Why: the tests check the geometry, the starts
+  and that a scripted driver can lap it; they cannot judge what the area looks like, whether a
+  driver can find their way, or how often the infield gap is met.
+- **App shell menus with the keyboard and a gamepad (#31, R28).** On `/`: wait for "Ready to
+  drive", then go through Free drive, Drills and Settings with the mouse and with Tab, Enter and
+  Esc only. In Settings, move each field-of-view slider and switch quality and the speed unit:
+  the change should show at once in the drive and be kept after a reload. While driving, press
+  Esc, then Restart: the car should be back at the start at once; Resume should drive on without
+  a jolt from keys held before the pause. Switch to another tab while driving: the pause menu
+  should be showing on return. Why: the Playwright tests check the screens and the timings, not
+  how the menus feel or how they read on a small laptop screen.
 - **Run score feels fair (#46, R30).** Once the drills and the post-run screen show the score,
   run each drill three ways with the keyboard and with a gamepad: calmly with the correct
   technique, with a panic reaction (brake hard, steer into the skid, saw at the wheel), and

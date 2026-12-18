@@ -123,7 +123,7 @@ describe('training area: the car can drive every part (issue #36)', () => {
       'climb-foot',
       'climb-top',
     ]);
-  });
+  }, 60_000); // a full lap of about 160 s at the 1 ms step, through Rapier
 });
 
 interface Stop {

@@ -1,0 +1,180 @@
+/**
+ * Every user-facing string of the app (W10; docs/spec.md, section 8.5), in English, so a French
+ * version can be added later without touching the UI code. The UI modules (`src/ui/`, `src/app/`)
+ * write no literal text into the page: `src/ui/strings.test.ts` fails on a literal in a DOM write
+ * outside this file.
+ *
+ * Text that depends on a value is a function. Coaching messages added here cite their source in a
+ * comment next to the string (spec 8.5); none are here yet.
+ *
+ * Pure data, no DOM: safe to import from any module.
+ */
+
+import type { CameraMode } from '../render/cameras';
+import type { QualityPresetId } from '../render/quality';
+import type { SpeedUnit } from './units';
+
+/** Why the app stopped: a key of `STRINGS.common.errors`. */
+export type ErrorReason = keyof typeof STRINGS.common.errors;
+
+/** Key of a planned drill's title (`STRINGS.drills.planned`). */
+export type DrillTitleKey = keyof typeof STRINGS.drills.planned;
+
+/** Surfaces offered in free drive, by surface id. */
+type FreeDriveSurfaceLabels = Readonly<Record<'packedSnow' | 'dryAsphalt', string>>;
+
+/** Places offered in free drive, by place id (`src/app/freeDrivePlaces.ts`). */
+type FreeDrivePlaceLabels = Readonly<Record<'loop' | 'trainingArea', string>>;
+
+export const STRINGS = {
+  appName: 'Winter Driving',
+
+  common: {
+    back: 'Back',
+    loading: 'Loading...',
+    /**
+     * Why the app stopped, by reason (`ErrorReason`). The technical detail goes to the browser
+     * console only, never on the page (W10).
+     */
+    errors: {
+      workerCrashed: 'The physics engine stopped unexpectedly. Reload the page to try again.',
+      workerMessage:
+        'The physics engine sent a message the app did not expect. Reload the page to try again.',
+      workerError: 'The physics engine reported an error. Reload the page to try again.',
+    },
+    noWebgl:
+      'This browser could not start WebGL, which the simulator needs. Try another browser, or turn on hardware acceleration.',
+  },
+
+  boot: {
+    /** Steps of the start-up, in order, shown with a progress bar on the home screen. */
+    steps: {
+      view: 'Preparing the 3D view',
+      physics: 'Loading the physics engine',
+      ready: 'Ready to drive',
+    },
+    progressLabel: 'Start-up progress',
+  },
+
+  home: {
+    unvalidated:
+      'Unvalidated preview. The handling is not calibrated yet; this is a progress check, not practice.',
+    disclaimer:
+      'This is a practice aid, not driving instruction or certification. A screen cannot reproduce the feel of a real slide: take a skid-control course.',
+    drills: 'Drills',
+    freeDrive: 'Free drive',
+    settings: 'Settings',
+    notYet:
+      'Not in yet: coaching, scores, sound and reverse. A gamepad works if one is connected (left stick, triggers).',
+  },
+
+  drills: {
+    title: 'Drills',
+    intro:
+      'Short exercises on a training area. Each one sets the speed, surface and road; the car does the rest.',
+    comingSoon: 'Coming soon',
+    /** The drills of the MVP (concept, drills 1 to 7), in order. */
+    planned: {
+      feelTheGrip: 'Feel the grip',
+      absStop: 'ABS emergency stop',
+      absOff: 'Braking without ABS',
+      hillStart: 'Gentle start on a hill',
+      understeer: 'Too fast into a curve (understeer)',
+      liftOff: 'Lift-off in a curve (oversteer)',
+      overcorrection: 'Overcorrection',
+    },
+    number: (n: number): string => `Drill ${n}`,
+    start: (title: string): string => `Start: ${title}`,
+  },
+
+  freeDrive: {
+    title: 'Free drive',
+    intro: 'Drive as you like: no score, no time limit. The mountain highway comes later.',
+    place: 'Where',
+    places: {
+      loop: 'Test loop: a closed loop of about 1.4 km with two hairpins',
+      trainingArea:
+        "Training area: the drills' pad, lane, curves and hill (packed snow, a dry strip on the pad)",
+    } satisfies FreeDrivePlaceLabels,
+    surface: 'Road surface (test loop)',
+    surfaces: {
+      packedSnow: 'Packed snow',
+      dryAsphalt: 'Dry road',
+    } satisfies FreeDriveSurfaceLabels,
+    start: 'Start',
+    aids: 'ABS, traction control and stability control are on (lights on the HUD).',
+  },
+
+  controls: {
+    title: 'Keys',
+    list: [
+      ['Up arrow or W', 'accelerate'],
+      ['Down arrow or S', 'brake'],
+      ['Left and right arrows, or A and D', 'steer'],
+      ['Shift (held)', 'half throttle or half brake'],
+      ['R', 'restart'],
+      ['C', 'change camera (chase, top-down, driver)'],
+      ['Esc', 'pause'],
+    ] as const satisfies readonly (readonly [string, string])[],
+  },
+
+  settings: {
+    title: 'Settings',
+    quality: 'Graphics quality',
+    qualityHelp:
+      'Changes shadows, draw distance and sharpness only, never the handling. Lower it if the picture stutters.',
+    qualities: {
+      low: 'Low',
+      medium: 'Medium',
+      high: 'High',
+    } satisfies Readonly<Record<QualityPresetId, string>>,
+    fieldOfView: 'Field of view',
+    fieldOfViewFor: (camera: string, deg: number): string => `${camera} camera: ${deg}°`,
+    units: 'Speed unit',
+    unitNames: {
+      kmh: 'km/h',
+      mph: 'mph',
+    } satisfies Readonly<Record<SpeedUnit, string>>,
+    sessionOnly:
+      'This browser does not keep data for this site: your settings last until you close the page.',
+    saveFailed: 'Your settings could not be saved; they last until you close the page.',
+  },
+
+  pause: {
+    title: 'Paused',
+    resume: 'Resume',
+    restart: 'Restart',
+    settings: 'Settings',
+    menu: 'Back to the menu',
+  },
+
+  drive: {
+    canvasLabel: 'The car on the road',
+    camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
+    recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
+  },
+
+  cameras: {
+    driver: 'Driver',
+    chase: 'Chase',
+    topDown: 'Top-down',
+  } satisfies Readonly<Record<CameraMode, string>>,
+
+  /** The preview HUD (src/app/previewHud.ts) until the HUD of #33 replaces it. */
+  hud: {
+    abs: 'ABS',
+    tcs: 'TCS',
+    esc: 'ESC',
+    absTitle: 'Lights while ABS is regulating a wheel',
+    tcsTitle: 'Lights while traction control is limiting wheel spin',
+    escTitle: 'Lights while stability control is braking a wheel',
+    steering: 'Steering',
+    throttle: 'Throttle',
+    brake: 'Brake',
+    legend: 'Bar: what the car gets. Line: what you ask for (before smoothing).',
+    runningSlow: 'Running slow: this computer cannot keep up, the simulation slows down.',
+    gear: (gear: string): string => `Gear ${gear}`,
+    neutral: 'N',
+    reverse: 'R',
+  },
+} as const;

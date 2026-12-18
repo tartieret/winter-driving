@@ -1180,6 +1180,42 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on V9 and the sweep,
   and `esc.test.ts` names each behaviour. Once V8 is restated, replace its `it.fails`.
 
+### R28. App shell: menu structure, look, start camera and pause behaviour
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #31 ·
+**PR:** #113
+
+- **Decided:**
+  - **Screens.** Home (title, the "unvalidated preview" warning, the practice-aid framing, a
+    start-up progress bar, then Free drive, Drills, Settings), Drills (drills 1 to 7 by number and
+    title, each "Coming soon" until its drill is registered), Free drive (packed snow or dry road,
+    Start, the key list), Settings (graphics quality, field of view per camera, speed unit) and
+    Pause (Resume, Restart, Settings, Back to the menu). Esc pauses while driving and goes back one
+    screen in the menus; R restarts and C changes camera while driving, as in the preview.
+  - **Look.** The preview's look carried over: menus on a dark translucent panel over the 3D view,
+    blue buttons with a yellow focus ring, a centred column 40rem wide. The HUD panel is 2rem wider
+    so the TCS and ESC lights fit.
+  - **Start camera.** Chase, as in the preview the owner drove (R19), although the spec names the
+    driver camera as the default; one constant, `START_CAMERA` in `src/app/session.ts`.
+  - **Hidden tab.** Hiding the tab while driving opens the pause menu (the preview resumed on its
+    own when the tab came back).
+  - **Speed unit.** km/h by default, mph as an option; stored with the settings.
+  - **Drill ids.** The planned drills are `drill-1-feel-the-grip` to `drill-7-overcorrection`,
+    each with the key of its title (`PLANNED_DRILLS`, `src/app/drills.ts`). The drill issues give
+    their scenarios these ids and add them to the app's one drill registry (`DRILLS`,
+    `src/scenarios/drills.ts`, R29); a test fails on a registered drill with another id or title.
+  - **Errors.** When the physics worker fails, the home screen shows a fixed sentence from
+    `src/ui/strings.ts` (by reason: stopped, unexpected message, reported error); the technical
+    detail goes to the browser console only.
+- **Alternatives:** separate pages per screen; a first-launch disclaimer screen now (left to #32);
+  the driver camera at start (spec 9); resuming on its own when the tab comes back; no mph.
+- **Why:** grow the shell the owner already drove rather than change its feel; the pause on a
+  hidden tab avoids a car that drives on unexpectedly when the driver comes back.
+- **Where:** `src/app/app.ts`, `src/app/session.ts`, `src/app/drills.ts`, `src/ui/menus.ts`,
+  `src/ui/strings.ts`, `src/ui/units.ts`, `src/ui/style.css`.
+- **To reverse:** the screens are built in `src/ui/menus.ts` and switched in `src/app/app.ts`;
+  the start camera is one constant; the hidden-tab rule is one listener in `src/app/app.ts`.
+
 ### R29. Scenario runtime: how each end condition is judged, and a time limit fails a drill
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #35 ·
@@ -1219,9 +1255,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     drill's data changes (markers or end conditions reordered) would be read against the new data;
     the replay header names the scenario but carries no version of its content. Storing replays
     (#48, #50) should drop or refuse those, for example with a content hash in the header.
-  - **Drill registry:** entries carry a title key for `src/ui/strings.ts`, not text, and their
-    success criteria are read off the scenario so they cannot disagree with what the worker
-    enforces. It is empty until drills 1 to 7 land.
+  - **Drill registry:** the app's one registry of drills (`DRILLS`); the drill select (#31, R28)
+    lists it through `src/app/drills.ts`. Entries carry a title key (a key of
+    `STRINGS.drills.planned` in `src/ui/strings.ts`), not text, and their success criteria are
+    read off the scenario so they cannot disagree with what the worker enforces. It is empty until
+    drills 1 to 7 land, under the ids R28 plans.
   - The start state's gear is still not applied: the automatic gearbox picks it from the speed
     (R16).
 - **Alternatives:** a time limit that completes the run (a "hold it for N seconds" drill; can be
@@ -1316,6 +1354,14 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Objects are now drawn** (they were colliders only): orange cones, a grey stopped car,
     galvanised rails, white painted lines, at the collider's pose and size. A cone the car hits
     disappears until the run is reset (R22).
+  - **Known gap: the middle of the infield has no ground.** The terrain is a ribbon 60 m wide on
+    each side of the road (`src/scenarios/terrain.ts`), and the two legs are 200 m apart, so a
+    strip about 55 m wide beside the pad (about 70 m beside the lane) in the middle of the loop,
+    and everything beyond 60 m outside it, has no ground: a car that gets there falls until R.
+    Widening the ribbons does not fix it cheaply: the hill leg's ribbon sits up to 8 m higher
+    than the pad and lane's across the infield, so the two would meet as a cliff. A proper fix is
+    a terrain change (a ground plane or a fill between ribbons) for a later issue. A car
+    that slides off a curve goes to the outside, into the 60 m run-off.
   - **For drill authors (R29):** a line is crossed by a car sliding tail first too;
     `markerRoadHeading` gives the road's heading at a line for a heading check.
 - **Alternatives:** four separate roads side by side (the spec format allows it, but the joins
@@ -1326,8 +1372,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Why:** the drills reuse exactly the geometry their validation targets were checked on
   (`tests/validation/trainingArea.test.ts` drives each part and compares it with the validation
   worlds), and a connected loop makes the area usable for free practice too.
-- **Where:** `src/scenarios/trainingArea.ts`, `src/render/objects.ts`, `src/app/preview.ts` (the
-  "Training area" choice), tests in `src/scenarios/trainingArea.test.ts`,
+- **Where:** `src/scenarios/trainingArea.ts`, `src/render/objects.ts`, `src/app/freeDrivePlaces.ts`
+  (the "Training area" choice in free drive, with the test loop; the surface choice is greyed out
+  for it), cones knocked away and restored in `src/app/session.ts`, tests in `src/scenarios/trainingArea.test.ts`,
   `tests/validation/trainingArea.test.ts`, `src/render/objects.test.ts`.
 - **To reverse:** change the constants in `src/scenarios/trainingArea.ts`; the tests check the
   radius, grade, starts and that the car can lap it.
