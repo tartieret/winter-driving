@@ -135,4 +135,9 @@ describe('drill registry', () => {
     expect(drill?.successCriteria.failWhen.map((c) => c.kind)).toEqual(['leftRoad', 'collision']);
     expect(drill?.successCriteria.techniqueChecks).toEqual(['progressiveBraking']);
   });
+
+  it('lists the drills whose scenarios have landed', () => {
+    expect(DRILLS.get(FEEL_THE_GRIP_ID)?.titleKey).toBe('feelTheGrip');
+    expect(DRILLS.get('drill-2-abs-stop')?.titleKey).toBe('absStop');
+  });
 });

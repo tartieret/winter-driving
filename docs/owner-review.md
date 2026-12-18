@@ -1664,10 +1664,65 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** each level, threshold and tone is a named constant in `src/feedback/cues.ts` or
   `MIX` in `src/feedback/audio.ts`; the defaults are in `defaultSettings`.
 
+### R37. Mouse steering and the controls screen: mapping, take-over rules and key remapping
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #27 ·
+**PR:** #122
+
+- **Decided:**
+  - **Mouse steering is off by default** and switched on in Settings, Controls ("Steer with the
+    mouse"), stored as `mouseSteering` in the settings.
+  - **No pointer lock.** The pointer stays visible (a crosshair over the road) and its absolute
+    horizontal position over the view is the steering request, so the mark on screen always means
+    the same thing. A pointer that leaves the window keeps its last position.
+  - **Mapping:** linear, no dead zone and no curve (spec 7). Straight ahead at the centre of the
+    view, full lock at **90 % of the half width** from it, held at full lock beyond.
+  - **Smoothing:** the steering moves toward the pointer at most at **720°/s at the wheel**, the
+    gamepad's rate (spec 7), shown on the HUD's steering bar (bar: what the car gets; line: what
+    the pointer asks for). Nothing else: no speed-sensitive range, which only the keyboard has.
+  - **Pedals stay on the keyboard** (ramped, with the Shift cap) while the mouse steers; the
+    mouse buttons do nothing.
+  - **Which device steers:** the mouse takes over when its request moves by more than **2 % of
+    full lock** from where it was when another device took over (a pointer resting off centre
+    never takes over, including after Resume or coming back to the window); a steering key or a
+    gamepad move takes it back; a pedal key does not. While the page is not focused the mouse does
+    not steer (as the gamepad is held at neutral).
+  - **The mark:** a thin strip along the bottom of the view, above the camera label, with a yellow
+    tick at the centre and a short near-black, white-outlined tick at each full-lock position (so
+    it reads on snow and on asphalt); shown only on the road with
+    mouse steering on. Touch pointers never steer.
+  - **Key remapping:** each driving action (accelerate, brake, steer left, steer right, half pedal)
+    shows two key buttons; select one, press the new key (Esc cancels). A key used by another
+    action swaps places with it, so every action keeps a key and no key drives two actions, and the
+    status names the key the other action got ("S moved here from Brake, which now uses W."). R,
+    C, Esc, Tab, Enter, keypad Enter, Space, Ctrl, Alt, Meta and the context menu key cannot be
+    bound: Tab, Enter and Space work the menus. A bound key pressed while a menu control (button,
+    link, checkbox) has the focus is left to the menus, as keys typed in a field are. "Reset to
+    defaults" restores the spec 7 keys and turns mouse steering off. Stored bindings that bind a
+    key twice, an app key or a menu key are ignored (the defaults are used). The free drive key list shows the driver's keys.
+  - **Gamepad controls are not remappable yet:** the screen lists them. A pad without the standard
+    mapping stays unsupported.
+- **Alternatives:** pointer lock with a virtual position (no visible cursor; needs a click to lock
+  and a way to re-centre); full lock at the window edge (100 %); a dead zone at the centre; no rate
+  limit; mouse buttons as pedals; one key per action; gamepad remapping by "press the control"
+  capture in this issue.
+- **Why:** an absolute, visible position is the simplest thing to learn and matches the spec's
+  "centre marked on screen"; 90 % keeps full lock reachable without the pointer leaving the window;
+  the gamepad's rate limit keeps the steering wheel physically plausible without acting on the
+  car (Product Rule 2); keeping the pedals on the keys leaves the hand free to steer; swapping
+  rather than clearing keys means a remap can never leave the car without a brake.
+- **Where:** `src/input/mouse.ts`, `src/input/mapping.ts` (`mapMouseSteer`, `stepInput`),
+  `src/input/tuning.ts` (`mouse`), `src/input/bindings.ts` (`rebindKey`, `RESERVED_KEY_CODES`),
+  `src/ui/menus.ts` (`buildControls`), `src/ui/strings.ts` (`bindings`, `controls`),
+  `src/ui/storage.ts` (`mouseSteering`), `src/app/session.ts` (the mark), `src/ui/style.css`.
+- **To reverse:** the full-lock share, rate and switch threshold are `INPUT_TUNING.mouse`; pointer
+  lock would replace `MouseTracker`'s absolute position with summed `movementX`; the reserved keys
+  are one set in `bindings.ts`.
+
 ### R38. Drill 1, feel the grip: two parts, end conditions, scoring and calibration
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #37 ·
-**PR:** (this PR)
+**PR:** #125
 
 - **Decided:**
   - **Two parts, one drill.** The drill is the same stop twice: first on the dry strip, then on
@@ -1690,17 +1745,26 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     on it, and TCS hides a floored pedal (issue #115, item 2).
   - **Locked wheel, for this drill:** a wheel turning at a tenth of the road speed or less (slip
     ratio -0.9 or below), as the braking validation reads a lock, instead of the default -0.5
-    (R30). With ABS on, the snow stop lets the slip ratio reach about -0.55 below 7 m/s, so the
-    default read a correct ABS stop as up to a quarter locked. With ABS on, the check now in effect
-    rewards braking at all; it would judge real locks if the drill ever ran with ABS off.
+    (R30). With ABS on, the snow stop lets the slip ratio reach about -0.7 between 3 and 5 m/s
+    (the ABS reference speed runs low on snow), so the default read a correct ABS stop as up to a
+    quarter locked. With ABS on, the check now in effect rewards braking at all; it would judge
+    real locks if the drill ever ran with ABS off. Issue #127 (ABS slip on snow) is where the lock
+    threshold becomes shared again, once ABS holds the slip near the peak of the curve.
   - **Reference stopping distance (outcome):** 12 m on dry (V1's upper bound, 48 m from
     100 km/h, at 50 km/h) and 33 m on snow (V2's upper bound).
-  - **Shown:** nothing new on screen yet beyond the notices: the post-run screen (#48) will show
-    both stopping distances side by side and the score, from `DriveSession.drillResult`. The drill
-    ends with "Drill over. Press R to drive it again, or Esc for the menu." (the shell said
-    "recording limit" for any drill end before).
+  - **Shown:** when the drill ends, the end notice shows both stopping distances side by side,
+    then the shared drill-end line (R39): "Stopping distance: dry 12 m, packed snow 27 m. The run
+    is over. Press R to try again." (whole metres). The post-run screen (#48) will show the score
+    and feedback from `DriveSession.drillResult` (one shared run report per part, R39's
+    `drillRunReport`).
   - **Not measured:** the four-second following distance the drill teaches (issue #115, item 4:
     the scenario format has no field for it). The drill's brief says it (R34).
+- **Owner question:** with ABS on and the lock read at -0.9, the technique points cannot be lost
+  in this drill: holding the speed and pumping the brake (0.4 s on, 0.4 s off) still gets
+  technique 30/30 and scores about 86 against about 100 for press and hold (the gap is smoothness
+  and the longer stop; `tests/validation/drill1FeelTheGrip.test.ts`). Should drill 1's checks add
+  `noAbsPumping` or `pressAndHoldWithAbs`, so the post-run screen (#48) never shows full technique
+  to a driver who pumped with ABS (ICBC Learn to Drive Smart: press and hold, do not pump)?
 - **Alternatives:** two separate drills (dry, snow), which loses the side-by-side comparison; one
   run with both stops (the pad is too short to stop, turn back and reach 50 km/h again on the
   snow lane); the default lock threshold (penalises ABS at work); counting only the parts run in
@@ -1710,12 +1774,145 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   nothing acts on the car during a run (a part starts as a reset does). Scored through the model
   (`tests/validation/drill1FeelTheGrip.test.ts`): the stopping distances the drill reports are
   within 2 % of the validation stops from the same speed, and keeping the speed and braking firmly
-  scores about 100 against about 70 for speeding up to the line and stabbing at the brake.
+  scores about 100 against about 70 for speeding up to the line and stabbing at the brake, and
+  about 86 for keeping the speed and pumping the brake.
 - **Where:** `src/scenarios/drill1FeelTheGrip.ts`, `src/scenarios/drills.ts` (parts, scoring
-  options), `src/coach/drillResult.ts`, `src/coach/score.ts` (`stoppingSpeed`),
-  `src/app/session.ts` (`driveDrill`), `STRINGS.drillRun`.
+  options), `src/coach/drillResult.ts` (a multi-part wrapper over `drillRunReport`),
+  `src/app/session.ts` (`driveDrill`, `stoppingDistancesLine`), `STRINGS.drillRun`.
 - **To reverse:** the constants and the scoring options in `src/scenarios/drill1FeelTheGrip.ts`;
   the mean of the parts in `drillResult` (`src/coach/drillResult.ts`).
+
+### R39. Drill 2, ABS emergency stop: start, end of the run, scoring options and end notice
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #38 ·
+**PR:** #126
+
+- **Decided:**
+  - **Set-up:** the training area's lane-change lane, right lane, 50 km/h, ABS on and fixed (the
+    driver cannot switch it), as R31 places drill 2, but **30 m** before the painted braking line
+    instead of 70 m: coasting 70 m in gear costs about 9 km/h, and from 41 km/h the stop is so
+    short that the cones 35 m past the line never come into play. From 30 m the car reaches the
+    line at about 46 km/h. The obstacle is R31's row of three cones closing the right lane 35 m
+    past the line; nothing about the car changes during the run (Product Rule 1).
+  - **End of the run:** it fails on hitting a cone or leaving the road, completes once the car has
+    stopped (under 0.5 m/s for 0.5 s), fails if the car drives over the lane's "clear" line 45 m
+    past the cones without stopping, and fails at 30 s. No line completes it (R29).
+  - **Scoring options:** the three checks drill 2 teaches (press and hold with ABS, no pumping,
+    steer around the obstacle) with **no pumping weighted double** (issue #115, item 5: a pumping
+    driver scored 78 with equal weights); steering around and hits only count on the approach,
+    from the start to 4 m past the cones, so a cone clipped by the car's side or rear still
+    counts (issue #115, item 3, a new `obstacleZone` scoring option); a
+    reference stopping distance of **33 m at 50 km/h**, V2's upper bound, **scaled by the square
+    of the speed at which braking began** (a new `stoppingDistanceReferenceSpeed` scoring option;
+    the car coasts to the line and brakes from about 45 km/h, so the reference is then about
+    27 m), for the outcome part; safe speed 50 km/h (the start speed) up to the braking line.
+  - **Two changes to R30's measures** (every drill): steering around an obstacle now needs the
+    steering held at 5 % of lock or more, while braking, for **0.3 s** in all (a tap of a key is
+    not steering around); and the stopping distance starts at the brake application that ends in
+    the stop, so a touch of the brake followed by more than 2 s off (the coach's pumping window)
+    no longer counts the coast in between, while pumping still counts from its first press.
+  - **Reaction time in a press-and-hold drill:** braking hard while steering around makes a real
+    front skid, and the reaction-time measure only credited unwinding the steering or easing off.
+    As `easeOffInSkid` already does, a skid that starts under an ABS stop in a drill that scores
+    `pressAndHoldWithAbs` is not judged for reaction time (full marks when no other skid), and the
+    reaction-time feedback line ("ease off, and look and steer...") is not given in such a drill.
+  - **Scored on the model** (tests/validation/absStopDrill.test.ts, scripted driver reacting
+    0.75 s after the line): press hard, hold and steer into the left lane 100 of 100, completed;
+    the same without steering 92.5 (stops about 3 m short of the cones); pumping without steering
+    63 (pumping found, hits the cones); pumping while steering 66.
+  - **Registry:** a drill entry now carries its scoring options (`scoreOptions`), and the session
+    builds a report (run result, coach events, score, feedback lines) from each drill run's replay
+    for the post-run screen (#48). Until #48 lands, the end of a drill run shows "The run is over.
+    Press R to try again." instead of the recording-limit notice the shell showed for every end.
+  - **Known limit:** the format has no "stopped after a line" condition and the cones are in view
+    from the start, so a driver who brakes at once stops before the braking line and the run
+    completes (the steering check then scores nothing; about 90 of 100). Closing it needs a
+    scenario format change (a precondition on "stopped", or an obstacle that shows at the line),
+    left as an open question.
+  - The braking line carries the drill's prompt key (`absStop`), for a cue there once the app
+    shows marker prompts.
+  - **Owner question, steering around when braking alone was enough:** with the scripted 0.75 s
+    reaction, braking alone stops about 3 m short of the cones, yet the report still asks to steer
+    around (the steering check loses its marks and its line shows), while the issue says "steer
+    around if needed". **Proposed:** give no steer-around line, and no loss on that check, when the
+    car stopped short of the cones without steering; keep both when it hit them or passed them.
+    Not done in this PR (it changes what the check measures, shared with any later obstacle drill).
+- **Alternatives:** keep the 70 m start and raise the start speed (more speed for the same lesson,
+  further from V2's 50 km/h); a stopped car as the obstacle (R31 left it to this drill; a cone row
+  is what a skid-control course uses); give steering around no marks when the car stops short
+  without it (the concept says "steer around if needed"; kept as R30 scores it, at a quarter of
+  the technique part); a visible "appear" of the obstacle at the line (needs a new field in the
+  scenario format, a contract change).
+- **Why:** the drill should make the official technique (ICBC Learn to Drive Smart p. 116,
+  Canada Safety Council) clearly the best-scoring way through, and the classic wrong one (pumping)
+  clearly worse, with a stop the driver can only just make by braking.
+- **Where:** `src/scenarios/drill2AbsStop.ts` (`ABS_STOP_CALIBRATION`), `src/scenarios/drills.ts`
+  (`scoreOptions`), `src/coach/score.ts` (`ScoreOptions.obstacleZone`,
+  `ScoreOptions.stoppingDistanceReferenceSpeed`, `steerAroundTime`, `stoppingDistance`,
+  `reactionTime`), `src/coach/feedback.ts`, `src/coach/drillReport.ts`,
+  `src/app/session.ts`, `src/ui/strings.ts` (`drive.drillEnded`); tests in
+  `src/scenarios/drill2AbsStop.test.ts`, `tests/validation/absStopDrill.test.ts`,
+  `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
+  `absStopScoreOptions`; the validation test states the expected ranking.
+
+### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #100
+
+- **Decided:**
+  - **The main thread posts the devices raw**, as a new `deviceInput` message: each change of the
+    held driving keys as soon as its event is dispatched, stamped with the event's own time
+    (`KeyboardEvent.timeStamp`), and the gamepad and the mouse every **4 ms** on a main-thread
+    timer (the Gamepad API is not available in workers), stamped with the time each sample is
+    taken. Nothing is batched per frame. Nothing is posted outside a run (Product Rule 2).
+  - **The worker runs the input smoothing** of spec 7 (the keyboard ramps, the speed-sensitive
+    keyboard range, the gamepad and mouse rate limits, the device take-over rules, all unchanged
+    from R4 and R37) once per 1 ms physics step, on simulation time, with the speed of the
+    simulated state. The code stays in `src/input/` (`InputSmoother`), pure, and nothing new acts
+    on the car: it is the same smoothing, stepped by the physics clock instead of the display.
+  - **The HUD** shows the smoothed input from the snapshot's state, as before, and the driver's
+    request before smoothing (the line on each bar) from a new optional `inputDisplay` on the
+    snapshot, so the smoothing stays visible (Product Rule 2). The line now updates at 60 Hz with
+    the snapshots, up to one snapshot ahead of the bars.
+  - **Input latency stays 8 ms** (`INPUT_LATENCY_MS`, W16): each sample is posted in the callback
+    that takes it, so it only waits for the worker's next timer tick, as before. A key event
+    whose dispatch waited longer than the latency for main-thread work arrives after its step and
+    applies on arrival (a late input, counted, as in W16).
+  - **The smoothing restarts** from centre and released pedals at each run's start and at resume,
+    as the input layer did before (now in the worker).
+  - **Protocol:** `deviceInput` and `SnapshotMessage.inputDisplay` are added without a version
+    bump; `input` (already smoothed) stays valid for the tests and the dev rate check, and the
+    worker uses whichever of the two it received last.
+- **Measured** (worker-level test with timestamped key events, `tests/validation/determinism.test.ts`):
+  20 key changes over 30 s on the drive pad, at 30 fps with an irregular worker timer and 5 ms of
+  main-thread work per frame, and at 144 fps with 2 ms: the same run, gap 0.0 cm (target 1 cm), no
+  late input. The same presses smoothed once per frame (the app before this change): 69.1 cm
+  apart. With 20 ms of main-thread work per 30 fps frame, 6 of the 20 key changes arrive late and
+  the run moves by 3.7 m (information, the limit of an 8 ms latency).
+- **Not covered:** browsers deliver `pointermove` about once per frame, so the mouse position the
+  timer reads still moves at the frame rate (`getCoalescedEvents` could give sub-frame positions);
+  timer callbacks also wait for a busy main thread, so gamepad samples bunch after a long frame
+  (each still stamped with when it was read).
+- **Alternatives:** (1) a longer latency (25 to 40 ms) so a key event survives a long frame on a
+  slow laptop, at the cost of delay in every input (W16: transport delay destabilises the driver);
+  (2) keep the smoothing on the main thread, stepped at 1 ms from the timestamps, with the speed
+  read from the interpolated snapshots (not the simulated speed, about 17 ms old); (3) stamp a key
+  change with the handler's time rather than the event's (no late inputs from dispatch delay, but
+  the delay then shifts the press); (4) a shorter timer interval (browsers clamp timers to about
+  4 ms).
+- **Why:** with the smoothing in the worker, the same hands give the same inputs at any frame
+  rate, which W16 left open; the speed-sensitive range reads the simulated speed, not an
+  interpolated one; the timer is the only way to poll a gamepad off the frame loop.
+- **Where:** `src/input/sampler.ts` (`InputSampler`, `DEVICE_SAMPLE_INTERVAL_MS`),
+  `src/input/smoother.ts` (`InputSmoother`), `src/input/keyboard.ts` (change listener),
+  `src/worker/loop.ts` (device queue, per-step smoothing, `INPUT_LATENCY_MS`),
+  `src/worker/protocol.ts` (`DeviceInputMessage`, `SnapshotMessage.inputDisplay`),
+  `src/app/session.ts`, `docs/spec.md` (section 2), `tests/validation/harness/workerRun.ts`
+  (`runKeysThroughLoop`).
+- **To reverse:** change `INPUT_LATENCY_MS` or `DEVICE_SAMPLE_INTERVAL_MS`; to go back to
+  per-frame sampling, have the session smooth with `InputSmoother` each frame and post `input`
+  messages (the worker still accepts them).
 
 ## Blocked
 

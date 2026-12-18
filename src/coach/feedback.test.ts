@@ -59,7 +59,8 @@ function breakdown(
     skids: [],
     zoneSpeed: 10,
     stoppingDistance: null,
-    stoppingSpeed: null,
+    stoppingStartSpeed: null,
+    stoppingReference: null,
     outcome: 'completed',
     ...extra,
   };
@@ -220,6 +221,24 @@ describe('feedback lines', () => {
     expect(front).not.toMatch(/braking hard while steering|uses up the grip|slow down/i);
     expect(front).toMatch(/hold it down/i);
     expect(front).toMatch(/brake and steer at the same time/i);
+  });
+
+  it('gives no ease-off reaction-time line in the ABS stop drill (2), where the technique is to hold', () => {
+    const absStop = feedbackLines(
+      [onset(0, 'front'), recovery(0)],
+      breakdown(
+        { reactionTime: 0 },
+        { pressAndHoldWithAbs: 1, steerAroundObstacle: 1, noAbsPumping: 1 },
+      ),
+    );
+    expect(keys(absStop)).not.toContain('components.reactionTime');
+    expect(absStop.map((l) => l.text).join(' ')).not.toMatch(/ease off/i);
+    // Elsewhere a late correction still gets it.
+    const curve = feedbackLines(
+      [onset(0, 'front'), recovery(0)],
+      breakdown({ reactionTime: 0 }, { noAddedLockInUndersteer: 1 }),
+    );
+    expect(keys(curve)).toContain('components.reactionTime');
   });
 
   it('keeps the plain front-skid line in free drive and in a curve drill', () => {

@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createDrillRegistry, type DrillEntry } from '../scenarios/drills';
 import { tinyScenario } from '../scenarios/examples/tiny';
 import type { RunOutcome } from '../scenarios/types';
-import { drillResult, nextDrillPart, scoreDrillPart, type DrillPartResult } from './drillResult';
+import {
+  drillResult,
+  nextDrillPart,
+  reportDrillPart,
+  stoppingDistancesLine,
+  type DrillPartResult,
+} from './drillResult';
 import type { ReplayRecord } from './replay';
 
 const twoParts = createDrillRegistry([
@@ -16,12 +22,19 @@ const twoParts = createDrillRegistry([
   },
 ]).get('tiny') as DrillEntry;
 
-/** A scored part with only what the drill result reads. */
-function part(partId: string, outcome: RunOutcome, total: number): DrillPartResult {
+/** A reported part with only what the drill result reads. */
+function part(
+  partId: string,
+  outcome: RunOutcome,
+  total: number,
+  stoppingDistance: number | null = null,
+): DrillPartResult {
   return {
     partId,
-    result: { outcome } as DrillPartResult['result'],
-    score: { total } as DrillPartResult['score'],
+    report: {
+      result: { outcome },
+      score: { total, stoppingDistance },
+    } as DrillPartResult['report'],
   };
 }
 
@@ -57,11 +70,28 @@ describe('drill result (owner-review R38)', () => {
 
   it('refuses a part the drill does not have and a record of another scenario', () => {
     const record = { header: { scenarioId: 'other' } } as ReplayRecord;
-    expect(scoreDrillPart(twoParts, 2, record)).toEqual({
+    expect(reportDrillPart(twoParts, 2, record)).toEqual({
       ok: false,
       message: 'drill "tiny" has no part 2',
     });
-    const built = scoreDrillPart(twoParts, 0, record);
+    const built = reportDrillPart(twoParts, 0, record);
     expect(built.ok).toBe(false);
+  });
+
+  it('shows the stopping distances of a finished drill side by side, in whole metres', () => {
+    const both = drillResult(twoParts, [
+      part('dry', 'completed', 99, 12.01),
+      part('snow', 'completed', 100, 26.6),
+    ]);
+    expect(stoppingDistancesLine(both)).toBe('Stopping distance: dry 12 m, packed snow 27 m.');
+    // Not before the drill is over, nor without a stop on every part.
+    expect(stoppingDistancesLine(drillResult(twoParts, [part('dry', 'failed', 40, 20)]))).toBe(
+      null,
+    );
+    const noStop = drillResult(twoParts, [
+      part('dry', 'completed', 99, 12),
+      part('snow', 'failed', 30, null),
+    ]);
+    expect(stoppingDistancesLine(noStop)).toBeNull();
   });
 });

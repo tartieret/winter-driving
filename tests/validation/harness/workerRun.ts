@@ -11,6 +11,10 @@
  */
 
 import { decodeReplay, type ReplayRecord } from '../../../src/coach/replay';
+import type { KeyboardFrame } from '../../../src/input/mapping';
+import { DEVICE_SAMPLE_INTERVAL_MS } from '../../../src/input/sampler';
+import { InputSmoother, NO_KEYS } from '../../../src/input/smoother';
+import { INPUT_TUNING } from '../../../src/input/tuning';
 import type { DriverInput, Vec3 } from '../../../src/physics/types';
 import { SCENARIO_FORMAT_VERSION, type Scenario } from '../../../src/scenarios/types';
 import { PhysicsLoop, type PhysicsLoopOptions } from '../../../src/worker/loop';
@@ -300,4 +304,163 @@ export function replayRecordOf(messages: readonly WorkerToMainMessage[]): Replay
   const result = decodeReplay(replay.record);
   if (!result.ok) throw new Error(result.error.message);
   return result.record;
+}
+
+/** A physical key press or release: an action of the keyboard, at a wall time since `start`. */
+export interface KeyChange {
+  /** Wall time since `start`, ms. */
+  atMs: number;
+  action: keyof KeyboardFrame;
+  down: boolean;
+}
+
+export interface KeyRunOptions {
+  scenario: Scenario;
+  /** Simulation time to run, s. */
+  seconds: number;
+  /** The display's frame rate. */
+  fps: number;
+  /** The driver's hands: the key changes, in time order. */
+  keys: readonly KeyChange[];
+  /**
+   * How the main thread delivers them. `events` (the app since #100): each key change posted as a
+   * `deviceInput` when its event is dispatched, stamped with the event's time, and the gamepad
+   * and mouse every `DEVICE_SAMPLE_INTERVAL_MS`; the worker smooths per step. `perFrame` (the app
+   * before #100): once per frame, the keyboard smoothed over the frame interval with the speed of
+   * the newest snapshot, posted as an `input` at the frame's time.
+   */
+  delivery: 'events' | 'perFrame';
+  /**
+   * Main-thread work at the start of each frame, ms (default 0): an event or timer callback that
+   * falls in it waits for its end, as in the browser.
+   */
+  busyMsPerFrame?: number;
+  /** The worker timer's intervals, ms, used in turn (default [4]). */
+  tickRhythm?: readonly number[];
+  /** Extra loop options. */
+  loop?: Partial<PhysicsLoopOptions>;
+}
+
+/**
+ * Drives the loop with a keyboard on a fake clock, at a given frame rate (the worker-level test of
+ * #100: the same physical key presses at 30 and 144 fps). The main thread, the worker and the
+ * clock are modelled as `runThroughLoop` does; key events and timer callbacks wait while the main
+ * thread is busy with a frame.
+ */
+export async function runKeysThroughLoop(options: KeyRunOptions): Promise<LoopRunResult> {
+  const rhythm = options.tickRhythm ?? [4];
+  const startMs = 10_000;
+  const endMs = startMs + options.seconds * 1000;
+  const frameMs = 1000 / options.fps;
+  const busy = options.busyMsPerFrame ?? 0;
+  let now = startMs;
+  const messages: WorkerToMainMessage[] = [];
+  const loop = new PhysicsLoop({
+    now: () => now,
+    timeOrigin: 0,
+    post: (message) => messages.push(message),
+    replayPrecision: 8,
+    ...options.loop,
+  });
+  const send = (type: string, fields: Record<string, unknown> = {}) =>
+    loop.handle({ type, v: PROTOCOL_VERSION, ...fields });
+  await send('init', { timeOriginMs: 0 });
+  await send('loadScenario', { scenario: options.scenario, runId: 1 });
+  const held: KeyboardFrame = { ...NO_KEYS };
+  const aids = { ...options.scenario.start.aids };
+  const devices = { gamepad: null, mouse: null, pageActive: true };
+  let inputsSent = 0;
+  /** When the main thread is free to run a callback due at `t`. */
+  const freeAt = (t: number): number => {
+    const sinceFrame = (t - startMs) % frameMs;
+    return sinceFrame < busy ? t - sinceFrame + busy : t;
+  };
+  // The main thread's callbacks, in the order they run: frames, key events, timer samples.
+  type Job = { at: number; order: number; run: () => Promise<void> };
+  const jobs: Job[] = [];
+  const smoother = new InputSmoother(INPUT_TUNING);
+  let lastFrameAt: number | null = null;
+  let speed = 0;
+  for (let k = 0; startMs + k * frameMs < endMs; k++) {
+    const at = startMs + k * frameMs;
+    if (options.delivery !== 'perFrame') continue;
+    jobs.push({
+      at,
+      order: 0,
+      run: async () => {
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const m = messages[i] as WorkerToMainMessage;
+          if (m.type === 'snapshot') {
+            speed = decodeVehicleState(m.state).speed;
+            break;
+          }
+        }
+        const dt = lastFrameAt === null ? 0 : (at - lastFrameAt) / 1000;
+        lastFrameAt = at;
+        const out = smoother.step({ ...devices, keyboard: { ...held } }, speed, dt);
+        const input = { ...out.smoothed, handbrake: false, aids: { ...aids } };
+        await send('input', { input, sampledAtMs: at });
+        inputsSent++;
+      },
+    });
+  }
+  for (const change of options.keys) {
+    const physical = startMs + change.atMs;
+    jobs.push({
+      at: freeAt(physical),
+      order: 1,
+      run: async () => {
+        held[change.action] = change.down;
+        if (options.delivery !== 'events') return;
+        await send('deviceInput', { sampledAtMs: physical, keys: { ...held }, aids });
+        inputsSent++;
+      },
+    });
+  }
+  if (options.delivery === 'events') {
+    for (let t = startMs + DEVICE_SAMPLE_INTERVAL_MS; t < endMs; t += DEVICE_SAMPLE_INTERVAL_MS) {
+      const at = freeAt(t);
+      jobs.push({
+        at,
+        order: 2,
+        run: async () => {
+          await send('deviceInput', { sampledAtMs: at, devices, aids });
+          inputsSent++;
+        },
+      });
+    }
+  }
+  jobs.sort((a, b) => a.at - b.at || a.order - b.order);
+  // The devices as they are, then `start` (src/app/session.ts).
+  if (options.delivery === 'events') {
+    await send('deviceInput', { sampledAtMs: startMs, keys: { ...held }, devices, aids });
+  }
+  await send('start');
+  if (loop.phase !== 'running') throw new Error(`loop did not start (${loop.phase})`);
+  let nextTick = startMs + (rhythm[0] as number);
+  let tickIndex = 0;
+  let j = 0;
+  while (now < endMs && loop.phase === 'running') {
+    const job = jobs[j];
+    if (job && job.at <= nextTick && job.at < endMs) {
+      now = job.at;
+      await job.run();
+      j++;
+    } else {
+      now = Math.min(nextTick, endMs);
+      loop.tick();
+      tickIndex++;
+      nextTick += rhythm[tickIndex % rhythm.length] as number;
+    }
+  }
+  const positions = new Map<number, Vec3>();
+  let lastState: ArrayBuffer | null = null;
+  for (const m of messages) {
+    if (m.type === 'error') throw new Error(`loop error ${m.code}: ${m.message}`);
+    if (m.type !== 'snapshot' || m.step === 0) continue;
+    positions.set(m.step, { ...decodeVehicleState(m.state).position });
+    lastState = m.state;
+  }
+  if (lastState === null) throw new Error('the run posted no snapshot');
+  return { messages, positions, lastState, inputsSent, lateInputs: loop.lateInputCount };
 }

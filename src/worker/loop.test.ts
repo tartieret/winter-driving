@@ -673,3 +673,150 @@ describe('PhysicsLoop: input timing (W16)', () => {
     expect(steerAt(record, 20)).toBeCloseTo(0.5, 4);
   });
 });
+
+describe('PhysicsLoop: device input, smoothed per step (owner review R45)', () => {
+  const START = 50_000;
+  const NO_KEYS = {
+    steerLeft: false,
+    steerRight: false,
+    throttle: false,
+    brake: false,
+    halfPedal: false,
+  };
+  const AIDS = { abs: true, tcs: true, esc: true };
+  const keys = (fields: Partial<typeof NO_KEYS> = {}) => ({ ...NO_KEYS, ...fields });
+  const devices = (fields: Record<string, unknown> = {}) => ({
+    gamepad: null,
+    mouse: null,
+    pageActive: true,
+    ...fields,
+  });
+  /** The input the step from state `j` to `j + 1` applied, from the replay. */
+  const appliedAt = (record: ReplayRecord, j: number): DriverInput =>
+    inputAtStep(record.inputs, j + 1) as DriverInput;
+
+  async function timed(change: (s: Scenario) => void = () => undefined) {
+    const h = harness({ timeOrigin: 0, inputLatencyMs: 8 });
+    await h.send('init', { timeOriginMs: 0 });
+    await h.send('loadScenario', {
+      scenario: scenarioWith((s) => {
+        s.run.timeLimit = 0.3;
+        change(s);
+      }),
+      runId: 1,
+    });
+    await h.send('deviceInput', {
+      sampledAtMs: START,
+      keys: keys(),
+      devices: devices(),
+      aids: AIDS,
+    });
+    await h.send('start');
+    return h;
+  }
+
+  it('applies a key press at its time plus the latency and ramps it per physics step', async () => {
+    const h = await timed();
+    h.run(10);
+    // Pressed at 5 ms, posted at 10 ms: due at 13 ms. The pedal reaches full in 0.5 s (2 per s).
+    await h.send('deviceInput', {
+      sampledAtMs: START + 5,
+      keys: keys({ throttle: true }),
+      aids: AIDS,
+    });
+    h.run(400);
+    const record = replayOf(h);
+    expect(appliedAt(record, 12).throttle).toBe(0);
+    expect(appliedAt(record, 13).throttle).toBeCloseTo(0.002, 4);
+    expect(appliedAt(record, 112).throttle).toBeCloseTo(0.2, 4);
+    expect(h.loop.lateInputCount).toBe(0);
+  });
+
+  it('keeps the keys when a gamepad sample arrives after them', async () => {
+    const h = await timed();
+    h.run(2);
+    await h.send('deviceInput', {
+      sampledAtMs: START + 1,
+      keys: keys({ brake: true }),
+      aids: AIDS,
+    });
+    // A timer sample taken just after: it carries no keys, so the brake stays held.
+    await h.send('deviceInput', { sampledAtMs: START + 2, devices: devices(), aids: AIDS });
+    h.run(400);
+    const record = replayOf(h);
+    expect(appliedAt(record, 9).brake).toBeCloseTo(0.002, 4);
+    expect(appliedAt(record, 59).brake).toBeCloseTo(0.102, 4);
+  });
+
+  it('narrows the keyboard steering range with the simulated speed', async () => {
+    const h = await timed((s) => (s.start.speed = 100 / 3.6));
+    h.run(10);
+    await h.send('deviceInput', {
+      sampledAtMs: START,
+      keys: keys({ steerLeft: true }),
+      aids: AIDS,
+    });
+    h.run(100);
+    const shown = h.messages('snapshot').at(-1)?.inputDisplay;
+    expect(shown?.source).toBe('keyboard');
+    // Close to 100 km/h: close to a quarter of full lock.
+    expect(shown?.keyboardSteerRange).toBeGreaterThan(0.25);
+    expect(shown?.keyboardSteerRange).toBeLessThan(0.3);
+    expect(shown?.raw.steer).toBe(shown?.keyboardSteerRange);
+  });
+
+  it('posts what the smoothing shows with the snapshots, and nothing for smoothed input', async () => {
+    const h = await timed();
+    h.run(50);
+    const snapshots = h.messages('snapshot');
+    // The start-state snapshot comes before the first step.
+    expect(snapshots[0]?.inputDisplay).toBeUndefined();
+    expect(snapshots.at(-1)?.inputDisplay).toMatchObject({ source: 'keyboard', halfPedal: false });
+    expect(snapshots.every((m) => isWorkerToMainMessage(m))).toBe(true);
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 50 });
+    h.take();
+    h.run(50);
+    expect(h.messages('snapshot').every((m) => m.inputDisplay === undefined)).toBe(true);
+  });
+
+  it('holds the device state over a pause and restarts the smoothing at resume', async () => {
+    const h = await timed();
+    h.run(2);
+    await h.send('deviceInput', {
+      sampledAtMs: START + 1,
+      keys: keys({ throttle: true }),
+      aids: AIDS,
+    });
+    h.run(98);
+    // Released just before the pause, not yet due: applies from the first step after resume.
+    await h.send('deviceInput', { sampledAtMs: START + 99, keys: keys(), aids: AIDS });
+    await h.send('pause');
+    await h.send('deviceInput', {
+      sampledAtMs: START + 200,
+      keys: keys({ brake: true }),
+      aids: AIDS,
+    });
+    h.run(500);
+    await h.send('resume');
+    h.run(300);
+    const record = replayOf(h);
+    expect(appliedAt(record, 99).throttle).toBeCloseTo(0.182, 4);
+    // After resume: throttle released from 0 (restarted), the brake held while paused ramps.
+    expect(appliedAt(record, 100).throttle).toBe(0);
+    expect(appliedAt(record, 100).brake).toBeCloseTo(0.002, 4);
+  });
+
+  it('carries the aid switches the driver selected, unless the drill fixes them', async () => {
+    const h = await timed((s) => (s.start.driverMayChangeAids = true));
+    const off = { abs: false, tcs: true, esc: false };
+    await h.send('deviceInput', { sampledAtMs: START, devices: devices(), aids: off });
+    h.run(50);
+    expect(appliedAt(replayOfRun(h), 20).aids).toEqual(off);
+  });
+
+  /** Ends the run at its time limit and decodes its replay. */
+  function replayOfRun(h: Harness): ReplayRecord {
+    h.run(400);
+    return replayOf(h);
+  }
+});

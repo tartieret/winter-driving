@@ -92,8 +92,10 @@ export const FEEL_THE_GRIP: DrillSource = {
       // A wheel is locked when it turns at a tenth of the road speed or less (slip ratio -0.9 or
       // below), as the braking validation reads a locked wheel (tests/validation/braking.test.ts).
       // The default (-0.5) reads ABS at work as a lock at low speed on snow: ABS lets the slip
-      // ratio reach about -0.55 under 7 m/s, so a correct ABS stop lost up to a quarter of the
-      // check. Drill 1 runs with ABS on, so a lock here means a wheel that really stopped turning.
+      // ratio reach about -0.7 between 3 and 5 m/s (its reference speed runs low on snow), so a
+      // correct ABS stop lost up to a quarter of the check. Drill 1 runs with ABS on, so a lock
+      // here means a wheel that really stopped turning. Issue #127 (ABS slip on snow) is where the
+      // lock threshold becomes shared again, once ABS holds the slip near the peak.
       wheelLockSlip: 0.9,
     },
   },
