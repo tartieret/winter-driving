@@ -261,6 +261,13 @@ export interface RunEventMessage extends RunScoped {
 }
 
 /**
+ * `RunEndMessage.reason` when a run reaches the recorder's cap (`MAX_RECORDED_STEPS`) with
+ * `recordLimit: 'end'`. Here, not in ./loop.ts, so the main thread can compare with it without
+ * importing the loop.
+ */
+export const RECORD_LIMIT_REASON = 'recordLimit';
+
+/**
  * The run reached one of its end conditions (spec 6.1). The result of the run (outcome, end
  * condition, markers crossed, objects hit) is built from the `replay` that follows, with
  * `runResult` (src/scenarios/run.ts).

@@ -9,8 +9,13 @@
  *      at or above the threshold during the run;
  *    - `crossedLine`: the centre of gravity crossed the marker's station in the direction of
  *      increasing station, between the marker's offsets (once, until the car has gone
- *      `MARKER_REARM_DISTANCE` back behind it);
- *    - `leftRoad`: no wheel is on any road (every wheel beyond the edges or the ends);
+ *      `MARKER_REARM_DISTANCE` back behind it), and, with a `headingTolerance`, with the car's
+ *      heading within it of the road's direction there (a car sliding over tail first does not
+ *      meet it, owner-review R29);
+ *    - `leftRoad`: no wheel is on any road (every wheel beyond the edges or the ends), or, with
+ *      `wheels: 'any'`, one wheel is on no road; with an `edgeMargin`, a wheel counts as on a road
+ *      until its centre is that far past the edge (a drill that fails on reaching the snowbank,
+ *      owner-review R42);
  *    - `collision`: the body started touching an object during the step (`CollisionEvent`).
  * 2. The run rules' time limit, counted in steps.
  *
@@ -32,6 +37,7 @@
  */
 
 import type { ReplayEvent } from '../coach/replay';
+import { wrapAngle } from '../physics/frames';
 import type { VehicleState } from '../physics/types';
 import { VEHICLE_STEP } from '../physics/vehicle';
 import type { VehicleParams } from '../physics/vehicles/params';
@@ -42,7 +48,7 @@ import {
   type RoadGeometry,
 } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
-import type { EndCondition, Marker, Scenario } from '../scenarios/types';
+import type { EndCondition, LeftRoadWheels, Marker, Scenario } from '../scenarios/types';
 import type { CollisionEvent } from './world/carCollisions';
 
 /** What the run rules need besides the scenario. */
@@ -273,7 +279,7 @@ export class ScenarioRunMonitor {
     condition: EndCondition,
     index: number,
     state: Readonly<VehicleState>,
-    crossed: ReadonlySet<string> | null,
+    crossed: ReadonlyMap<string, number> | null,
     hits: number,
   ): boolean {
     switch (condition.kind) {
@@ -288,18 +294,26 @@ export class ScenarioRunMonitor {
         s.stepsBelow += 1;
         return s.stepsBelow >= s.holdSteps;
       }
-      case 'crossedLine':
-        return crossed?.has(condition.marker) ?? false;
+      case 'crossedLine': {
+        const headingError = crossed?.get(condition.marker);
+        if (headingError === undefined) return false;
+        return (
+          condition.headingTolerance === undefined || headingError <= condition.headingTolerance
+        );
+      }
       case 'leftRoad':
-        return !this.anyWheelOnRoad(state);
+        return this.wheelsOffRoad(state, condition.edgeMargin ?? 0, condition.wheels ?? 'all');
       case 'collision':
         return hits > 0;
     }
   }
 
-  /** Locates the car on each road; returns the ids of the markers crossed this step. */
-  private locate(state: Readonly<VehicleState>): Set<string> {
-    const crossed = new Set<string>();
+  /**
+   * Locates the car on each road; returns the markers crossed this step, by id, each with the
+   * angle between the car's heading and the road's direction there, rad, 0..π.
+   */
+  private locate(state: Readonly<VehicleState>): Map<string, number> {
+    const crossed = new Map<string, number>();
     // Every road may be searched whole on the same steps, so on those steps no road is lost.
     this.checksSinceSearch += 1;
     const search = this.checksSinceSearch >= FULL_SEARCH_INTERVAL;
@@ -326,36 +340,49 @@ export class ScenarioRunMonitor {
         const offset = track.previousOffset + (track.offset - track.previousOffset) * f;
         if (offset < marker.offsetMin || offset > marker.offsetMax) continue;
         entry.armed = false;
-        crossed.add(marker.id);
+        crossed.set(marker.id, Math.abs(wrapAngle(state.heading - track.sample.heading)));
         this.events.push({ kind: RUN_EVENT.markerCrossed, time: state.time, value: index });
       }
     }
     return crossed;
   }
 
-  /** Whether any wheel centre is on any road, in plan (see the module doc). */
-  private anyWheelOnRoad(state: Readonly<VehicleState>): boolean {
+  /**
+   * Whether the wheels are off the roads, in plan (see the module doc): every wheel (`'all'`) or
+   * at least one (`'any'`) has its centre on no road, a road's paving widened by `margin` on each
+   * side (m). False while a road is not settled (see `RoadTrack.locate`): not known to be off it,
+   * so the run does not end on a guess; the next whole-road search settles it.
+   */
+  private wheelsOffRoad(
+    state: Readonly<VehicleState>,
+    margin: number,
+    wheels: LeftRoadWheels,
+  ): boolean {
+    if (this.tracks.some((t) => !t.settled)) return false;
     const sinCar = Math.sin(state.heading);
     const cosCar = Math.cos(state.heading);
-    for (const track of this.tracks) {
-      // Not settled on this road (see `RoadTrack.locate`): not known to be off it, so the run does
-      // not end on a guess; the next whole-road search settles it.
-      if (!track.settled) return true;
-      const s = track.sample;
-      const half = s.width / 2;
-      const sinRoad = Math.sin(s.heading);
-      const cosRoad = Math.cos(s.heading);
-      for (const w of this.wheels) {
-        // Wheel offset from the centre of gravity in world plan (x, z).
-        const dx = -sinCar * w.x - cosCar * w.y;
-        const dz = -cosCar * w.x + sinCar * w.y;
+    let off = 0;
+    for (const w of this.wheels) {
+      // Wheel offset from the centre of gravity in world plan (x, z).
+      const dx = -sinCar * w.x - cosCar * w.y;
+      const dz = -cosCar * w.x + sinCar * w.y;
+      const on = this.tracks.some((track) => {
+        const s = track.sample;
+        const sinRoad = Math.sin(s.heading);
+        const cosRoad = Math.cos(s.heading);
         const station = track.station + (-sinRoad * dx - cosRoad * dz);
         const offset = track.offset + (-cosRoad * dx + sinRoad * dz);
-        if (station >= 0 && station <= track.geometry.length && Math.abs(offset) <= half) {
-          return true;
-        }
+        return (
+          station >= -margin &&
+          station <= track.geometry.length + margin &&
+          Math.abs(offset) <= s.width / 2 + margin
+        );
+      });
+      if (!on) {
+        if (wheels === 'any') return true;
+        off += 1;
       }
     }
-    return false;
+    return off === this.wheels.length;
   }
 }

@@ -1,7 +1,7 @@
 /**
  * The training area (docs/spec.md, section 6.2): the one place where drills 1 to 7 run. A flat pad
- * with a dry strip (drill 1), a lane-change lane (drills 2 and 3), a 100 m radius curve (drills 5
- * to 7) and an 8 % grade (drill 4), all packed snow except the dry strip.
+ * with a dry strip (drill 1), a lane-change lane (drills 2, 3 and 7), a 100 m radius curve (drills
+ * 5 and 6) and an 8 % grade (drill 4), all packed snow except the dry strip.
  *
  * Layout (docs/owner-review.md, R31). One closed loop, driven counter-clockwise seen from above, so
  * every part connects to the next and free drive never reaches the end of a road:
@@ -135,7 +135,7 @@ export const TRAINING_LANES = {
   padDry: (DRY_STRIP.offsetMin + DRY_STRIP.offsetMax) / 2,
   /** Drill 1 on packed snow: the 10 m beside the dry strip, so the two stops run side by side. */
   padSnow: DRY_STRIP.offsetMax + 5,
-  /** The right lane of the lane-change lane (drills 2 and 3). */
+  /** The right lane of the lane-change lane (drills 2, 3 and 7). */
   laneRight: -TRAINING_WIDTHS.lane / 4,
   /** The right lane of the hill (drill 4). */
   hillRight: -TRAINING_WIDTHS.hill / 4,
@@ -186,7 +186,7 @@ function loopSegments(): RoadSegment[] {
 
 /** Station where the drill 1 runs brake (the stop markers), m. */
 const PAD_BRAKE_STATION = TRAINING_STATIONS.padStart + 75;
-/** Station of the lane-change lane's braking line (drills 2 and 3), m. */
+/** Station of the lane-change lane's braking line (drills 2 and 3; drill 7's cue line), m. */
 const LANE_BRAKE_STATION = TRAINING_STATIONS.laneStart + 100;
 /** Distance from the braking line to the cones across the right lane, m (owner-review R31). */
 export const LANE_OBSTACLE_DISTANCE = 35;
@@ -219,10 +219,11 @@ function markers(): Marker[] {
       DRY_STRIP.offsetMax + 10,
       true,
     ),
-    // Drills 2 and 3: the braking line across both lanes, and the line past the obstacle.
+    // Drills 2 and 3 (and drill 7's cue): the braking line across both lanes, and the line past
+    // the obstacle.
     marker('lane-brake', LANE_BRAKE_STATION, -w.lane / 2, w.lane / 2, true),
     marker('lane-clear', LANE_CLEAR_STATION, -w.lane / 2, w.lane / 2, false),
-    // Drills 5 to 7: the first curve's arc, start and end.
+    // Drills 5 and 6: the first curve's arc, start and end.
     marker('curve-entry', s.curve1ArcStart, -w.curve / 2, w.curve / 2, false),
     marker('curve-exit', s.curve1ArcEnd, -w.curve / 2, w.curve / 2, false),
     // Drill 4: the foot and the top of the 8 % climb.
@@ -245,14 +246,14 @@ function objects(): ScenarioObject[] {
     cone(PAD_BRAKE_STATION, DRY_STRIP.offsetMin + 0.5),
     cone(PAD_BRAKE_STATION, DRY_STRIP.offsetMax),
     cone(PAD_BRAKE_STATION, DRY_STRIP.offsetMax + 10),
-    // Drills 2 and 3: a gate at the braking line, then a row of cones closing the right lane.
+    // Drills 2, 3 and 7: a gate at the braking line, then a row of cones closing the right lane.
     cone(LANE_BRAKE_STATION, -laneEdge),
     cone(LANE_BRAKE_STATION, laneEdge),
     cone(LANE_OBSTACLE_STATION, -0.4),
     cone(LANE_OBSTACLE_STATION, -TRAINING_WIDTHS.lane / 4),
     cone(LANE_OBSTACLE_STATION, -laneEdge),
   ];
-  // Drills 5 to 7: the inside edge of the first arc, every 45°, as points to look toward.
+  // Drills 5 and 6: the inside edge of the first arc, every 45°, as points to look toward.
   for (let i = 0; i <= 4; i++) {
     list.push(cone(s.curve1ArcStart + (ARC_LENGTH * i) / 4, curveInside));
   }
@@ -312,12 +313,14 @@ export const TRAINING_STARTS = {
     true,
   ),
   /**
-   * Drill 5: 75 km/h on the centreline, 60 m before the first curve. The 100 m arc needs 0.44 g at
+   * Drill 5: 72 km/h on the centreline, 60 m before the first curve. The 100 m arc needs 0.41 g at
    * that speed, above V6's upper bound for packed snow (0.30 to 0.40 g, 62 to 71 km/h on 100 m), so
    * the front slides if the driver keeps the speed, with any calibration that passes V6
-   * (tests/validation/trainingArea.test.ts checks the front axle saturates).
+   * (tests/validation/trainingArea.test.ts checks the front axle saturates). R31 set 75 km/h;
+   * drill 5 lowered it (owner-review R42): at 75 km/h the correct technique with an ordinary
+   * reaction time still ran a wheel onto the snowbank, which fails the drill.
    */
-  drill5: startOn(TRAINING_STATIONS.curve1Start - 60, 0, 75, ALL_AIDS, false),
+  drill5: startOn(TRAINING_STATIONS.curve1Start - 60, 0, 72, ALL_AIDS, false),
   /** Drill 6: 55 km/h (about V8's 0.25 g on the curve), same place, ESC off. */
   drill6: startOn(
     TRAINING_STATIONS.curve1Start - 60,
@@ -326,11 +329,15 @@ export const TRAINING_STARTS = {
     { abs: true, tcs: true, esc: false },
     false,
   ),
-  /** Drill 7: as drill 6 (an oversteer set-up), scored on the second skid. */
+  /**
+   * Drill 7: 70 km/h in the right lane of the lane-change lane, ESC off (owner-review R44). The
+   * cones closing the right lane make the driver change lanes; at that speed a brisk lane change
+   * on packed snow slides the rear, and a counter-steer held too long swings it the other way.
+   */
   drill7: startOn(
-    TRAINING_STATIONS.curve1Start - 60,
-    0,
-    55,
+    LANE_BRAKE_STATION - 70,
+    TRAINING_LANES.laneRight,
+    70,
     { abs: true, tcs: true, esc: false },
     false,
   ),
