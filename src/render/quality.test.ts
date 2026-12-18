@@ -8,12 +8,35 @@ import {
 } from './quality';
 
 describe('quality presets', () => {
-  it('defines low, medium and high with only shadow, draw distance and pixel ratio fields', () => {
+  it('defines low, medium and high with explicit fields only', () => {
     expect(QUALITY_PRESET_IDS).toEqual(['low', 'medium', 'high']);
     for (const id of QUALITY_PRESET_IDS) {
       expect(Object.keys(QUALITY_PRESETS[id]).sort()).toEqual(
-        ['drawDistance', 'maxPixelRatio', 'shadowMapSize', 'shadows'].sort(),
+        [
+          'carDetail',
+          'carSnow',
+          'drawDistance',
+          'materialTier',
+          'maxPixelRatio',
+          'shadowMapSize',
+          'shadows',
+        ].sort(),
       );
+    }
+  });
+
+  it('keeps low light and puts the main look at medium, the snow on the car at high (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect([low.materialTier, low.carDetail, low.carSnow]).toEqual(['basic', 'low', false]);
+    expect([medium.materialTier, medium.carDetail, medium.carSnow]).toEqual(['pbr', 'full', false]);
+    expect([high.materialTier, high.carDetail, high.carSnow]).toEqual(['pbr', 'full', true]);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      expect([s.materialTier, s.carDetail, s.carSnow]).toEqual([
+        QUALITY_PRESETS[id].materialTier,
+        QUALITY_PRESETS[id].carDetail,
+        QUALITY_PRESETS[id].carSnow,
+      ]);
     }
   });
 

@@ -96,6 +96,12 @@ import { ReplayFramer, type ReplayScene } from '../render/replayView';
 import { renderSettingsFor } from '../render/quality';
 import { createScenarioWorld, type ScenarioWorld } from '../render/roadMesh';
 import {
+  applyMaterialTier,
+  DEFAULT_MATERIAL_TIER,
+  type MaterialTier,
+} from '../render/materials/tier';
+import { createScenarioTrees } from '../render/trees';
+import {
   applyRendererSettings,
   applySceneSettings,
   createRenderer,
@@ -206,6 +212,9 @@ export class DriveSession {
   private readonly buffer = new SnapshotBuffer();
   private worker: Worker | null = null;
   private world: ScenarioWorld | null = null;
+  /** The conifers around the loaded world (part of its group), and the materials' quality tier. */
+  private trees: { dispose(): void } | null = null;
+  private materialTier: MaterialTier = DEFAULT_MATERIAL_TIER;
   private worldScenarioId: string | null = null;
   private runId = 0;
   /** A run is loaded and its clock goes (not paused, not ended). */
@@ -374,6 +383,9 @@ export class DriveSession {
     applySceneSettings(this.winter, render);
     applyRendererSettings(this.renderer, render);
     this.car.setContactShadow(render.contactShadow);
+    this.car.applyQuality(render);
+    this.materialTier = render.materialTier;
+    if (this.world) applyMaterialTier(this.world.group, this.materialTier);
     for (const mode of CAMERA_MODES)
       this.rig.setFovFor(mode, settings.fieldOfViewDeg[mode] ?? DEFAULT_FOV_DEG[mode]);
     this.hud.setSpeedUnit(settings.speedUnit);
@@ -590,8 +602,13 @@ export class DriveSession {
     if (this.world) {
       this.winter.scene.remove(this.world.group);
       this.world.dispose();
+      this.trees?.dispose();
     }
     this.world = createScenarioWorld(scenario);
+    const trees = createScenarioTrees(scenario, this.world.terrain);
+    this.world.group.add(trees.group);
+    this.trees = trees;
+    applyMaterialTier(this.world.group, this.materialTier);
     this.winter.scene.add(this.world.group);
     // The placeholder ground stays as a far snowfield, just under the lowest terrain.
     this.winter.ground.position.y = this.world.minY - 0.5;

@@ -5,19 +5,18 @@
  * 2 m along the road, standing on the road's plane extended, R13) gets a beam along its top and a
  * post at its middle: posts about every 2 m, as on a real W-beam rail.
  *
- * The guard rail's material lives here and nowhere else (spec 9: one module per object type, so
- * the later photorealistic look, #108, replaces it in one place). Look and feel: owner-review R32.
+ * The guard rail's materials live in ./materials/guardRail.ts (spec 9: one module per object
+ * type, #108). Look and feel: owner-review R32.
  */
 
-import { Group, MeshLambertMaterial } from 'three';
+import { Group } from 'three';
 import { rotateVec3 } from '../physics/math';
 import type { RoadGeometry } from '../scenarios/geometry';
 import type { GuardRailObject, Scenario } from '../scenarios/types';
 import { GUARD_RAIL_SIZE, objectShapes } from '../worker/world/objects';
 import { boxInstances, type BoxInstance } from './boxInstances';
-
-/** Galvanised steel, sRGB. */
-export const GUARD_RAIL_COLOUR = 0xa9b0b6;
+import { guardRailMaterials } from './materials/guardRail';
+import { disposeTiered } from './materials/tier';
 
 /** Depth of the W-beam (its height on the post), m, and its thickness, m. */
 export const RAIL_BEAM = { depth: 0.32, thickness: 0.1 } as const;
@@ -72,16 +71,16 @@ export function createGuardRails(
   const group = new Group();
   group.name = 'guard-rails';
   const { beams, posts } = guardRailBoxes(scenario, geometries);
-  const material = new MeshLambertMaterial({ color: GUARD_RAIL_COLOUR });
-  const beamMeshes = boxInstances('guard-rail-beams', beams, material, true);
-  const postMeshes = boxInstances('guard-rail-posts', posts, material, true);
+  const materials = guardRailMaterials();
+  const beamMeshes = boxInstances('guard-rail-beams', beams, materials.beam, true);
+  const postMeshes = boxInstances('guard-rail-posts', posts, materials.post, true);
   group.add(beamMeshes.group, postMeshes.group);
   return {
     group,
     dispose() {
       beamMeshes.dispose();
       postMeshes.dispose();
-      material.dispose();
+      disposeTiered(materials.beam, materials.post);
     },
   };
 }

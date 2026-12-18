@@ -2594,6 +2594,45 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** name another machine here and in the release QA entry; the readout stays useful
   on any machine.
 
+### R51. Graphics upgrade, car and roadside: what each quality preset draws, and the look
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Quality presets** (spec 9) gain three explicit fields (`src/render/quality.ts`): the
+    material tier of the car and the roadside objects (`basic` at low: Lambert or a plain
+    standard material, colour maps only; `pbr` at medium and high: standard and physical
+    materials with generated maps), the car's mesh detail (fewer segments at low: about 5,500
+    triangles against 14,500), and a little snow on the car's roof and at the base of the
+    windscreen (high only). Shadows, draw distance and pixel ratio are unchanged.
+  - **Car:** a generic modern sedan, no brand (W11), red paint with a clear coat at medium and
+    high, dark tinted glass with body-coloured pillars, black trim (grille, intakes, wheel wells,
+    mirror stalks), head lamps glowing as daytime running lights, tail lamps and a light bar that
+    glow brighter as soon as the brake pedal is pressed (read from the driver input, as a real
+    brake-light switch), 215/55 R17 tyres with a tread pattern, five double-spoke rims.
+  - **Trees:** snow-laden conifers (three branch layers, snow on top, 7 to 17 m tall, varied tint)
+    from 10 m beyond any road's paved edge out to the terrain's edge, thinner near the road and in
+    clusters, none in the creek under the bridge. Scenery only: no collider, no shadow.
+  - **Guard rails:** drawn as a galvanised W-beam (two ridges) on posts. Until now each rail's
+    collider boxes were also drawn, as a grey wall that hid the beam and the posts; they are no
+    longer drawn (the collider is unchanged).
+  - **Cones:** orange with two white retroreflective collars on a black base plate.
+  - **Bridge:** concrete with a mottled surface; the frozen creek has a soft sheen.
+- **Alternatives:** (1) a car model file (glTF) from an outside source (a download and a licence;
+  W11 chose code); (2) trees at every preset at a lower density on low (kept the same: they are
+  instanced and cheap, and the low preset's shorter draw distance already draws fewer); (3)
+  tree shadows (the sun's shadow covers only the 24 m around the car, which no tree reaches);
+  (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m).
+- **Why:** the owner asked for a clear step toward realism before the simulator is shared
+  (2026-12-18, #108); a car, rails and trees that read as real ones are what a driver looks at
+  most. Product rule 1 holds: the render reads the physics state and never writes it.
+- **Where:** `src/render/sedan.ts`, `src/render/sedanGeometry.ts`, `src/render/trees.ts`,
+  `src/render/objects.ts`, `src/render/guardRail.ts`, `src/render/bridge.ts`,
+  `src/render/materials/`, `src/render/quality.ts`.
+- **To reverse:** set the preset fields back (`materialTier: 'basic'` everywhere gives the old
+  cost), or revert the PR.
+
 ## Blocked
 
 ### B1. Hosting for the public site

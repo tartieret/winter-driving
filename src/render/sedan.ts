@@ -1,28 +1,38 @@
 /**
- * A generic low-poly sedan built from primitives (W11: no brand, no model file).
+ * The generic sedan (W11: no brand, no model file), its meshes built in code (./sedanGeometry.ts)
+ * and its materials in one module (./materials/car.ts; spec 9, #108).
  *
  * Frames (src/physics/types.ts): the model is built facing world -Z with Y up, so the renderer
  * applies `VehicleState.position` and `orientation` to it directly. Its origin is the centre of
  * gravity. In the model's own axes, forward is -Z, left is -X and up is +Y.
+ *
+ * The quality preset sets the mesh detail, the material tier and whether snow lies on the car
+ * (`applyQuality`); the tail lamps glow brighter while the driver input's brake is on. The model
+ * reads the vehicle state only, never writes it.
  */
 import {
-  BoxGeometry,
-  CylinderGeometry,
   DataTexture,
   Euler,
-  ExtrudeGeometry,
   Group,
   LinearFilter,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
   PlaneGeometry,
   Quaternion,
-  Shape,
   type BufferGeometry,
-  type Material,
 } from 'three';
-import type { PerWheel, VehicleState, WheelState } from '../physics/types';
+import type { DriverInput, PerWheel, VehicleState, WheelState } from '../physics/types';
+import {
+  createCarMaterials,
+  disposeCarMaterials,
+  setBrakeGlow,
+  type CarMaterials,
+} from './materials/car';
+import { applyMaterialTier, useTieredMaterial, type MaterialTier } from './materials/tier';
+import type { RenderSettings } from './quality';
+import { buildSedanGeometries, type SedanDetail, type SedanGeometries } from './sedanGeometry';
+
+export { SEDAN_COLOURS } from './materials/car';
 
 /** Standard gravity, m/s². */
 const GRAVITY = 9.80665;
@@ -75,16 +85,6 @@ export const GENERIC_SEDAN_DIMENSIONS: Readonly<SedanDimensions> = {
   staticCompressionRear: staticDeflection(1.6),
 };
 
-/** Paint and material colours (look and feel: docs/owner-review.md). */
-export const SEDAN_COLOURS = {
-  body: 0xb0362a,
-  glass: 0x26343f,
-  tire: 0x1c1c1c,
-  rim: 0xa7adb3,
-  headlight: 0xfff4d6,
-  taillight: 0xd21f1f,
-} as const;
-
 /** Size of the contact shadow on the ground, m: the body's footprint plus a soft margin. */
 export const CONTACT_SHADOW_SIZE = { width: 2.3, length: 5.1 } as const;
 /** Darkness of the contact shadow at its centre, 0 to 1. */
@@ -102,10 +102,17 @@ export interface WheelRig {
   spin: Group;
 }
 
-/** What the model reads from the vehicle state. A full `VehicleState` satisfies it. */
+/**
+ * What the model reads from the vehicle state. A full `VehicleState` satisfies it. The driver
+ * input's brake lights the tail lamps; without it they stay at their running glow.
+ */
 export type SedanPose = Pick<VehicleState, 'position' | 'orientation'> & {
   wheels: PerWheel<Pick<WheelState, 'steerAngle' | 'spinAngle' | 'suspensionCompression'>>;
+  input?: Pick<DriverInput, 'brake'>;
 };
+
+/** The preset fields the model reads (`RenderSettings`). */
+export type SedanQuality = Pick<RenderSettings, 'materialTier' | 'carDetail' | 'carSnow'>;
 
 /**
  * Wheel centre positions in the model's frame (forward -Z, left -X, up +Y, origin at the CG) at
@@ -143,39 +150,21 @@ export class SedanModel {
 
   private readonly restY: PerWheel<number>;
   private readonly staticCompression: PerWheel<number>;
-  private readonly geometries: BufferGeometry[] = [];
-  private readonly materials: Material[] = [];
+  private readonly shadowParts: { dispose(): void }[] = [];
   private contactShadowTexture: DataTexture | undefined;
+  private parts: { geometries: SedanGeometries; materials: CarMaterials } | undefined;
+  private detail: SedanDetail = 'full';
+  private tier: MaterialTier = 'pbr';
+  private snow = false;
 
   constructor(dims: SedanDimensions = GENERIC_SEDAN_DIMENSIONS) {
     this.dimensions = { ...dims };
     this.root.name = 'sedan';
     this.body.name = 'sedan-body';
     this.root.add(this.body);
-    this.buildBody(dims);
     this.contactShadow = this.buildContactShadow(dims);
 
     const centres = wheelCentres(dims);
-    const tire = this.material(SEDAN_COLOURS.tire);
-    const rim = this.material(SEDAN_COLOURS.rim);
-    const tireGeometry = this.geometry(
-      new CylinderGeometry(dims.tireRadius, dims.tireRadius, dims.tireWidth, 16).rotateZ(
-        Math.PI / 2,
-      ),
-    );
-    const rimGeometry = this.geometry(
-      new CylinderGeometry(
-        dims.tireRadius * 0.62,
-        dims.tireRadius * 0.62,
-        dims.tireWidth * 1.04,
-        8,
-      ).rotateZ(Math.PI / 2),
-    );
-    // A bar across the rim makes the wheel's rotation visible.
-    const spokeGeometry = this.geometry(
-      new BoxGeometry(dims.tireWidth * 1.08, dims.tireRadius * 1.2, dims.tireRadius * 0.16),
-    );
-
     const rigs = centres.map((centre, index) => {
       const mount = new Group();
       mount.name = `wheel-${['FL', 'FR', 'RL', 'RR'][index]}`;
@@ -184,14 +173,6 @@ export class SedanModel {
       const spin = new Group();
       mount.add(steer);
       steer.add(spin);
-      for (const mesh of [
-        new Mesh(tireGeometry, tire),
-        new Mesh(rimGeometry, rim),
-        new Mesh(spokeGeometry, tire),
-      ]) {
-        mesh.castShadow = true;
-        spin.add(mesh);
-      }
       this.root.add(mount);
       return { mount, steer, spin };
     });
@@ -203,6 +184,33 @@ export class SedanModel {
       dims.staticCompressionRear,
       dims.staticCompressionRear,
     ];
+    this.build();
+  }
+
+  /**
+   * Applies the quality preset's car fields: mesh detail (rebuilt when it changes), material tier
+   * and the snow on the roof.
+   */
+  applyQuality(quality: SedanQuality): void {
+    if (quality.carDetail !== this.detail) {
+      this.detail = quality.carDetail;
+      this.build();
+    }
+    this.tier = quality.materialTier;
+    applyMaterialTier(this.root, this.tier);
+    this.snow = quality.carSnow;
+    this.setSnowVisible();
+  }
+
+  /** Triangles of the car's meshes at the current detail (snow included when shown). */
+  triangleCount(): number {
+    let count = 0;
+    this.root.traverse((node) => {
+      if (!(node instanceof Mesh) || !node.visible) return;
+      const g = node.geometry as BufferGeometry;
+      count += (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+    });
+    return count;
   }
 
   /**
@@ -217,6 +225,7 @@ export class SedanModel {
     headingEuler.setFromQuaternion(headingQuaternion.set(q.x, q.y, q.z, q.w), 'YXZ');
     this.contactShadow.position.set(p.x, p.y - this.dimensions.cgHeight + CONTACT_SHADOW_LIFT, p.z);
     this.contactShadow.rotation.set(0, headingEuler.y, 0);
+    if (this.parts) setBrakeGlow(this.parts.materials, state.input?.brake ?? 0);
     for (let i = 0; i < 4; i++) {
       const wheel = state.wheels[i as 0 | 1 | 2 | 3];
       const rig = this.wheels[i as 0 | 1 | 2 | 3];
@@ -238,9 +247,55 @@ export class SedanModel {
 
   /** Frees the GPU resources of the model. */
   dispose(): void {
-    for (const g of this.geometries) g.dispose();
-    for (const m of this.materials) m.dispose();
+    this.disposeParts();
+    for (const part of this.shadowParts) part.dispose();
     this.contactShadowTexture?.dispose();
+  }
+
+  /** (Re)builds the body and wheel meshes at the current detail, tier and snow. */
+  private build(): void {
+    this.disposeParts();
+    const geometries = buildSedanGeometries(this.dimensions, this.detail);
+    const materials = createCarMaterials(geometries.treadBand);
+    this.parts = { geometries, materials };
+    const mesh = (name: string, geometry: BufferGeometry, key: keyof CarMaterials): Mesh => {
+      const m = useTieredMaterial(new Mesh(geometry, undefined), materials[key], this.tier);
+      m.name = name;
+      m.castShadow = true;
+      return m;
+    };
+    this.body.add(
+      mesh('sedan-paint', geometries.paint, 'paint'),
+      mesh('sedan-glass', geometries.glass, 'glass'),
+      mesh('sedan-trim', geometries.trim, 'trim'),
+      mesh('sedan-headlights', geometries.headlight, 'headlight'),
+      mesh('sedan-taillights', geometries.taillight, 'taillight'),
+      mesh('sedan-snow', geometries.snow, 'snow'),
+    );
+    this.wheels.forEach((rig, index) => {
+      const left = index % 2 === 0;
+      rig.spin.add(
+        mesh('sedan-tire', geometries.tire, 'tire'),
+        mesh('sedan-rim', left ? geometries.rimLeft : geometries.rimRight, 'rim'),
+      );
+    });
+    this.setSnowVisible();
+  }
+
+  private setSnowVisible(): void {
+    const snow = this.body.getObjectByName('sedan-snow');
+    if (snow) snow.visible = this.snow;
+  }
+
+  private disposeParts(): void {
+    if (!this.parts) return;
+    this.body.clear();
+    for (const rig of this.wheels) rig.spin.clear();
+    for (const g of Object.values(this.parts.geometries)) {
+      if (g && typeof g === 'object' && 'dispose' in g) (g as BufferGeometry).dispose();
+    }
+    disposeCarMaterials(this.parts.materials);
+    this.parts = undefined;
   }
 
   /** A flat rectangle under the car with an alpha that fades from the centre to the edges. */
@@ -274,107 +329,15 @@ export class SedanModel {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
-    this.materials.push(material);
-    const geometry = this.geometry(
-      new PlaneGeometry(CONTACT_SHADOW_SIZE.width, CONTACT_SHADOW_SIZE.length)
-        .rotateX(-Math.PI / 2)
-        // Centred under the body (see buildBody), which sits slightly behind the CG.
-        .translate(0, 0, dims.wheelbase / 2 + 0.05 - dims.cgToFrontAxle),
-    );
+    const geometry = new PlaneGeometry(CONTACT_SHADOW_SIZE.width, CONTACT_SHADOW_SIZE.length)
+      .rotateX(-Math.PI / 2)
+      // Centred under the body, which sits slightly behind the CG.
+      .translate(0, 0, dims.wheelbase / 2 + 0.05 - dims.cgToFrontAxle);
+    this.shadowParts.push(material, geometry);
     const mesh = new Mesh(geometry, material);
     mesh.name = 'sedan-contact-shadow';
     mesh.position.y = CONTACT_SHADOW_LIFT;
     mesh.visible = false;
     return mesh;
-  }
-
-  private material(colour: number): MeshLambertMaterial {
-    const material = new MeshLambertMaterial({ color: colour, flatShading: true });
-    this.materials.push(material);
-    return material;
-  }
-
-  private geometry<T extends BufferGeometry>(geometry: T): T {
-    this.geometries.push(geometry);
-    return geometry;
-  }
-
-  /**
-   * Builds the body from two side profiles extruded across the car: the lower body with wheel
-   * arches, and the glasshouse. Profiles are drawn with u forward and v up from the ground, in
-   * metres, relative to the CG's horizontal position.
-   */
-  private buildBody(dims: SedanDimensions): void {
-    const uFront = dims.cgToFrontAxle;
-    const uRear = uFront - dims.wheelbase;
-    const uNose = uFront + 0.95;
-    const uTail = uRear - 1.05;
-    const archRadius = dims.tireRadius + 0.11;
-    const sill = 0.22;
-
-    const lower = new Shape();
-    lower.moveTo(uTail + 0.1, sill);
-    lower.lineTo(uRear - archRadius, sill);
-    lower.absarc(uRear, sill, archRadius, Math.PI, 0, true);
-    lower.lineTo(uFront - archRadius, sill);
-    lower.absarc(uFront, sill, archRadius, Math.PI, 0, true);
-    lower.lineTo(uNose - 0.06, sill);
-    lower.lineTo(uNose, 0.45);
-    lower.lineTo(uNose - 0.04, 0.7);
-    lower.lineTo(uFront - 0.2, 0.9);
-    lower.lineTo(uRear - 0.2, 0.95);
-    lower.lineTo(uTail + 0.15, 0.93);
-    lower.lineTo(uTail, 0.76);
-    lower.lineTo(uTail, 0.36);
-    lower.closePath();
-
-    const glass = new Shape();
-    glass.moveTo(uRear - 0.1, 0.94);
-    glass.lineTo(uFront - 0.25, 0.9);
-    glass.lineTo(uFront - 1.05, 1.42);
-    glass.lineTo(uRear + 0.4, 1.42);
-    glass.closePath();
-
-    const width = 1.8;
-    const paint = this.material(SEDAN_COLOURS.body);
-    this.addProfile(lower, width, paint, dims.cgHeight);
-    this.addProfile(glass, 1.44, this.material(SEDAN_COLOURS.glass), dims.cgHeight);
-
-    // Roof panel over the glasshouse.
-    const roofLength = uFront - 1.05 - (uRear + 0.4);
-    const roof = new Mesh(this.geometry(new BoxGeometry(1.4, 0.05, roofLength - 0.1)), paint);
-    roof.position.set(0, 1.44 - dims.cgHeight, -(uRear + 0.4 + roofLength / 2));
-    this.addBodyMesh(roof);
-
-    // Lights, so the front and back read at a glance.
-    const lampGeometry = this.geometry(new BoxGeometry(0.32, 0.1, 0.04));
-    const headlight = this.material(SEDAN_COLOURS.headlight);
-    const taillight = this.material(SEDAN_COLOURS.taillight);
-    for (const side of [-1, 1]) {
-      const head = new Mesh(lampGeometry, headlight);
-      head.position.set(side * 0.62, 0.62 - dims.cgHeight, -(uNose - 0.03));
-      this.addBodyMesh(head);
-      const tail = new Mesh(lampGeometry, taillight);
-      tail.position.set(side * 0.64, 0.82 - dims.cgHeight, -(uTail - 0.01));
-      this.addBodyMesh(tail);
-    }
-  }
-
-  /** Extrudes a side profile across the car, centred, with u forward mapped to the model's -Z. */
-  private addProfile(shape: Shape, width: number, material: Material, cgHeight: number): void {
-    const geometry = new ExtrudeGeometry(shape, {
-      depth: width,
-      bevelEnabled: false,
-      curveSegments: 4,
-    });
-    // Shape x (u) to -Z, shape y (v) to +Y, extrusion z across the car to +X.
-    geometry.translate(0, -cgHeight, -width / 2);
-    geometry.rotateY(Math.PI / 2);
-    this.addBodyMesh(new Mesh(this.geometry(geometry), material));
-  }
-
-  private addBodyMesh(mesh: Mesh): void {
-    mesh.castShadow = true;
-    this.body.add(mesh);
   }
 }

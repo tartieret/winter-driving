@@ -16,6 +16,21 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Graphics upgrade: the car, trees, guard rails and cones (issue #108, R51).** On a laptop
+  with a real GPU (the reference laptop of R50 if at hand), production build, full screen at
+  1920x1080. (1) Free drive on the mountain highway at medium with `/?perf`: drive the start
+  straight, the bridge and the shaded curve, and record the frame rate and the mean main-thread
+  time; it should stay at the R50 targets (at least 59 fps, under 12 ms). Repeat at high and
+  note the figures. (2) At medium and high, chase camera: the car reads as a modern sedan, the
+  paint shows a clear-coat highlight, the tail lamps brighten the moment the brake is pressed and
+  dim when released, the wheels steer and spin; the rims and tyre tread show when the car turns.
+  At high, check the snow on the roof. At low, check the car still reads (no clear coat, fewer
+  segments) and that switching low, medium, high in Settings while driving changes the look at
+  once without a stall. (3) The guard rails on the bridge look like steel W-beams on posts; the
+  trees stand on the snow (none floating or sunk), none on the road or in the creek under the
+  bridge; cones in drill 2 show their white collars. Why: headless tests run software WebGL,
+  where the frame rate and the look of the lighting say nothing about a laptop GPU.
+
 - **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
   browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
   the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the

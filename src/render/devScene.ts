@@ -37,7 +37,9 @@ import {
   createWinterScene,
   focusSunOn,
 } from './scene';
+import { applyMaterialTier } from './materials/tier';
 import { createScenarioWorld } from './roadMesh';
+import { createScenarioTrees } from './trees';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
 /** Field of view change per key press, degrees. */
@@ -73,6 +75,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
   const scenario = params.get('scenario') === 'highway' ? mountainHighway : tinyScenario;
   host.dataset['scenario'] = scenario.id;
   const world = createScenarioWorld(scenario);
+  world.group.add(createScenarioTrees(scenario, world.terrain).group);
   winter.scene.add(world.group);
   // The placeholder ground stays as a far snowfield, just under the lowest terrain.
   winter.ground.position.y = world.minY - 0.5;
@@ -96,6 +99,8 @@ export function startDevScene(host: HTMLElement, search: string): void {
   applySceneSettings(winter, settings);
   applyRendererSettings(renderer, settings);
   car.setContactShadow(settings.contactShadow);
+  car.applyQuality(settings);
+  applyMaterialTier(world.group, settings.materialTier);
 
   const rig = new CameraRig(
     winter.camera,

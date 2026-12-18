@@ -324,3 +324,23 @@ sources"); the wording below is the lead's, pending owner review (`docs/owner-re
 - **Where:** `docs/spec.md` section 11 (V8, V9 rows), `tests/validation/liftOff.test.ts`.
 - **To reverse:** restore the old V8 row and its `it.fails`; a published lift-off measurement on
   packed snow would let V8 assert a magnitude.
+
+## W19. Graphics upgrade uses procedural textures generated at load, no downloaded image assets
+
+**Date:** 2026-12-18 · **Status:** Decided by the lead (graphics upgrade, #108), pending owner
+review (`docs/owner-review.md`, R51)
+
+- **Decided:** the textures of the graphics upgrade (#108) are generated in code when the page
+  loads (small pixel maps from seeded noise: tyre tread, W-beam ridges, galvanised zinc, concrete,
+  cone collars), cached and shared across meshes. No image file is downloaded or committed for
+  them.
+- **Alternatives:** CC0 photo textures from Poly Haven or ambientCG (unreachable from the build
+  environment, a few MB each, and a licence the owner would need to confirm for a public repo);
+  textures streamed after the first drill (the issue's proposal for the high preset, still open
+  if photo textures are wanted later).
+- **Why:** no download cost against the 10 MB budget (spec 10), no licence question, and the
+  generators are deterministic for a seed, so tests can check them.
+- **Where:** `src/render/materials/proceduralMaps.ts`, the material modules under
+  `src/render/materials/`.
+- **To reverse:** add image files under `public/` with their licence, and load them in the
+  material modules in place of the generators.

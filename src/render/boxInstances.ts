@@ -6,19 +6,14 @@
  * bounding sphere, so Three.js skips the chunks out of view or
  * beyond the far plane instead of drawing a whole 9 km highway's rails every frame.
  *
- * Geometry only: each object type builds its own material in its own module (spec 9, #108).
+ * Geometry only: each object type builds its own materials in its own module under ./materials
+ * (spec 9, #108), one per quality tier (./materials/tier.ts). The unit box's faces map the full
+ * texture each, so a map that varies along v (the W-beam's ridges) runs up every side face.
  */
 
-import {
-  BoxGeometry,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  Quaternion,
-  Vector3,
-  type Material,
-} from 'three';
+import { BoxGeometry, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import type { Quat, Vec3 } from '../physics/types';
+import { useTieredMaterial, type TieredMaterial } from './materials/tier';
 
 /** Boxes per chunk: about 130 m of guard rail (2 m pieces). */
 export const BOXES_PER_CHUNK = 64;
@@ -37,7 +32,7 @@ export interface BoxInstance {
 export function boxInstances(
   name: string,
   runs: readonly (readonly BoxInstance[])[],
-  material: Material,
+  material: TieredMaterial,
   castShadow: boolean,
 ): { group: Group; dispose(): void } {
   const group = new Group();
@@ -51,7 +46,8 @@ export function boxInstances(
   for (const boxes of runs) {
     for (let first = 0; first < boxes.length; first += BOXES_PER_CHUNK) {
       const count = Math.min(BOXES_PER_CHUNK, boxes.length - first);
-      const mesh = new InstancedMesh(geometry, material, count);
+      const mesh = new InstancedMesh(geometry, material.pbr, count);
+      useTieredMaterial(mesh, material);
       mesh.name = `${name}-${chunk++}`;
       for (let i = 0; i < count; i++) {
         const box = boxes[first + i] as BoxInstance;
