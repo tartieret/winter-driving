@@ -2798,7 +2798,7 @@ R40, R43 and R44
 ### R55. Graphics upgrade, trees: BC conifers in winter, near and far
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
-**PR:** the trees PR (`mvp/108-trees`)
+**PR:** #157
 
 - **Decided:** (replaces the "Trees" bullet of R53; placement and density are unchanged)
   - **Species:** three BC conifers in seeded stands about 120 m across, each favouring one species

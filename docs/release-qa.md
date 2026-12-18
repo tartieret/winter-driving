@@ -16,7 +16,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Trees: BC conifers in winter, near and far (issue #108, R55, the trees PR).** On the reference
+- **Trees: BC conifers in winter, near and far (issue #108, R55, PR #157).** On the reference
   laptop of R50 with `/?perf` at medium, free drive on the mountain highway: check the readout
   still shows at least 59 fps and under 12 ms main-thread time per frame at the start, in the
   forest past the bridge and in the shaded curve, and the same at high on a stronger GPU. Then
