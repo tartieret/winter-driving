@@ -300,13 +300,16 @@ sources"); the wording below is the lead's, pending owner review (`docs/owner-re
     dry surface from about 4 m/s²; steering held, throttle released, values at t0 + 1 s averaged
     over ±0.1 s, steady values over t0 - 1.3 s to t0 - 0.3 s): yaw velocity ratio above 1, the
     ratio being the yaw rate at t0 + 1 s over the reference yaw rate v(t0 + 1 s) / R0 (ISO
-    9816:2006, 9.4), and the body slip grows in the tail-out direction (opposite to the yaw
-    rate). Measured: ratio 1.110, body slip -1.35° to -1.49°.
+    9816:2006, 9.4; the 2018 edition keeps the method), and the body slip grows in the tail-out
+    direction (opposite to the yaw rate). Both move more than in a control run that holds the
+    throttle at the same moment, so the test driver's drift cannot pass the test. Measured with
+    the lift 25 s into the run: ratio 1.088 (control 1.002), body slip -1.34° to -1.47° (control
+    -1.34° to -1.34°).
   - **Lift with brake 0.2 to 0.5** (ISO 7975 braking in a turn): the largest tail-out body slip
     over ISO's 2 s observation period is larger than with the lift alone.
   - Basis: engine braking on snow decelerates the car by about 0.05 g, so the load moved onto the
-    front axle (m·a·h/L) is small; braking moves more. ICBC's rear-wheel skid starts from a lift
-    or a brake in a curve.
+    front axle (m·a·h/L) is small; braking moves more. ICBC (Learn to Drive Smart, chapter 8)
+    lists braking while steering and changing speed too suddenly among the causes of a skid.
 - **V9** keeps its figures (under 3°, outer front brake) on V8's braked run at 0.3.
 - **Drill 6 (#42):** a gentle lift on snow does not step the tail out with this tire. The drill
   gets its skid from its setup (entry speed near the limit of the curve, a brake or lift cue), by

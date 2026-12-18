@@ -1136,7 +1136,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Owner answer (2026-12-18, decision card): restate V8 from sources.** Done in W18: V8 now
   asserts the ISO 9816 tuck-in direction (yaw velocity ratio above 1, body slip growing tail-out)
   and that a brake added to the lift moves the tail more than the lift alone; no magnitude, since
-  no lift-off measurement on packed snow was found. V9 is unchanged.
+  no lift-off measurement on packed snow was found. V9's figures are unchanged; its spec row now
+  names V8's braked run at 0.3.
 - **Owner question (answered above): restate V8 (and with it V9) from sources.** V8's thresholds are derived, not
   sourced (spec 11), and the spec reads "throttle lifted in 0.1 s or brake 0.3 applied", which the
   test reads as both at once. With the sourced tire shape a lift-off on packed snow at 0.25 g

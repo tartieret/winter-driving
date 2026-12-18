@@ -2,10 +2,11 @@
  * Lift-off oversteer on snow, ESC off and on (docs/spec.md, section 11, V8 and V9; issue #23).
  *
  * The manoeuvre: packed snow, the 100 m circle at 0.25 g, held by the closed-loop test driver
- * (./harness/driver.ts, tests only) until the car is steady. At `LIFT_AT` the driver lets go of
- * the loop and holds the steering wheel still (the fixed-steer convention of ISO 9816), lifts the
- * throttle and applies the brake at 0.3, both moving over 0.1 s (`releaseRamp`): V8's "throttle
- * lifted in 0.1 s or brake 0.3 applied", read as both at once. ABS on, TCS off.
+ * (./harness/driver.ts, tests only) until the car is steady. At the lift time the driver lets go
+ * of the loop and holds the steering wheel still (the fixed-steer convention of ISO 9816), lifts
+ * the throttle and, in the braked runs, applies the brake, both moving over 0.1 s
+ * (`releaseRamp`). ABS on, TCS off. The lift alone (V8) comes at `V8_LIFT_AT`, with a control run
+ * that holds the throttle; the braked runs (V8's sweep, V9) at `LIFT_AT`.
  *
  * - **V8**, ESC off (restated, decisions W18): ISO 9816's method adapted to packed snow (the
  *   standard runs on a dry surface from about 4 m/s²). The lift alone makes the car tuck in, in its
@@ -20,8 +21,8 @@
  *
  * The lift comes once the car is steady on the circle (checked before the lift): lifting while the
  * driver still corrects its line measures that correction, not the car (owner-review R27).
- * A brake sweep (the lift alone, then brake 0.2 to 0.5) checks that ESC never leaves the car with
- * more body slip than without it.
+ * A brake sweep (the lift alone, then brake 0.2 to 0.5) checks that braking moves the tail more
+ * than the lift alone (V8) and that ESC never leaves the car with more body slip than without it.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -41,6 +42,7 @@ import {
   runManoeuvre,
   timeline,
   indexRange,
+  type InputSource,
   type Trace,
 } from './harness';
 
@@ -53,6 +55,11 @@ const RADIUS = 100;
 const LATERAL_G = 0.25;
 /** Lift time, s: the test driver has settled the car on the circle by then. */
 const LIFT_AT = 15;
+/**
+ * V8's lift-alone time, s: later, so the closed-loop driver has stopped drifting (by 15 s the body
+ * slip still moves by about 0.06° across ISO's steady window, half the lift's effect; PR #110).
+ */
+const V8_LIFT_AT = 25;
 /** V8's lift and brake application time, s. */
 const LIFT_TIME = 0.1;
 const BRAKE = 0.3;
@@ -90,64 +97,81 @@ function onTime(values: readonly number[], t: readonly number[], from = 0): numb
  * `tailOutWithin2s` is the largest body slip with the tail-out sign (opposite to the yaw rate)
  * over ISO's observation period up to t0 + 2 s, degrees.
  */
-function iso9816(tr: Trace) {
-  const yawSteady = meanOver(tr, tr.yawRate, LIFT_AT - 1.3, LIFT_AT - 0.3);
-  const radius0 = meanOver(tr, tr.vLong, LIFT_AT - 1.3, LIFT_AT - 0.3) / yawSteady;
-  const yawAt1s = meanOver(tr, tr.yawRate, LIFT_AT + 0.9, LIFT_AT + 1.1);
-  const vAt1s = meanOver(tr, tr.vLong, LIFT_AT + 0.9, LIFT_AT + 1.1);
+function iso9816(tr: Trace, liftAt: number) {
+  const yawSteady = meanOver(tr, tr.yawRate, liftAt - 1.3, liftAt - 0.3);
+  const radius0 = meanOver(tr, tr.vLong, liftAt - 1.3, liftAt - 0.3) / yawSteady;
+  const yawAt1s = meanOver(tr, tr.yawRate, liftAt + 0.9, liftAt + 1.1);
+  const vAt1s = meanOver(tr, tr.vLong, liftAt + 0.9, liftAt + 1.1);
   const tailOut = -Math.sign(yawSteady);
-  const [a, b] = indexRange(tr, LIFT_AT, LIFT_AT + 2);
+  const [a, b] = indexRange(tr, liftAt, liftAt + 2);
   let tailOutWithin2s = 0;
   for (let i = a; i < b; i++)
     tailOutWithin2s = Math.max(tailOutWithin2s, tailOut * (tr.bodySlip[i] ?? 0));
   return {
     yawSteady,
-    slipSteady: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT - 1.3, LIFT_AT - 0.3)),
-    slipAt1s: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT + 0.9, LIFT_AT + 1.1)),
+    slipSteady: radiansToDegrees(meanOver(tr, tr.bodySlip, liftAt - 1.3, liftAt - 0.3)),
+    slipAt1s: radiansToDegrees(meanOver(tr, tr.bodySlip, liftAt + 0.9, liftAt + 1.1)),
     yawRatioAt1s: yawAt1s / (vAt1s / radius0),
     tailOutWithin2s: radiansToDegrees(tailOutWithin2s),
   };
 }
 
-/** The lift-off run with ESC on or off, and the `brake` applied at the lift. */
-function liftOff(esc: boolean, brake = BRAKE) {
+/**
+ * The lift-off run with ESC on or off, and the `brake` applied at the lift at `liftAt`, s. With
+ * `hold`, the control run: the driver lets go of the loop and holds the steering at `liftAt` as in
+ * the lift, but keeps the throttle at its last value and does not brake.
+ */
+function liftOff(esc: boolean, brake = BRAKE, { liftAt = LIFT_AT, hold = false } = {}) {
   const speed = Math.sqrt(LATERAL_G * GRAVITY * RADIUS);
   const world = circlePad('packedSnow', RADIUS);
   const path = world.path as CirclePath;
-  const base = timeline([{ at: LIFT_AT, set: { throttle: 0, brake } }], {
+  const base = timeline(hold ? [] : [{ at: liftAt, set: { throttle: 0, brake } }], {
     abs: true,
     tcs: false,
     esc,
   });
-  const input = pathDriver({
+  const driver = pathDriver({
     path,
     base,
     speed: () => speed,
-    release: (s) => s.time >= LIFT_AT,
+    release: (s) => s.time >= liftAt,
     releaseRamp: LIFT_TIME,
   });
+  let held = 0;
+  const input: InputSource = {
+    reset: () => driver.reset(),
+    sample(state, out) {
+      driver.sample(state, out);
+      if (!hold) return;
+      if (state.time < liftAt) held = out.throttle;
+      else {
+        out.throttle = held;
+        out.brake = 0;
+      }
+    },
+  };
   const aids = createDriverAids(SEDAN);
   const run = runManoeuvre({
     world,
     input,
     speed,
     aids,
-    duration: LIFT_AT + 4,
+    duration: liftAt + 4,
     probes: PROBES,
   });
   const tr = run.trace;
   // The steady state before the lift: lateral acceleration (0.5 s average) and radial error.
   const smoothed = movingAverage(tr, tr.aLat, 0.5);
-  const before = indexAt(tr, LIFT_AT - 0.5);
+  const before = indexAt(tr, liftAt - 0.5);
   const radial = tr.x.map((x, i) => path.distance({ x, y: 0, z: tr.z[i] ?? 0 }) - path.radius);
   return {
     trace: tr,
     esc: aids.esc as Esc,
     lateralG: Math.abs(smoothed[before] ?? 0) / GRAVITY,
-    radialError: maxAbs(tr, radial, LIFT_AT - 3, LIFT_AT),
-    slipWithin2s: radiansToDegrees(maxBodySlip(tr, LIFT_AT, LIFT_AT + 2)),
-    ...iso9816(tr),
-    slipAfter: radiansToDegrees(maxBodySlip(tr, LIFT_AT)),
+    radialError: maxAbs(tr, radial, liftAt - 3, liftAt),
+    slipWithin2s: radiansToDegrees(maxBodySlip(tr, liftAt, liftAt + 2)),
+    ...iso9816(tr, liftAt),
+    slipAfter: radiansToDegrees(maxBodySlip(tr, liftAt)),
   };
 }
 
@@ -163,18 +187,32 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
     }
   });
 
-  it('V8, ESC off: the lift alone tucks the car in (ISO 9816 yaw velocity ratio and body slip)', () => {
-    const lift = liftOff(false, 0);
+  it('V8, ESC off: the lift alone tucks the car in (ISO 9816), against a held-throttle control', () => {
+    const opts = { liftAt: V8_LIFT_AT };
+    const lift = liftOff(false, 0, opts);
+    const control = liftOff(false, 0, { ...opts, hold: true });
+    const growth = (r: typeof lift) => Math.abs(r.slipAt1s) - Math.abs(r.slipSteady);
     process.stdout.write(
-      `V8 lift in ${LIFT_TIME} s from ${lift.lateralG.toFixed(3)} g, ESC off: yaw velocity ratio ` +
-        `at 1 s ${lift.yawRatioAt1s.toFixed(3)}, body slip ${lift.slipSteady.toFixed(2)}° -> ` +
-        `${lift.slipAt1s.toFixed(2)}° at 1 s, largest ${lift.slipAfter.toFixed(2)}°\n`,
+      `V8 lift in ${LIFT_TIME} s at ${V8_LIFT_AT} s from ${lift.lateralG.toFixed(3)} g, ESC off: ` +
+        `yaw velocity ratio at 1 s ${lift.yawRatioAt1s.toFixed(3)} (held throttle ` +
+        `${control.yawRatioAt1s.toFixed(3)}), body slip ${lift.slipSteady.toFixed(2)}° -> ` +
+        `${lift.slipAt1s.toFixed(2)}° at 1 s (held throttle ${control.slipSteady.toFixed(2)}° -> ` +
+        `${control.slipAt1s.toFixed(2)}°)\n`,
     );
+    // ISO 9816's steady state before the lift (path radius within 2 m), here far tighter.
+    for (const r of [lift, control]) {
+      expect(r.radialError).toBeLessThan(0.1);
+      expect(Math.abs(r.lateralG - LATERAL_G)).toBeLessThan(0.01);
+    }
     expect(lift.yawRatioAt1s).toBeGreaterThan(1);
     // Tail-out: the body slip has the sign opposite to the yaw rate, and grows.
     expect(Math.sign(lift.slipSteady)).toBe(-Math.sign(lift.yawSteady));
     expect(Math.sign(lift.slipAt1s)).toBe(Math.sign(lift.slipSteady));
-    expect(Math.abs(lift.slipAt1s)).toBeGreaterThan(Math.abs(lift.slipSteady));
+    expect(growth(lift)).toBeGreaterThan(0);
+    // The lift, not the test driver's drift or the release of the loop, does it: both values move
+    // more than with the throttle held.
+    expect(lift.yawRatioAt1s).toBeGreaterThan(control.yawRatioAt1s);
+    expect(growth(lift)).toBeGreaterThan(growth(control));
   });
 
   it('V9, ESC on: the body slip angle stays under 3°, with ESC braking the outer front wheel', () => {
