@@ -233,6 +233,8 @@ export const STRINGS = {
     canvasLabel: 'The car on the road',
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
+    /** A drill run reached its end (src/app/session.ts); the post-run screen (#48) follows it. */
+    drillEnded: 'The run is over. Press R to try again.',
     /**
      * Shown while free drive puts the car back on the road (src/app/session.ts), by why the run
      * ended. Plain statements of what happens, not coaching.

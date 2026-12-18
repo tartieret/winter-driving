@@ -1664,6 +1664,54 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** each level, threshold and tone is a named constant in `src/feedback/cues.ts` or
   `MIX` in `src/feedback/audio.ts`; the defaults are in `defaultSettings`.
 
+### R39. Drill 2, ABS emergency stop: start, end of the run, scoring options and end notice
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #38 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Set-up:** the training area's lane-change lane, right lane, 50 km/h, ABS on and fixed (the
+    driver cannot switch it), as R31 places drill 2, but **30 m** before the painted braking line
+    instead of 70 m: coasting 70 m in gear costs about 9 km/h, and from 41 km/h the stop is so
+    short that the cones 35 m past the line never come into play. From 30 m the car reaches the
+    line at about 46 km/h. The obstacle is R31's row of three cones closing the right lane 35 m
+    past the line; nothing about the car changes during the run (Product Rule 1).
+  - **End of the run:** it fails on hitting a cone or leaving the road, completes once the car has
+    stopped (under 0.5 m/s for 0.5 s), fails if the car drives over the lane's "clear" line 45 m
+    past the cones without stopping, and fails at 30 s. No line completes it (R29).
+  - **Scoring options:** the three checks drill 2 teaches (press and hold with ABS, no pumping,
+    steer around the obstacle) with **no pumping weighted double** (issue #115, item 5: a pumping
+    driver scored 78 with equal weights); steering around and hits only count on the approach,
+    from the start to the cones (issue #115, item 3, a new `obstacleZone` scoring option); a
+    reference stopping distance of **33 m**, V2's upper bound, for the outcome part; safe speed
+    50 km/h (the start speed) up to the braking line.
+  - **Scored on the model** (tests/validation/absStopDrill.test.ts, scripted driver reacting
+    0.75 s after the line): press hard, hold and steer into the left lane 97 of 100, completed;
+    the same without steering 93 (stops just short of the cones); pumping without steering 63
+    (pumping found, hits the cones); pumping while steering 66.
+  - **Registry:** a drill entry now carries its scoring options (`scoreOptions`), and the session
+    builds a report (run result, coach events, score, feedback lines) from each drill run's replay
+    for the post-run screen (#48). Until #48 lands, the end of a drill run shows "The run is over.
+    Press R to try again." instead of the recording-limit notice the shell showed for every end.
+  - The braking line carries the drill's prompt key (`absStop`), for a cue there once the app
+    shows marker prompts.
+- **Alternatives:** keep the 70 m start and raise the start speed (more speed for the same lesson,
+  further from V2's 50 km/h); a stopped car as the obstacle (R31 left it to this drill; a cone row
+  is what a skid-control course uses); give steering around no marks when the car stops short
+  without it (the concept says "steer around if needed"; kept as R30 scores it, at a quarter of
+  the technique part); a visible "appear" of the obstacle at the line (needs a new field in the
+  scenario format, a contract change).
+- **Why:** the drill should make the official technique (ICBC Learn to Drive Smart p. 116,
+  Canada Safety Council) clearly the best-scoring way through, and the classic wrong one (pumping)
+  clearly worse, with a stop the driver can only just make by braking.
+- **Where:** `src/scenarios/drill2AbsStop.ts` (`ABS_STOP_CALIBRATION`), `src/scenarios/drills.ts`
+  (`scoreOptions`), `src/coach/score.ts` (`ScoreOptions.obstacleZone`), `src/coach/drillReport.ts`,
+  `src/app/session.ts`, `src/ui/strings.ts` (`drive.drillEnded`); tests in
+  `src/scenarios/drill2AbsStop.test.ts`, `tests/validation/absStopDrill.test.ts`,
+  `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
+  `absStopScoreOptions`; the validation test states the expected ranking.
+
 ## Blocked
 
 ### B1. Hosting for the public site

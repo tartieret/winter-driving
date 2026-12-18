@@ -54,7 +54,9 @@
  * - `noAbsPumping`: no pumping event (zero after any pumping); full marks when the brake was never
  *   applied with ABS on (nothing to judge).
  * - `steerAroundObstacle`: the driver steered by `steerAroundMin` or more while braking, and hit
- *   nothing (half credit when it steered but hit something).
+ *   nothing (half credit when it steered but hit something). With `ScoreOptions.obstacleZone`
+ *   (drill 2), only braking, steering and hits while the centre of gravity is in that station range
+ *   count (issue #115): a steering wobble far from the obstacle, or a cone hit elsewhere, does not.
  * - `releaseLockedBrakesToSteer`: each time a front wheel locked, the brake came off and the wheels
  *   rolled again before the car stopped, scored on how quickly (full marks when nothing locked).
  *
@@ -66,7 +68,13 @@
 import type { VehicleState } from '../physics/types';
 import { degreesToRadians } from '../physics/units';
 import { buildRoadGeometry, stationAt } from '../scenarios/geometry';
-import type { RunOutcome, RunRules, Scenario, TechniqueCheckId } from '../scenarios/types';
+import type {
+  RunOutcome,
+  RunRules,
+  Scenario,
+  StationRange,
+  TechniqueCheckId,
+} from '../scenarios/types';
 import {
   COACH_EVENT_THRESHOLDS,
   detectEvents,
@@ -236,6 +244,12 @@ export interface ScoreOptions {
   techniqueWeights?: Partial<Record<TechniqueCheckId, number>>;
   /** Reference stopping distance of the drill, m (> 0), for the outcome; none by default. */
   stoppingDistanceReference?: number;
+  /**
+   * The approach to the drill's obstacle (drill 2): `steerAroundObstacle` only counts braking,
+   * steering and hits while the centre of gravity is in this station range. The whole run by
+   * default.
+   */
+  obstacleZone?: Readonly<StationRange>;
   /** Overrides of the default calibration. */
   calibration?: Partial<ScoringCalibration>;
   /** The coach events of the run; found from the record with `coach` when omitted. */
@@ -366,6 +380,8 @@ interface Run {
   dt: number;
   /** The drill scores `pressAndHoldWithAbs`: its technique under an ABS stop is press and hold. */
   scoresPressAndHold: boolean;
+  /** Whether the car's centre of gravity is in the obstacle zone at step k (always without one). */
+  inObstacleZone: (k: number) => boolean;
 }
 
 /** First correct reaction of a skid (the first one when correct, else the later correct one). */
@@ -611,7 +627,7 @@ function noAbsPumping(run: Run): number | null {
 }
 
 function hitSomething(run: Run): boolean {
-  return run.record.snapshots.some((s) => s.collision);
+  return run.record.snapshots.some((s) => s.collision && run.inObstacleZone(s.step));
 }
 
 function steerAroundObstacle(run: Run): number | null {
@@ -619,7 +635,7 @@ function steerAroundObstacle(run: Run): number | null {
   let braked = false;
   let steered = false;
   for (let k = 1; k <= inputs.steps; k++) {
-    if ((inputs.brake[k] ?? 0) < t.brakeApplied) continue;
+    if ((inputs.brake[k] ?? 0) < t.brakeApplied || !run.inObstacleZone(k)) continue;
     braked = true;
     if (Math.abs(inputs.steer[k] ?? 0) >= c.steerAroundMin) {
       steered = true;
@@ -703,6 +719,41 @@ function zoneSpeed(run: Run, scenario: Scenario): number | null {
     best = Math.max(best ?? 0, s.speed);
   }
   return best;
+}
+
+/**
+ * Whether the centre of gravity is in `zone` at step k, from the snapshot covering the step (the
+ * latest at or before it). Stations are found once per snapshot, so steps can be asked in any
+ * order.
+ */
+function obstacleZoneTest(
+  scenario: Scenario,
+  record: ReplayRecord,
+  zone: Readonly<StationRange> | undefined,
+): (k: number) => boolean {
+  if (zone === undefined) return () => true;
+  const road = scenario.roads.find((r) => r.id === zone.road);
+  if (road === undefined) throw new RangeError(`Obstacle zone on unknown road ${zone.road}`);
+  const geometry = buildRoadGeometry(road);
+  let hint: number | undefined;
+  const inside = record.snapshots.map((s) => {
+    const loc = stationAt(geometry, s.position, hint);
+    hint = loc.station;
+    return loc.station >= zone.stationStart && loc.station <= zone.stationEnd;
+  });
+  const steps = record.snapshots.map((s) => s.step);
+  return (k: number) => {
+    // Latest snapshot at or before step k (binary search: snapshots are in step order).
+    let lo = 0;
+    let hi = steps.length - 1;
+    if (hi < 0 || (steps[0] as number) > k) return false;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((steps[mid] as number) <= k) lo = mid;
+      else hi = mid - 1;
+    }
+    return inside[lo] as boolean;
+  };
 }
 
 /**
@@ -844,6 +895,7 @@ export function scoreRun(
     t,
     dt: record.header.physicsStep,
     scoresPressAndHold: hooks.techniqueChecks.includes('pressAndHoldWithAbs'),
+    inObstacleZone: obstacleZoneTest(scenario, record, options.obstacleZone),
   };
 
   const checks = hooks.techniqueChecks.map((id) => {

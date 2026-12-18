@@ -513,6 +513,31 @@ describe('action technique checks', () => {
     expect(score(straight)).toBe(0);
   });
 
+  it('steer around the obstacle: with an obstacle zone, only braking, steering and hits there count', () => {
+    const s = drill(['steerAroundObstacle']);
+    // 14 m/s from station 0: the zone (20 to 40 m) spans about 1.43 s to 2.86 s.
+    const obstacleZone = { road: 'main', stationStart: 20, stationEnd: 40 };
+    const score = (r: ReplayRecord) =>
+      check(scoreRun(s, r, 'completed', { events: [], obstacleZone }), 'steerAroundObstacle')
+        ?.score;
+    // Steering while braking before the zone only, then straight through it: not steering around.
+    const early = synth(3, (t) => ({ brake: t < 0.2 ? 0 : 1, steer: t > 0.5 && t < 1 ? 0.1 : 0 }));
+    expect(score(early)).toBe(0);
+    // Braked only before the zone: nothing to judge (not exercised scores 0 as an action check).
+    const brakedBefore = synth(3, (t) => ({ brake: t < 1 ? 1 : 0, steer: 0.1 }));
+    expect(
+      check(
+        scoreRun(s, brakedBefore, 'completed', { events: [], obstacleZone }),
+        'steerAroundObstacle',
+      )?.exercised,
+    ).toBe(false);
+    // Steering while braking in the zone, a hit after it: full credit; a hit in it: half.
+    const around = synth(3, (t) => ({ brake: 1, steer: t > 1.6 ? 0.1 : 0, collision: t > 2.9 }));
+    expect(score(around)).toBe(1);
+    const hitInZone = synth(3, (t) => ({ brake: 1, steer: t > 1.6 ? 0.1 : 0, collision: t > 2.5 }));
+    expect(score(hitInZone)).toBe(0.5);
+  });
+
   it('release locked brakes to steer: quick release 1, slow less, never 0, no lock 1', () => {
     const s = drill(['releaseLockedBrakesToSteer']);
     const lockFor = (seconds: number | null) =>
