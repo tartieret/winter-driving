@@ -75,7 +75,7 @@ export const TELEMETRY_COLOURS = {
   steer: '#7fb2ff',
   throttle: '#8fd694',
   brake: '#ff7a6b',
-  front: '#7fb2ff',
+  front: '#5fd0ff',
   rear: '#f2b705',
   yaw: '#e8eef5',
   target: '#c39bff',
@@ -101,7 +101,7 @@ export function markerColour(marker: Pick<TelemetryMarker, 'kind' | 'correct'>):
     case 'pumping':
       return '#3fd4cf';
     case 'hit':
-      return '#ffffff';
+      return '#ff9f1a';
   }
 }
 
