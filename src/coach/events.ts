@@ -353,6 +353,24 @@ export function bicycleYawRate(
   );
 }
 
+/** The constants of `bicycleYawRate` for a car. */
+export interface BicycleModel {
+  /** L, m. */
+  wheelbase: number;
+  /** K, rad/(m/s²). */
+  understeerGradient: number;
+}
+
+/** The wheelbase and understeer gradient of `vehicle` (default the sedan) for `bicycleYawRate`. */
+export function bicycleModelOf(vehicle: Readonly<VehicleParams> = SEDAN): BicycleModel {
+  return {
+    wheelbase: vehicle.wheelbase,
+    understeerGradient: understeerGradient(
+      vehicle === SEDAN ? SEDAN_CHASSIS : deriveChassis(vehicle),
+    ),
+  };
+}
+
 const INPUT_CHANNELS: readonly InputChannel[] = ['steer', 'throttle', 'brake'];
 
 /** How one input channel is measured during a skid. */
@@ -444,11 +462,9 @@ export class CoachEventDetector {
   ) {
     this.t = { ...COACH_EVENT_THRESHOLDS, ...options.thresholds };
     this.rule = options.reactionRule ?? classifyReaction;
-    const vehicle = options.vehicle ?? SEDAN;
-    this.wheelbase = vehicle.wheelbase;
-    this.understeerGradient = understeerGradient(
-      vehicle === SEDAN ? SEDAN_CHASSIS : deriveChassis(vehicle),
-    );
+    const model = bicycleModelOf(options.vehicle);
+    this.wheelbase = model.wheelbase;
+    this.understeerGradient = model.understeerGradient;
   }
 
   /** The input applied at the next step. */

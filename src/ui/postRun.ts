@@ -2,9 +2,9 @@
  * The post-run screen after a drill (issue #48; spec 8.2 to 8.5; owner-review R46): the outcome,
  * the score with its parts, the key events of the run with their times, the stops side by side
  * (drill 1: dry and packed snow, with the speed at braking), the coaching lines of the run, and
- * buttons to retry, replay (disabled until replay lands, #49) and go back to the drill list. Also
- * the end-of-session message with its official links (`buildEndOfSession`), which the drill list
- * shows once the driver leaves a post-run screen.
+ * buttons to retry, replay (the replay viewer, #49; disabled when the run left no replay) and go
+ * back to the drill list. Also the end-of-session message with its official links
+ * (`buildEndOfSession`), which the drill list shows once the driver leaves a post-run screen.
  *
  * Two halves: `postRunView` turns a drill's result (src/coach/drillResult.ts) into plain text and
  * tables, pure and tested in Node; `buildPostRun` renders that view into the menu layer. The
@@ -334,7 +334,7 @@ export function postRunView(input: PostRunInput): PostRunView {
 export interface PostRunScreen {
   root: HTMLElement;
   retry: HTMLButtonElement;
-  /** Disabled until replay is available (#49): `setReplayAvailable`. */
+  /** Disabled when the run left no replay to show (#49): `setReplayAvailable`. */
   replay: HTMLButtonElement;
   drillList: HTMLButtonElement;
   show: (view: PostRunView) => void;
