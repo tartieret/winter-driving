@@ -1369,6 +1369,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     station is safe 10 m or more from either end of the road with no cone, stopped car or rail
     across the lane within 15 m; the search steps back 5 m at a time, then forward. A car past
     either end of the road, still going away from it, is turned around and put back at that end.
+  - **Controls after a reset** (amends the reset, HUD follow-up PR). The new run starts with the
+    input layer's ramps cleared, as after Resume or R: steering centred and pedals released, then
+    ramping from there with whatever the driver still holds. So steering or throttle held from
+    the slide does not carry its ramped value into the reset run. The code already did this
+    (every new run resets the input controller); the follow-up documents it at the reset.
   - **Ground rays on a mesh edge:** a wheel ray that lands exactly on an edge shared by two road
     triangles can miss both in Rapier's single precision (found by the full-length check of this
     PR, at one point in 2 million). The ground query now casts once more from 2 mm away when the
@@ -1412,13 +1417,29 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Grip meter.** The bar's length is the tire's friction use |F|/(μ·Fz) (spec 8.1), 0 to 100 %.
     Colour is secondary: blue under 70 %, amber from 70 %, red from 95 % (the tire is at the
     friction ellipse).
+  - **Sliding and airborne tires** (amends the grip meter, HUD follow-up PR). Past the friction
+    peak the tire's force falls again, so friction use alone showed a locked tire on dry asphalt
+    at about 91 % (amber), as if it had grip in reserve. A tire at or past its peak (normalised
+    combined slip of 1 or more, computed from the wheel's slip ratio, slip angle and surface in
+    the snapshot, as the coach does) now shows a full red bar. A wheel off the ground shows a
+    dashed, empty track with a faded label and the tooltip "Front left: off the ground, no grip",
+    instead of an empty bar that read as all the grip in reserve.
   - **Aid lights.** Lit while the aid acts, and for 0.15 s after (by simulation time), so ABS's
     rapid release and reapply does not flicker below what the eye can read. An aid switched off
     for the drive shows its light struck through, with a tooltip saying so.
+  - **Aid lights see every snapshot** (amends the aid lights, HUD follow-up PR). The lights are
+    fed from every snapshot as it arrives from the worker (60 Hz), not only the one a displayed
+    frame shows, so an intervention shorter than a frame (at 30 fps or less) still lights for the
+    0.15 s hold. The light may come on up to one snapshot interval (about 17 ms) before the
+    picture shows the car at that moment, because the picture trails the newest snapshot by that
+    much. An intervention that starts and ends between two snapshots is still not seen: that
+    needs a "has acted since the last snapshot" flag in the worker contract (a follow-up).
   - **Low frame rate warning.** Spec 10's "under 30 fps for 5 s", measured over 0.5 s windows (so
     one long frame neither triggers nor clears it); it goes after 2 s at 30 fps or more. Only time
     on the road while a run goes counts: menus, pause and a hidden tab reset it. The text says the
-    handling is not affected and points to a lower graphics quality. The running-slow warning
+    car's physics is not affected (amended by the HUD follow-up PR: it said "the handling", but
+    the input is sampled once per displayed frame, so control does get coarser at a low frame
+    rate) and points to a lower graphics quality. The running-slow warning
     (worker, R16) keeps its text and moves next to it.
 - **Alternatives:** a single front and rear axle meter (spec 8.2's axle friction use) instead of
   four tires; a needle or ring gauge for each tire; a north-up inset with the car turning;

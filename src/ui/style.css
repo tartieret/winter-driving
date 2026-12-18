@@ -409,6 +409,16 @@ body.scene-mode #app {
   background: #ff5a4a;
 }
 
+/* A wheel off the ground: no bar, a dashed and faded track (its tooltip says so). */
+.hud-grip-cell.airborne .hud-grip-track {
+  border-style: dashed;
+  background: transparent;
+}
+
+.hud-grip-cell.airborne .hud-grip-label {
+  opacity: 0.45;
+}
+
 .hud-grip-label {
   font-size: 0.7rem;
   opacity: 0.8;
