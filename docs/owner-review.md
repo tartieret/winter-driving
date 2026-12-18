@@ -2681,6 +2681,59 @@ R40, R43 and R44
 - **To reverse:** change `DRILL_FAILED_TOTAL_CAP`, or drop it from `createDrillRegistry` (no cap,
   as before); the drill 3 validation test then shows the orderings it pins.
 
+### R51. Graphics upgrade, light, sky and ground: winter sun, sky, tone mapping and PBR snow
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Light:** a clear winter day with a low sun, 21 degrees above the horizon (a December noon in
+    southern BC), a little warm, from the front left of the scenario frame. Sky light is pale blue,
+    so snow out of the sun turns cool blue, as it does on a sunny winter day. Shadows from the sun
+    are clearly darker than before (the sky light was lowered against the sun), with soft edges
+    (three.js PCF filter, radius 2 texels at medium, 3 at high), on a 24 m square that follows the
+    car and steps in whole shadow-map texels so the edges do not crawl.
+  - **Screen:** ACES Filmic tone mapping, exposure 0.8, sRGB output: bright snow rolls off
+    instead of clipping to flat white. AgX was tried and left grey and flat on snow.
+  - **Sky:** a gradient dome (pale blue overhead, hazy pale grey-blue at the horizon, a warm glow
+    around the sun); the fog has the horizon's colour, so distant snow melts into the sky. The fog
+    keeps its distances (it starts at 60 m on every preset and is opaque at the draw distance).
+  - **Ground, medium and high:** physically based materials with roughness and normal maps. Packed
+    snow: a step greyer than the plowed bank beside it, so the road's edges read; wheel tracks
+    packed darker and polished glossy by tires (they catch the sun at a low angle); the centre
+    line and edge lines partly covered (a thin film of snow over the whole line, brighter patches
+    where traffic wore it thin) but readable along their length as lane cues (R9), with paint as
+    matte as the snow so the sky's reflection does not wash it out at a low angle; fine snow
+    grain. Dry asphalt: dark and rough, a faint damp sheen just inside the snow at each edge that
+    stays out of the wheel paths, a little snow at the edge.
+  - **Looks only, no grip:** the glossy wheel tracks, the damp sheen and every other mark on the
+    road are drawn, nothing more. They have exactly the grip of the rest of the lane: the tire
+    model gives one grip per surface type (packed snow, dry asphalt) across the whole lane
+    (Product Rule 1, graphics never change handling). A driver should not read a polished track
+    in the simulator as more slippery than the snow beside it. Terrain and snowbanks: soft,
+    lumpy snow (smooth shading instead of flat facets), gentle variation in brightness over tens
+    of metres, greyer plowed snow on the bank next to the road. The terrain keeps the collider's
+    exact shape: the soft look is shading, not moved vertices.
+  - **High adds:** finer snow maps with scattered ice-crystal facets that glint in the sun, and
+    stronger texture filtering. **Low** keeps the flat-shaded, colour-only look of the MVP (no
+    environment light, no shadows), under the new sun, sky and tone mapping.
+  - **Quality presets** gain explicit fields for these costs (`shadowSoftness`,
+    `physicalMaterials`, `environmentLighting`, `snowSparkle`, `textureAnisotropy`); spec 9 says
+    presets now also change material and lighting detail, never the physics.
+- **Alternatives:** Three's physical `Sky` shader (bluer, but its horizon colour cannot be matched
+  to the fog exactly, and it costs more per pixel); an overcast sky as before (no shadows to read
+  the road by); moving terrain vertices for lumpier banks (the driver would see a bank the
+  collider does not have); height-dependent fog (the terrain's relief is a few metres, so it would
+  not show).
+- **Why:** #108: a clear step toward realism a person notices at once. The cues are those a driver
+  reads on a winter road: lane markings partly under snow, glossy polished tracks, plowed
+  banks, blue shade. Product Rule 1: all visual, the surface and grip come from the scenario and the tire
+  model unchanged.
+- **Where:** `src/render/scene.ts`, `src/render/sky.ts`, `src/render/quality.ts`,
+  `src/render/materials/` (road, terrain, noise, textures), `src/render/roadMesh.ts`; W19.
+- **To reverse:** set `physicalMaterials` and `environmentLighting` off in every preset for the
+  old ground; the sun direction, colours and exposure are constants in `scene.ts` and `sky.ts`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

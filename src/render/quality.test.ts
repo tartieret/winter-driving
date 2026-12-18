@@ -8,12 +8,42 @@ import {
 } from './quality';
 
 describe('quality presets', () => {
-  it('defines low, medium and high with only shadow, draw distance and pixel ratio fields', () => {
+  it('defines low, medium and high with explicit fields for every rendering cost', () => {
     expect(QUALITY_PRESET_IDS).toEqual(['low', 'medium', 'high']);
     for (const id of QUALITY_PRESET_IDS) {
       expect(Object.keys(QUALITY_PRESETS[id]).sort()).toEqual(
-        ['drawDistance', 'maxPixelRatio', 'shadowMapSize', 'shadows'].sort(),
+        [
+          'drawDistance',
+          'environmentLighting',
+          'maxPixelRatio',
+          'physicalMaterials',
+          'shadowMapSize',
+          'shadowSoftness',
+          'shadows',
+          'snowSparkle',
+          'textureAnisotropy',
+        ].sort(),
       );
+    }
+  });
+
+  it('keeps low light, gives medium the main look and high the extras (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.physicalMaterials).toBe(false);
+    expect(low.environmentLighting).toBe(false);
+    expect(low.snowSparkle).toBe(false);
+    expect(medium.physicalMaterials).toBe(true);
+    expect(medium.environmentLighting).toBe(true);
+    expect(medium.snowSparkle).toBe(false);
+    expect(high.snowSparkle).toBe(true);
+    expect(low.textureAnisotropy).toBeLessThanOrEqual(medium.textureAnisotropy);
+    expect(medium.textureAnisotropy).toBeLessThanOrEqual(high.textureAnisotropy);
+    expect(medium.shadowSoftness).toBeLessThanOrEqual(high.shadowSoftness);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      // Sparkle lives in the physically based snow maps: never without them.
+      expect(s.snowSparkle && !s.physicalMaterials).toBe(false);
+      expect(s.environmentLighting).toBe(QUALITY_PRESETS[id].environmentLighting);
     }
   });
 

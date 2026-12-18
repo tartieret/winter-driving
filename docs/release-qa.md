@@ -28,6 +28,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
   totals and the note's text; whether a driver
   reads a capped score as fair, next to the breakdown, needs a person.
 
+- **Graphics upgrade: light, sky and ground (issue #108, R51).** On the reference laptop of R50
+  (Iris Xe, 1920x1080, current Chrome), free drive on the mountain highway with `/?perf` at the
+  medium preset: check the readout still shows at least 59 fps and under 12 ms main-thread time per
+  frame on the straight at the start, on the bridge and in the shaded curve. Then look, at medium
+  and high, and on a second GPU if one is at hand (an AMD or NVIDIA laptop, a Mac): the sky is
+  blue overhead with no seam where the fog meets it; sunlit snow is bright but keeps its texture
+  (not flat white); the car's shadow is crisp near the car with soft edges and does not flicker or
+  crawl while driving; the polished wheel tracks on packed snow look glossy at a low angle without
+  shimmering or moire into the distance; from the driver's seat on packed snow (highway, drill 2
+  start) the dashed centre line and both edge lines read at a glance, partly covered, and the
+  road's edges stand out from the snowbank; the faint sheen on dry asphalt (drill 1's dry strip)
+  stays at the edges, out of the wheel paths; the car's shadow at medium and high ends at a 24 m
+  square around the car, so a long shadow (the guard rail's, with the low sun) can stop short in
+  the chase view, which is expected; the snowbanks look soft; at high, the snow glints here and there as the view moves, without
+  flickering noise. At low, check the ground looks as plain as before and the frame rate is the
+  best of the three. Why: headless tests draw with a software renderer, so neither the look on a
+  real GPU nor its frame rate can be judged there; the new materials cost GPU time at medium.
+
 - **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
   browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
   the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the

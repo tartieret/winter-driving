@@ -1,6 +1,8 @@
 /**
- * Quality presets (docs/spec.md, section 9): they change shadows, draw distance and pixel ratio
- * only, never the physics, the camera's field of view or what is drawn near the car.
+ * Quality presets (docs/spec.md, section 9): they change shadows, draw distance, pixel ratio and
+ * how detailed the lighting and materials are, never the physics, the camera's field of view or
+ * what is drawn near the car. Every cost of the look sits behind an explicit field here (#108):
+ * low stays light, medium has the main look, high adds the extras.
  */
 
 export const QUALITY_PRESET_IDS = ['low', 'medium', 'high'] as const;
@@ -18,12 +20,55 @@ export interface QualityPreset {
   drawDistance: number;
   /** Upper bound on the renderer's pixel ratio (device pixels per CSS pixel). Dimensionless. */
   maxPixelRatio: number;
+  /** Softness of the shadow edges: the shadow filter's radius, shadow map texels. */
+  shadowSoftness: number;
+  /**
+   * Physically based ground materials (roughness and normal maps, src/render/materials/); when
+   * false, the road and terrain use cheap Lambert materials with the colour texture only.
+   */
+  physicalMaterials: boolean;
+  /** Light from the sky's prefiltered environment map (src/render/sky.ts) on PBR materials. */
+  environmentLighting: boolean;
+  /** Finer snow maps with ice-crystal facets that glint in the sun. Needs physicalMaterials. */
+  snowSparkle: boolean;
+  /** Anisotropic filtering of the generated textures (samples); the GPU's maximum caps it. */
+  textureAnisotropy: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
-  low: { shadows: false, shadowMapSize: 512, drawDistance: 300, maxPixelRatio: 1 },
-  medium: { shadows: true, shadowMapSize: 1024, drawDistance: 600, maxPixelRatio: 1.5 },
-  high: { shadows: true, shadowMapSize: 2048, drawDistance: 1200, maxPixelRatio: 2 },
+  low: {
+    shadows: false,
+    shadowMapSize: 512,
+    drawDistance: 300,
+    maxPixelRatio: 1,
+    shadowSoftness: 1,
+    physicalMaterials: false,
+    environmentLighting: false,
+    snowSparkle: false,
+    textureAnisotropy: 4,
+  },
+  medium: {
+    shadows: true,
+    shadowMapSize: 1024,
+    drawDistance: 600,
+    maxPixelRatio: 1.5,
+    shadowSoftness: 2,
+    physicalMaterials: true,
+    environmentLighting: true,
+    snowSparkle: false,
+    textureAnisotropy: 8,
+  },
+  high: {
+    shadows: true,
+    shadowMapSize: 2048,
+    drawDistance: 1200,
+    maxPixelRatio: 2,
+    shadowSoftness: 3,
+    physicalMaterials: true,
+    environmentLighting: true,
+    snowSparkle: true,
+    textureAnisotropy: 16,
+  },
 };
 
 /**
@@ -48,6 +93,12 @@ export interface RenderSettings {
   cameraFar: number;
   /** Pixel ratio passed to the renderer. Dimensionless. */
   pixelRatio: number;
+  /** As in `QualityPreset`. */
+  shadowSoftness: number;
+  physicalMaterials: boolean;
+  environmentLighting: boolean;
+  snowSparkle: boolean;
+  textureAnisotropy: number;
 }
 
 /** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
@@ -71,5 +122,10 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     fogFar: preset.drawDistance,
     cameraFar: preset.drawDistance,
     pixelRatio: Math.min(deviceRatio, preset.maxPixelRatio),
+    shadowSoftness: preset.shadowSoftness,
+    physicalMaterials: preset.physicalMaterials,
+    environmentLighting: preset.environmentLighting,
+    snowSparkle: preset.physicalMaterials && preset.snowSparkle,
+    textureAnisotropy: preset.textureAnisotropy,
   };
 }
