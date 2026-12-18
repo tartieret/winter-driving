@@ -27,11 +27,14 @@
  *    with the scenario's objects (`BodyCollisions`, ./world/carCollisions.ts: impulses in the
  *    vehicle model, spec 6.3). Each object the body starts touching goes to the run monitor as a
  *    `CollisionEvent`.
- * 3. Ask the run monitor whether the run is over (time limit for now; the scenario runtime, #35,
- *    adds the other end conditions), and end it at `MAX_RECORDED_STEPS`.
+ * 3. Ask the run monitor whether the run is over (the scenario's run rules, `ScenarioRunMonitor`
+ *    in ./runRules.ts), and end it at `MAX_RECORDED_STEPS`. Post and record the run events the
+ *    monitor reports (marker crossings, collisions, the end condition met: src/scenarios/run.ts).
  * 4. On a snapshot step (60 Hz of simulation time, and the last step): encode the state, check
  *    every value is finite, record it and post it as a `snapshot`.
  * 5. At the end: `runEnd`, then the encoded `replay`, both transferred buffers, never shared (W8).
+ *
+ * `start` posts a `runStart` run event (time 0) before the first step.
  *
  * Aid switches: when the scenario does not let the driver change the aids
  * (`StartState.driverMayChangeAids` false), the applied input carries the scenario's switches
@@ -70,6 +73,9 @@ import { STATE_SLOT_COUNT } from './stateCodec';
 import { STEP_MS, StepClock } from './stepClock';
 import type { BodyCollisions, CollisionEvent } from './world/carCollisions';
 import { createRapierWorld, loadRapier } from './world/rapierWorld';
+import { ScenarioRunMonitor, type RunRulesContext } from './runRules';
+import { RUN_EVENT } from '../scenarios/run';
+import type { ReplayEvent } from '../coach/replay';
 
 /**
  * The car's driver aids: the composite of ABS, TCS and ESC (`src/physics/aids/driverAids.ts`).
@@ -91,15 +97,24 @@ export interface RunMonitor {
   check(state: Readonly<VehicleState>): string | null;
   /**
    * The car's body started touching an object during the step about to be checked (spec 6.3). The
-   * scenario runtime (#35) ends a drill on it; `state.collision` tells the same per step.
+   * scenario runtime ends a drill on it; `state.collision` tells the same per step.
    */
   collision?(event: CollisionEvent): void;
+  /**
+   * The run events since the last call, in order; called after every `check`. The loop posts each
+   * as a `runEvent` and records it in the replay.
+   */
+  takeEvents?(): ReplayEvent[];
 }
 
+/** The scenario runtime's run rules (./runRules.ts): the loop's default run monitor. */
+export const scenarioRunMonitor = (scenario: Scenario, context: RunRulesContext): RunMonitor =>
+  new ScenarioRunMonitor(scenario, context);
+
 /**
- * The time limit of the scenario's run rules (spec 6.1), reason `timeLimit`. The other end
- * conditions come with the scenario runtime (#35). Counted in steps, so it does not depend on how
- * the simulation time sums.
+ * The time limit of the scenario's run rules alone (spec 6.1), reason `timeLimit`, for tests that
+ * need no other end condition. Counted in steps, so it does not depend on how the simulation time
+ * sums.
  */
 export function timeLimitMonitor(scenario: Scenario): RunMonitor {
   const limit = scenario.run.timeLimit;
@@ -138,8 +153,8 @@ export interface PhysicsLoopOptions {
   createWorld?: (scenario: Scenario) => Promise<LoopWorld>;
   /** The car's aids (default: `createDriverAids`). */
   createAids?: () => DriverAids;
-  /** The end conditions of a run (default: `timeLimitMonitor`). */
-  createRunMonitor?: (scenario: Scenario) => RunMonitor;
+  /** The end conditions of a run, built for each run (default: `scenarioRunMonitor`). */
+  createRunMonitor?: (scenario: Scenario, context: RunRulesContext) => RunMonitor;
   /** The car (default: the sedan). */
   vehicle?: Readonly<VehicleParams>;
   /** Most steps a run records before it ends with `recordLimit` (default `MAX_RECORDED_STEPS`). */
@@ -376,7 +391,10 @@ export class PhysicsLoop {
       (this.options.createAids ?? createDriverAids)(),
     );
     world.collisions?.reset(this.vehicle);
-    this.monitor = (this.options.createRunMonitor ?? timeLimitMonitor)(scenario);
+    this.monitor = (this.options.createRunMonitor ?? scenarioRunMonitor)(scenario, {
+      geometries: world.geometries,
+      vehicle: this.options.vehicle ?? SEDAN,
+    });
     this.phaseValue = 'waiting';
     this.postSnapshot(this.encodeState(this.vehicle.state));
   }
@@ -399,6 +417,13 @@ export class PhysicsLoop {
     );
     this.recorder.recordSnapshot(this.encodeState(vehicle.state));
     this.late = 0;
+    this.post({
+      type: 'runEvent',
+      v: PROTOCOL_VERSION,
+      runId: this.runId,
+      kind: RUN_EVENT.runStart,
+      time: vehicle.state.time,
+    });
     this.phaseValue = 'running';
     this.startClock();
   }
@@ -477,11 +502,16 @@ export class PhysicsLoop {
     const world = this.world as LoopWorld;
     const state = stepVehicle(vehicle, input, VEHICLE_STEP, world.ground);
     world.collisions?.resolve(vehicle, this.onCollision);
+    const monitor = this.monitor as RunMonitor;
     const reason =
-      (this.monitor as RunMonitor).check(state) ??
+      monitor.check(state) ??
       (state.step >= (this.options.maxRecordedSteps ?? MAX_RECORDED_STEPS)
         ? RECORD_LIMIT_REASON
         : null);
+    for (const event of monitor.takeEvents?.() ?? []) {
+      recorder.recordEvent(event);
+      this.post({ type: 'runEvent', v: PROTOCOL_VERSION, runId: this.runId, ...event });
+    }
     if (reason !== null || isSnapshotStep(state.step)) {
       const slots = this.encodeState(state);
       recorder.recordSnapshot(slots);

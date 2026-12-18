@@ -491,7 +491,7 @@ describe('PhysicsLoop: input timing (W16)', () => {
     expect(steerAt(record, 44)).toBe(0);
     expect(steerAt(record, 45)).toBeCloseTo(0.5, 4);
     expect(h.loop.lateInputCount).toBe(0);
-    expect(h.messages('runEvent')).toEqual([]);
+    expect(h.messages('runEvent').map((e) => e.kind)).toEqual(['runStart']);
   });
 
   it('converts the main thread clock with the two time origins', async () => {
@@ -558,13 +558,13 @@ describe('PhysicsLoop: input timing (W16)', () => {
     expect(steerAt(record, 19)).toBe(0);
     expect(steerAt(record, 20)).toBeCloseTo(0.5, 4);
     expect(h.loop.lateInputCount).toBe(1);
-    const events = h.messages('runEvent');
+    const events = h.messages('runEvent').filter((e) => e.kind !== 'runStart');
     expect(events.length).toBe(1);
     expect(events[0]).toMatchObject({ runId: 1, kind: 'lateInputs', value: 1 });
     expect(events[0]?.time).toBeCloseTo(0.2, 9);
     expect(record.events).toEqual([{ kind: 'lateInputs', time: events[0]?.time, value: 1 }]);
     const types = h.posted.map((p) => p.message.type);
-    expect(types.indexOf('runEvent')).toBeLessThan(types.indexOf('runEnd'));
+    expect(types.lastIndexOf('runEvent')).toBeLessThan(types.indexOf('runEnd'));
   });
 
   it('keeps the mapping when the clock drops time to catch up', async () => {
