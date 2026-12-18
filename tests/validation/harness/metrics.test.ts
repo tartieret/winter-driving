@@ -209,7 +209,7 @@ describe('validation metrics (synthetic data)', () => {
     const yawRate = speed.map((v) => v / R);
     const roadWheelAngle = speed.map((v) => Math.atan(L / R) + (K * v * v) / R);
     const trace = traceFrom({ t, speed, yawRate, roadWheelAngle });
-    const left = understeerGradient(trace, L, R);
+    const left = understeerGradient(trace, L);
     expect(left.gradient).toBeCloseTo(K, 9);
     expect(left.r2).toBeCloseTo(1, 9);
     // The same run turning right gives the same gradient.
@@ -219,7 +219,20 @@ describe('validation metrics (synthetic data)', () => {
       yawRate: yawRate.map((r) => -r),
       roadWheelAngle: roadWheelAngle.map((d) => -d),
     });
-    expect(understeerGradient(right, L, R).gradient).toBeCloseTo(K, 9);
+    expect(understeerGradient(right, L).gradient).toBeCloseTo(K, 9);
+  });
+
+  it('understeerGradient reads the path curvature r/V, not a nominal radius', () => {
+    // A neutral car (K = 0) running wide as the speed rises: the radius it follows grows from
+    // 100 m to 110 m, its road-wheel angle always the Ackermann angle of that radius.
+    const L = 2.7;
+    const t = times(20);
+    const speed = t.map((s) => 10 + s);
+    const radius = t.map((s) => 100 + s / 2);
+    const yawRate = speed.map((v, i) => v / (radius[i] as number));
+    const roadWheelAngle = radius.map((r) => Math.atan(L / r));
+    const trace = traceFrom({ t, speed, yawRate, roadWheelAngle });
+    expect(Math.abs(understeerGradient(trace, L).gradient)).toBeLessThan(1e-9);
   });
 
   it('selects inclusive time windows', () => {

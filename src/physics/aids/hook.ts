@@ -62,8 +62,9 @@ export interface AidsSensors {
    * of a production ESC's body-slip estimator (which fuses yaw rate, lateral acceleration, wheel
    * speeds and steering), so ESC can apply its body slip rule (spec 4.5: above 6°) as
    * atan2(lateralSpeed, |forwardSpeed|) without integrating `lateralAcceleration`, which drifts.
-   * It is the true value: a production estimate is worst on low friction, so ESC (#17) should not
-   * tune its threshold on it so tightly that it catches slides a production system would miss.
+   * It is the true value: a production estimate is worst on low friction, so ESC should not tune
+   * its threshold on it so tightly that it catches slides a production system would miss (./esc
+   * puts it through the lag of an estimator).
    */
   lateralSpeed: number;
   /** Yaw rate, rad/s, +left (vehicle frame z). */
@@ -72,8 +73,8 @@ export interface AidsSensors {
    * Lateral acceleration, m/s², +left: the kinematic acceleration of the centre of gravity over the
    * last step, vehicle frame y (`VehicleState.acceleration`). Kinematic, without gravity: a real
    * accelerometer reads specific force, which includes the cross-slope part of gravity on a crowned
-   * or banked road. Equal on the MVP's flat drills; an ESC (#17) that must work on a banked road
-   * would add that part.
+   * or banked road. Equal on the MVP's flat drills; ESC (./esc) would add that part on a banked
+   * road.
    */
   lateralAcceleration: number;
   /** Longitudinal acceleration, m/s², +forward, as `lateralAcceleration`. */

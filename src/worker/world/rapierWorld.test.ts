@@ -100,13 +100,16 @@ describe('Rapier in Node', () => {
 });
 
 describe('the Rapier world', () => {
-  it('holds fixed colliders only, with no gravity: Rapier can apply no force (W4)', async () => {
+  it("holds fixed colliders and the car's kinematic body only, with no gravity (W4)", async () => {
     const w = await build(tinyScenario);
-    expect(w.world.bodies.len()).toBe(0);
+    // The car's body: kinematic, so Rapier never moves it with a force (#19).
+    expect(w.world.bodies.len()).toBe(1);
+    w.world.bodies.forEach((body) => expect(body.isKinematic()).toBe(true));
     expect(w.world.gravity).toEqual({ x: 0, y: 0, z: 0 });
-    // Two road and terrain meshes plus a cone, a stopped car and the guard rail's pieces.
+    // Two road and terrain meshes plus a cone, a stopped car and the guard rail's pieces, and the
+    // car's box.
     expect(w.objectColliders.length).toBeGreaterThan(2);
-    expect(w.world.colliders.len()).toBe(2 + w.objectColliders.length);
+    expect(w.world.colliders.len()).toBe(2 + w.objectColliders.length + 1);
   });
 
   it('places the objects where the wheel rays do not see them', async () => {

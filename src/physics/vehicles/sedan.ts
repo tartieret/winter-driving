@@ -7,7 +7,7 @@
  */
 
 import { degreesToRadians } from '../units';
-import { deriveChassis, type Chassis, type VehicleParams } from './params';
+import { deriveChassis, type BodyBox, type Chassis, type VehicleParams } from './params';
 
 export const SEDAN: Readonly<VehicleParams> = {
   mass: 1450, // kg, with driver (spec 4.4, calibration)
@@ -125,3 +125,21 @@ export const SEDAN: Readonly<VehicleParams> = {
 
 /** The sedan's axle positions, corner hardpoints and suspension rates. */
 export const SEDAN_CHASSIS: Readonly<Chassis> = deriveChassis(SEDAN);
+
+/**
+ * The sedan's body as one box (estimate, calibration; owner-review R22), the outline the renderer
+ * draws (src/render/sedan.ts, `buildBody`): 0.95 m of front overhang ahead of the front axle and
+ * 1.05 m behind the rear one (4.70 m long), 1.80 m wide, from the sills 0.22 m above the road to
+ * the roof at 1.42 m, at rest on flat ground. The mirrors and the rounded corners are left out.
+ */
+export const SEDAN_BODY_BOX: Readonly<BodyBox> = (() => {
+  const frontAxle = SEDAN.wheelbase * (1 - SEDAN.frontLoadShare); // ahead of the CG, m
+  const nose = frontAxle + 0.95;
+  const tail = frontAxle - SEDAN.wheelbase - 1.05;
+  const sill = 0.22 - SEDAN.cgHeight;
+  const roof = 1.42 - SEDAN.cgHeight;
+  return {
+    centre: { x: (nose + tail) / 2, y: 0, z: (sill + roof) / 2 },
+    halfExtents: { x: (nose - tail) / 2, y: 1.8 / 2, z: (roof - sill) / 2 },
+  };
+})();

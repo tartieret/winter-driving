@@ -300,23 +300,27 @@ export function linearFit(
 
 /**
  * Understeer gradient K of a constant-radius run, rad/(m/s²): the slope of the road-wheel angle
- * beyond the Ackermann angle, |δ| − L/R, against the centripetal acceleration |V·r|, fitted over
- * the window (SAE J266 constant-radius method). Positive: understeer.
+ * beyond the Ackermann angle, |δ| − atan(L·|r|/V), against the centripetal acceleration |V·r|,
+ * fitted over the window (SAE J266 constant-radius method). The Ackermann angle uses the path
+ * curvature the car actually follows, |r|/V, not the circle's nominal radius: near the limit the
+ * car runs wide of the circle, and the nominal L/R would count that as understeer. Samples below
+ * 1 m/s are left out. Positive: understeer.
  */
 export function understeerGradient(
   trace: Trace,
   wheelbase: number,
-  radius: number,
   from?: number,
   to?: number,
 ): { gradient: number; r2: number } {
   const [a, b] = range(trace, from, to);
   const ay: number[] = [];
   const excess: number[] = [];
-  const ackermann = Math.atan(wheelbase / radius);
   for (let i = a; i < b; i++) {
-    ay.push(Math.abs(at(trace.speed, i) * at(trace.yawRate, i)));
-    excess.push(Math.abs(at(trace.roadWheelAngle, i)) - ackermann);
+    const v = at(trace.speed, i);
+    if (v < 1) continue;
+    const r = Math.abs(at(trace.yawRate, i));
+    ay.push(v * r);
+    excess.push(Math.abs(at(trace.roadWheelAngle, i)) - Math.atan((wheelbase * r) / v));
   }
   const fit = linearFit(ay, excess);
   return { gradient: fit.slope, r2: fit.r2 };

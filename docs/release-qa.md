@@ -16,6 +16,60 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Handling on snow: understeer at the limit, lift-off, and ESC catching it (PR #102, R27).** In
+  the drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend
+  faster and faster with ESC off; the front should wash wide first, progressively. Then, in the
+  same bend at a moderate speed, lift off and brake gently, then firmly: with ESC off the tail
+  should step out a little and need a small counter-steer; with ESC on it should stay nearly in
+  line, and the car should not feel as if the brake pedal was taken away from you. Why: ESC now
+  acts on a growing body slip from about 2° and releases the inner rear wheel's brake while you
+  brake in a slide; the tests check the angles, not how a slide builds or whether the
+  intervention feels natural.
+- **ESC light activity in ordinary snow driving (PR #102, R27).** In the drivable preview on
+  packed snow with ESC on, drive for a few minutes as a careful driver would: steady bends at
+  moderate speed, gentle lane changes, braking in a straight line and in a gentle bend. The ESC
+  light should stay off in steady driving and come on only in a real slide or a hard manoeuvre;
+  note any flicker in a steady bend or a gentle lane change, and how often it comes on. Why: the
+  oversteer dead band is narrower and ESC now watches the body slip's growth, which almost
+  doubles ESC activity in the 60 s V11 drive (about 5000 steps, was about 2900); the tests show
+  steady cornering never wakes it, but not how often a driver sees the light.
+
+- **Input latency (#25, W16).** In the drivable preview (`/`), with the keyboard and, if available,
+  a gamepad, at 60 fps and with the browser throttled to about 30 fps: steer into a bend, flick
+  the wheel for a lane change, brake hard, and on packed snow catch a quick oversteer (lift off in
+  a bend with ESC off, then counter-steer and release). The car should respond without a lag you
+  can feel next to the HUD bars, and the catch should not lead to over-correction. Why: the worker
+  now applies each input 8 ms after it was sampled (owner-review R25); delay shows most in a
+  quick catch, and only a person can judge it.
+
+- **Physics step cost on the reference laptop (#25).** On the reference laptop, plugged in and on
+  battery, run `npx vitest run tests/validation/physicsBudget.test.ts` and read the
+  `physics budget:` line. It should stay under 100 µs per step (spec 5). Why: CI prints the figure
+  on its own runner, which is faster than a five-year-old laptop.
+
+- **Locked wheels do not steer; slides (#22, once a drill with braking is wired in).** On packed
+  snow at 50 km/h with ABS off, brake fully, wait until the wheels lock, then steer hard: the car
+  should keep going straight. With ABS on, the same steering should turn it. Then provoke a slide
+  in a curve (lift off, or brake in the bend) with ESC off and catch it: the slide should build
+  and recover progressively, without a snap. Why: the tire force of a sliding tire now points
+  against its slide (W15), which changes how every skid develops; the tests check the numbers, not
+  how a slide feels to catch.
+
+- **Electronic stability control (#17).** In the drivable preview (`/`) on packed snow and on the
+  dry road, with a keyboard and, if available, a gamepad: corner briskly at a steady speed and
+  check that ESC never brakes (no tug, no loss of speed you did not ask for). Then swerve hard left
+  and right at 60 to 80 km/h, as for a lane change: the car should come back straight instead of
+  spinning, and the braking should feel like the car's, not like a hand on the steering wheel.
+  Why: the tests check the sine with dwell and a lift-off run; whether ESC feels like a production
+  system and never surprises a driver in normal driving needs a person.
+
+- **Collisions (#19, once a drill or the free drive has objects).** Drive into a stopped car at
+  about 50 km/h, graze a guard rail at a shallow angle at 80 km/h, and clip a cone. The car should
+  stop at the stopped car and roll back a little, slide along the rail and keep most of its speed,
+  and lose almost no speed on the cone; it should never pass through an object or jitter against
+  it while resting on it. Why: the tests check the numbers, not whether the response looks
+  believable on screen.
+
 - **Drivable preview (#91).** On a laptop in Chrome, Firefox and Safari, open `/`
   (on a build: `npm run build && npm run preview`), press Start on packed snow, then on a dry road.
   Drive a full lap with the keyboard and, if available, a gamepad: the car should accelerate,
@@ -25,6 +79,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
   Start begins a fresh run, and switching tabs while driving pauses the car. Why: the Playwright
   test only checks that the speed rises; how it drives and looks needs a person. Also brake hard
   on packed snow from 50 km/h: the ABS light should come on and the car should still steer.
+
+- **Traction control (#16).** In the drivable preview (`/`), start on packed snow and press the
+  throttle fully from rest, on the keyboard and on a gamepad: the car should pull away without the
+  engine flaring or the front wheels howling, with no surging or shuddering as TCS holds the
+  wheels; ease off and press again, and the pull should come back smoothly. Then try a gentle
+  throttle from rest: TCS should stay out of it. Why: the tests check the slip and that the cut
+  settles without oscillating; whether the pull feels steady, and whether a driver notices the
+  intervention, needs a person (no TCS light on the preview HUD yet).
 
 - **Physics worker rate (#20).** On the reference laptop in Chrome, Firefox and Safari, open
   `/?worker&seconds=30` (on a build: `npm run build && npm run preview`) and wait for the result
