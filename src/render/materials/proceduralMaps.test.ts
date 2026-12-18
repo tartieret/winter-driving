@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  heightToNormalMap,
+  TRACK_MAP_SIZE,
   mottleMap,
+  softDiscMap,
+  trackImprintMaps,
   stripeMap,
   treadNormalMap,
   wBeamNormalMap,
@@ -14,21 +16,6 @@ function pixel(map: PixelMap, i: number, j: number): number[] {
 }
 
 describe('procedural maps (#108, W19)', () => {
-  it('turn a flat height field into the "no change" normal', () => {
-    const map = heightToNormalMap(new Float32Array(16).fill(0.4), 4, 4, 10);
-    for (let j = 0; j < 4; j++)
-      for (let i = 0; i < 4; i++) expect(pixel(map, i, j)).toEqual([128, 128, 255, 255]);
-  });
-
-  it('tilt a normal away from a rise in u', () => {
-    // Height rising with u: the surface faces back toward -u, so the normal's x is below 128.
-    const heights = new Float32Array(8 * 4);
-    for (let j = 0; j < 4; j++) for (let i = 0; i < 8; i++) heights[j * 8 + i] = i < 4 ? i : 7 - i;
-    const map = heightToNormalMap(heights, 8, 4, 1);
-    expect(pixel(map, 2, 1)[0]).toBeLessThan(128);
-    expect(pixel(map, 2, 1)[1]).toBe(128);
-  });
-
   it('give the same bytes for the same seed and different bytes for another', () => {
     const band = { v0: 0.3, v1: 0.7 };
     expect(treadNormalMap(band, 7).data).toEqual(treadNormalMap(band, 7).data);
@@ -103,5 +90,32 @@ describe('procedural maps (#108, W19)', () => {
     );
     expect(pixel(map, 0, 0)).toEqual([0, 0, 0, 255]);
     expect(pixel(map, 1, 7)).toEqual([255, 0, 0, 255]);
+  });
+
+  it('print a tyre track the same for the same seed, with relief and darker pressed snow', () => {
+    const a = trackImprintMaps(31);
+    expect(a.albedo.data).toEqual(trackImprintMaps(31).albedo.data);
+    expect(a.normal.data).toEqual(trackImprintMaps(31).normal.data);
+    expect(a.normal.data).not.toEqual(trackImprintMaps(32).normal.data);
+    expect([a.albedo.width, a.albedo.height]).toEqual([
+      TRACK_MAP_SIZE.across,
+      TRACK_MAP_SIZE.along,
+    ]);
+    const greys = Array.from(
+      { length: a.albedo.width * a.albedo.height },
+      (_, k) => a.albedo.data[4 * k] as number,
+    );
+    expect(Math.min(...greys)).toBeGreaterThanOrEqual(190);
+    expect(Math.max(...greys) - Math.min(...greys)).toBeGreaterThan(30);
+    // The untouched snow at the edges stands higher, so brighter, than the pressed middle.
+    const at = (i: number, j: number) => pixel(a.albedo, i, j)[0] as number;
+    expect(at(0, 10)).toBeGreaterThan(at(TRACK_MAP_SIZE.across / 2 - 3, 10));
+  });
+
+  it('draw a soft round sprite: opaque at the centre, clear at the corners', () => {
+    const disc = softDiscMap(16);
+    expect(pixel(disc, 8, 8)[3]).toBeGreaterThan(200);
+    expect(pixel(disc, 0, 0)[3]).toBe(0);
+    expect(pixel(disc, 8, 8).slice(0, 3)).toEqual([255, 255, 255]);
   });
 });

@@ -8,8 +8,9 @@
  * Every part is placed from the driver's eye (./cameras.ts, `driverEyeVehicle`), in an eye frame:
  * `a` metres ahead, `r` metres to the right, `h` metres up. The parts sit where they appear in a
  * compact sedan from the driver's seat (dashboard top edge about 21° below the horizon, header
- * about 27° above it, mirror about 30° to the right), not where the exterior glasshouse would put
- * them: the exterior is never drawn from inside, so only the view from the eye has to be right.
+ * about 27° above it, mirror about 32° to the right and 12° up), not where the exterior
+ * glasshouse would put them: the exterior is never drawn from inside, so only the view from the
+ * eye has to be right.
  * The dashboard hides only what a real one does: the hood near the windscreen, never the road
  * beyond the hood.
  *
@@ -21,6 +22,7 @@
 import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
 import { driverEyeVehicle } from './cameras';
 import type { SedanDimensions } from './sedan';
+import { SEDAN_BODY } from './sedanGeometry';
 
 /** Cabin colours, sRGB: dashboard plastic, pillar and header trim, mirror housing and glass. */
 export const INTERIOR_COLOURS = {
@@ -46,9 +48,23 @@ export const INTERIOR_LAYOUT = {
     [0.44, -0.218],
     [0.41, -0.235],
     [0.4, -0.3],
-    [0.42, -0.5],
-    [0.78, -0.5],
+    // Down past the hood's inside, so no paint shows under it at a wide field of view.
+    [0.45, -0.9],
+    [0.78, -0.9],
   ],
+  /**
+   * The lower dashboard toward the driver's knees, side profile (a, h): its top runs back just
+   * above the body's belt line (about 0.29 m below the eye), which crosses the cabin inside the
+   * exterior model, so at a wide field of view the bottom of the view shows dark trim, not paint.
+   */
+  kneePanel: [
+    [0.42, -0.255],
+    [0.12, -0.265],
+    [0.12, -0.4],
+    [0.45, -0.4],
+  ],
+  /** Door trim below each side window: from `a0` to `a1` ahead, from `bottom` up to `sill`, m. */
+  door: { a0: 0.02, a1: 0.8, bottom: -0.75, sill: -0.255, thickness: 0.03 },
   /** Instrument hood profile (a, h) in front of the driver, and its half width, m. */
   binnacle: [
     [0.64, -0.24],
@@ -69,8 +85,21 @@ export const INTERIOR_LAYOUT = {
   headerFront: [0.47, 0.24],
   headerRear: [0.4, 0.22],
   headerTop: 0.5,
-  /** Interior mirror: centre ahead and up, size (width, height, depth), m. */
-  mirror: { a: 0.68, h: 0.205, width: 0.2, height: 0.058, depth: 0.03 },
+  /**
+   * Interior mirror on the centreline: centre ahead and up, size (width, height, depth), m, and
+   * where its stem meets the windscreen (ahead and up of the mirror's centre, m). About 32° right
+   * and 12° up from the seat: at 1280 x 800 and the default field of view it sits under the HUD's
+   * grip and heading panel and right of the coaching text, not behind either.
+   */
+  mirror: {
+    a: 0.583,
+    h: 0.125,
+    width: 0.2,
+    height: 0.058,
+    depth: 0.03,
+    mountAhead: 0.12,
+    mountUp: 0.07,
+  },
 } as const;
 
 /** Linear RGB of an sRGB hex colour. */
@@ -157,10 +186,32 @@ export function sedanInteriorGeometry(dims: SedanDimensions): BufferGeometry {
   const glassBottom = linear(INTERIOR_COLOURS.mirrorGlassBottom);
   const b = new Builder();
 
-  // Dashboard, door to door, and the instrument hood in front of the driver.
-  const halfCabin = 0.78;
+  // Dashboard, door to door (just inside the body sides, so the header covers the pillars' tops
+  // at a wide field of view), and the instrument hood in front of the driver.
+  const halfCabin = SEDAN_BODY.width / 2 - 0.02;
   b.profile(point, L.dashboard, centreR - halfCabin, centreR + halfCabin, dash);
+  b.profile(point, L.kneePanel, centreR - halfCabin, centreR + halfCabin, dash);
   b.profile(point, L.binnacle, -L.binnacleHalfWidth, L.binnacleHalfWidth, dash);
+
+  // Door trim on both sides, below the side windows, so a wide view shows no gap beside the dash.
+  for (const side of [-1, 1]) {
+    const d = L.door;
+    const outer = centreR + side * halfCabin;
+    const inner = outer - side * d.thickness;
+    b.hexahedron(
+      [
+        point(d.a0, outer, d.bottom),
+        point(d.a1, outer, d.bottom),
+        point(d.a1, inner, d.bottom),
+        point(d.a0, inner, d.bottom),
+        point(d.a0, outer, d.sill),
+        point(d.a1, outer, d.sill),
+        point(d.a1, inner, d.sill),
+        point(d.a0, inner, d.sill),
+      ],
+      trim,
+    );
+  }
 
   // A-pillars: the driver's side, and its mirror image about the centreline.
   for (const side of [1, -1]) {
@@ -227,23 +278,37 @@ export function sedanInteriorGeometry(dims: SedanDimensions): BufferGeometry {
   // Lighter at the top, where it shows the sky through the rear window.
   b.tri(g(-1, -1), g(1, -1), g(1, 1), [glassBottom, glassBottom, glassTop]);
   b.tri(g(-1, -1), g(1, 1), g(-1, 1), [glassBottom, glassTop, glassTop]);
+  // The stem runs forward and up from the back of the mirror to its mount on the windscreen.
   const stem = 0.008;
-  const top = point(m.a, centreR, m.h + m.height / 2);
-  // The stem rises straight up the view from the mirror and ends behind the header.
-  const baseA = fa + 0.01;
-  const base = point(baseA, (centreR * baseA) / m.a, (m.h * baseA) / m.a + 0.12);
-  const offset = (p: Vector3, dx: number, dz: number): Vector3 =>
-    p.clone().add(new Vector3(dx, 0, dz));
+  const back = point(m.a + m.depth / 2, centreR, m.h + m.height / 4);
+  const mount = point(m.a + m.mountAhead, centreR, m.h + m.mountUp);
+  const offset = (p: Vector3, dx: number, dy: number): Vector3 =>
+    p.clone().add(new Vector3(dx, dy, 0));
   b.hexahedron(
     [
-      offset(top, -stem, -stem),
-      offset(top, stem, -stem),
-      offset(top, stem, stem),
-      offset(top, -stem, stem),
-      offset(base, -stem, -stem),
-      offset(base, stem, -stem),
-      offset(base, stem, stem),
-      offset(base, -stem, stem),
+      offset(back, -stem, -stem),
+      offset(back, stem, -stem),
+      offset(back, stem, stem),
+      offset(back, -stem, stem),
+      offset(mount, -stem, -stem),
+      offset(mount, stem, -stem),
+      offset(mount, stem, stem),
+      offset(mount, -stem, stem),
+    ],
+    housing,
+  );
+  // The mount: a small pad on the glass.
+  const pad = 0.025;
+  b.hexahedron(
+    [
+      offset(mount, -pad, -pad),
+      offset(mount, pad, -pad),
+      offset(mount, pad, pad),
+      offset(mount, -pad, pad),
+      offset(mount, -pad, -pad).add(new Vector3(0, 0, -0.01)),
+      offset(mount, pad, -pad).add(new Vector3(0, 0, -0.01)),
+      offset(mount, pad, pad).add(new Vector3(0, 0, -0.01)),
+      offset(mount, -pad, pad).add(new Vector3(0, 0, -0.01)),
     ],
     housing,
   );

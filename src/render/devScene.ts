@@ -96,7 +96,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
   );
 
   const car = new SedanModel(dims);
-  winter.scene.add(car.root, car.contactShadow);
+  winter.scene.add(car.root, car.contactShadow, car.effects.group);
 
   trees.setDensity(settings.treeDensity);
   applySceneSettings(winter, settings, renderer);
@@ -176,6 +176,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
     const state = buffer.sample(nowS);
     if (state) {
       car.applyVehicleState(state);
+      car.effects.update(state);
       focusSunOn(winter, state.position);
       rig.update(state, dtS);
       car.setDriverView(rig.mode === 'driver');
