@@ -7,6 +7,7 @@ import { COACH_MESSAGE_SOURCES } from '../coach/sources';
 import { STRINGS } from '../ui/strings';
 import { ABS_OFF_DRILL_ID, ABS_OFF_SCORE_OPTIONS, absOffDrillScenario } from './absOffDrill';
 import { DRILLS } from './drills';
+import { SNOWBANK_PROFILE } from './terrain';
 import { TRAINING_STARTS } from './trainingArea';
 import { validateScenario } from './validate';
 
@@ -32,10 +33,17 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     expect(absOffDrillScenario()).not.toBe(scenario);
   });
 
-  it('fails on a cone or off the road, completes on a stop, never on a line (R29)', () => {
+  it('fails on a cone or a wheel on the snowbank, completes on a stop, never on a line (R29)', () => {
     const entry = DRILLS.get(ABS_OFF_DRILL_ID);
     const criteria = entry?.successCriteria;
     expect(criteria?.failWhen.map((c) => c.kind)).toEqual(['collision', 'leftRoad']);
+    // One wheel past the edge by the snowbank's rise fails the run, as drill 5 (R42).
+    expect(entry?.scenario.run?.endConditions[1]).toEqual({
+      kind: 'leftRoad',
+      outcome: 'failed',
+      wheels: 'any',
+      edgeMargin: SNOWBANK_PROFILE.riseStart,
+    });
     expect(criteria?.completeWhen.map((c) => c.kind)).toEqual(['stopped']);
     expect(criteria?.timeLimit).toBeGreaterThan(10);
     // The cones closing the right lane are in the scenario.
@@ -64,9 +72,10 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     expect(ABS_OFF_SCORE_OPTIONS.calibration?.pedalCycleAllowance).toBeGreaterThan(
       SCORING_CALIBRATION.pedalCycleAllowance * 10,
     );
-    // A failed run (a cone hit) with poor technique is capped under every completed stop.
+    // A failed run (a cone hit) that braked lightly or not at all is capped under every
+    // completed stop.
     expect(ABS_OFF_SCORE_OPTIONS.failedTotalCap).toBe(50);
-    expect(ABS_OFF_SCORE_OPTIONS.failedTotalCapTechniqueBelow).toBe(0.8);
+    expect(ABS_OFF_SCORE_OPTIONS.failedTotalCapLightBrakingAbove).toBe(0.5);
   });
 
   it('prompts with the merged absOff coaching text, every line citing its source', () => {

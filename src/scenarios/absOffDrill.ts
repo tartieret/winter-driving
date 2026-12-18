@@ -11,7 +11,8 @@
  * whether the car then goes straight into the cones whatever the steering, is the tire and brake
  * model's doing (W15, spec 11 V4).
  *
- * Run rules (owner-review R29): hitting a cone or leaving the road fails the run; stopping
+ * Run rules (owner-review R29): hitting a cone or a wheel reaching the snowbank (its centre past
+ * the paved edge by `ABS_OFF_BANK_MARGIN`, as drill 5, owner-review R42) fails the run; stopping
  * completes it. The run does not complete on a line, since a car with locked rear wheels can slide
  * over one tail first. The scoring hooks and options are this drill's calibration (owner-review
  * R40); the post-run report is the shared one (`drillRunReport`, src/coach/drillReport.ts) with
@@ -20,6 +21,7 @@
 
 import type { ScoreOptions } from '../coach/score';
 import type { DrillSource } from './drills';
+import { SNOWBANK_PROFILE } from './terrain';
 import { TRAINING_ROAD, TRAINING_STARTS, trainingAreaScenario } from './trainingArea';
 import type { Scenario } from './types';
 
@@ -34,6 +36,13 @@ const BRAKE_MARKER = 'lane-brake';
  * margin for a driver holding it by eye. Prevention here means not speeding up toward the cones.
  */
 export const ABS_OFF_SAFE_SPEED = 55 / 3.6;
+
+/**
+ * How far past the paved edge a wheel centre may go before the run fails, m: where the snowbank
+ * starts to rise (`SNOWBANK_PROFILE.riseStart`; drill 5 uses the same, owner-review R42). Steering
+ * into the free left lane stays on the road; a wheel on the bank is a car that did not hold it.
+ */
+export const ABS_OFF_BANK_MARGIN = SNOWBANK_PROFILE.riseStart;
 
 /** Time limit, s (owner-review R40): the approach takes 5 s and a stop about 4 s. */
 export const ABS_OFF_TIME_LIMIT = 25;
@@ -66,23 +75,27 @@ export const ABS_OFF_PEDAL_CYCLE_ALLOWANCE = 25;
 export const ABS_OFF_FAILED_TOTAL_CAP = 50;
 
 /**
- * The failed-run cap applies only to a run whose technique component is below this fraction
- * (`ScoreOptions.failedTotalCapTechniqueBelow`, owner-review R40). Threshold braking that starts
- * a little late and clips the cones keeps its total, so it still ranks above a locked stop that
- * stops short: the official technique outranks the classic mistake whatever the outcome (W12).
- * A locked stop's technique is near 0, a threshold stop's above 0.85 on the model.
+ * The failed-run cap applies only to a run that braked lightly: one whose share of braking time
+ * with the wheels rolling but the front friction use under `ABS_OFF_THRESHOLD_USE` is above this
+ * value, or one that never braked (`ScoreOptions.failedTotalCapLightBrakingAbove`, owner-review
+ * R40). On the model, braking on time or up to 0.8 s late: threshold braking (pedal 0.26 to 0.3)
+ * reads 0.03 to 0.14, a locked brake eased off to just below the lock (0.25) 0.07 to 0.34, a stamp
+ * and hold 0.02 to 0.03; a light pedal (0.24 or less), or a brake eased off to 0.2 and held there,
+ * reads 0.56 to 1. So a late threshold or eased-off stop that clips the cones keeps its total, and
+ * still outranks a stamp and hold (W12), while a light pedal into the cones stays under every
+ * completed locked stop.
  */
-export const ABS_OFF_CAP_TECHNIQUE_BELOW = 0.8;
+export const ABS_OFF_CAP_LIGHT_BRAKING_ABOVE = 0.5;
 
 /**
  * Drill 3's scoring options for `scoreRun` (src/coach/score.ts): the default weights (W12), the
  * two technique checks weighted equally, the threshold and pedal-cycle calibration, and the cap
- * on a failed run with poor technique. No reference stopping distance: on packed snow a locked stop is about as short
+ * on a failed run that braked lightly or not at all. No reference stopping distance: on packed snow a locked stop is about as short
  * as a threshold stop, and the drill teaches steering control, not distance.
  */
 export const ABS_OFF_SCORE_OPTIONS: Readonly<ScoreOptions> = Object.freeze({
   failedTotalCap: ABS_OFF_FAILED_TOTAL_CAP,
-  failedTotalCapTechniqueBelow: ABS_OFF_CAP_TECHNIQUE_BELOW,
+  failedTotalCapLightBrakingAbove: ABS_OFF_CAP_LIGHT_BRAKING_ABOVE,
   calibration: Object.freeze({
     thresholdBrakingUse: ABS_OFF_THRESHOLD_USE,
     pedalCycleAllowance: ABS_OFF_PEDAL_CYCLE_ALLOWANCE,
@@ -101,11 +114,11 @@ export function absOffDrillScenario(): Scenario {
     kind: 'drill',
     run: {
       timeLimit: ABS_OFF_TIME_LIMIT,
-      // In this order (R29: the first condition met wins a tie): a cone hit or leaving the road
-      // fails the run even on the step the car stops.
+      // In this order (R29: the first condition met wins a tie): a cone hit or a wheel on the
+      // snowbank fails the run even on the step the car stops.
       endConditions: [
         { kind: 'collision', outcome: 'failed' },
-        { kind: 'leftRoad', outcome: 'failed' },
+        { kind: 'leftRoad', outcome: 'failed', wheels: 'any', edgeMargin: ABS_OFF_BANK_MARGIN },
         { kind: 'stopped', speedThreshold: 0.5, holdTime: 1, outcome: 'completed' },
       ],
     },

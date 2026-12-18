@@ -1875,8 +1875,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     spare for a 3.7 m lane change within 35 m at that speed, so the drill would teach nothing but
     failure. The run outcome therefore still does not separate a locked stop from a threshold stop
     (both stop short of the cones, about 28 m locked, 30 to 32 m at the threshold); the score does.
-  - **Run rules:** hitting a cone or leaving the road fails the run (listed first, so they win a
-    tie); stopping (under 0.5 m/s for 1 s) completes it; 25 s time limit (the approach takes 5 s
+  - **Run rules:** hitting a cone, or one wheel reaching the snowbank (its centre more than 0.4 m
+    past the paved edge, where the bank starts to rise; the rule and margin of drill 5, R42), fails
+    the run (listed first, so they win a tie). Steering into the free left lane stays on the road;
+    a quarter turn of steering held to the stop reaches the left bank, so the test drivers steer
+    for 0.7 s and straighten (a lane change). Stopping (under 0.5 m/s for 1 s) completes it; 25 s time limit (the approach takes 5 s
     and a stop about 4 s). No line completes it: a car with locked wheels could cross one sliding
     sideways (R29).
   - **Prevention:** safe speed 55 km/h (the start speed plus 5 km/h for a driver holding it by eye)
@@ -1891,20 +1894,34 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     driver who keeps the pedal steady and the steering held, which is the technique, gets no
     reaction-time points and the "Your correction came late" line. On the model: pedals 0.26 to
     0.28 with a nudge of steering score 98 to 100; 0.30 with a nudge, and 0.26 to 0.28 with 90° of
-    steering wheel, score 82 to 85 (the front skid fires); 0.30 with 90° locks the fronts under
+    steering wheel held to the stop, score 82 to 85 (the front skid fires; steered for 0.7 s and
+    straightened, 98 to 100); 0.30 with 90° held locks the fronts under
     combined slip and scores 68; a light 0.2 pedal scores 0 on the check (about 70 % of the grip,
     and it hits the cones); a locked pedal (0.35 and up) scores under 0.05.
   - **Failed-run cap:** a failed run (a cone hit, leaving the road, the time limit) scores at most
     **50** (a new scoring option, `failedTotalCap`, none by default). Without a skid event a run
     collects prevention, reaction time, smoothness and overcorrection (65 points) whatever its
     outcome, so a light pedal that drives into the cones scored 80, above every locked stop. With
-    the cap it scores 50, under the lowest completed locked stop (55). **The cap applies only when
-    the run's technique was poor:** a technique component under **0.8**
-    (`failedTotalCapTechniqueBelow`). Threshold braking that starts 0.3 s or 0.5 s after the line
-    and clips the cones keeps its total (94), above a stamp and hold from the same late start (70
-    completed, 50 failed and capped); with a cap on every failed run it scored 50, under the
-    classic mistake. So W12 holds whatever the outcome: the cap only stops a run that has neither
-    the technique nor the outcome from collecting the points a run without a skid gets for free.
+    the cap it scores 50, under the lowest completed locked stop (55). **The cap applies only to a
+    run that braked lightly or not at all:** one whose share of braking time (brake on, car
+    moving) with every wheel rolling but the front friction use under 0.8 is over **0.5**
+    (`failedTotalCapLightBrakingAbove`), or one that never braked. On the model, braking on time or
+    up to 0.8 s late: threshold braking (0.26 to 0.30) reads 0.03 to 0.14, a locked brake eased
+    off to 0.25 0.07 to 0.34, a stamp and hold 0.02 to 0.03 (a locked wheel is not light braking);
+    a light pedal (0.24 or less) reads 0.67 to 1. So a late threshold stop (94) or a late locked
+    brake eased off to 0.25 (86 to 88) that clips the cones keeps its total, above a stamp and hold
+    from the same late start (70 completed, 65 failed); a stamp and hold that fails is not capped
+    either, and stays under its completed total. Round 2 capped every failed run (a late threshold
+    stop scored 50, under the classic mistake); round 3 capped a technique component under 0.8,
+    which a lock then ease-off (ICBC p. 123, technique 0.69 to 0.76, the lock counts against
+    `progressiveBraking`) also fell under. **Known limit:** a locked brake eased off to a light
+    pedal (0.2) and held there without re-applying reads 0.56 to 0.79, the same as a light pedal,
+    so when it hits the cones it is capped at 50, under a completed stamp and hold (70); it
+    completes (85) when the driver steers. No bound separates it from a 0.24 pedal on the model
+    (0.67 to 0.86). The rule treats it as light braking: ICBC asks to ease off and then re-apply
+    (p. 123), and the pedal it holds is the light pedal the cap is for. A pedal of 0.25, just under
+    the threshold, reads about 0.3 and is not capped (89 to 91 failed), against 50 at 0.24: the cap
+    is a step, not a ramp.
     When the cap lowers a total, the breakdown says so (`ScoreBreakdown.failedTotalCap`: the cap
     and the total before it), for the post-run screen (#48) to show.
   - **Pedal-cycle allowance 25** (default 1): on the keyboard the brake reaches full in 0.5 s and
@@ -1916,11 +1933,12 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     threshold braking 82 to 100 (above), locked then eased off to 0.25 about 92, keyboard pulsing
     92 to 93; the brake stamped down and held 70 without steering and 55 with steering (the
     steering shows the front skid the driver did not answer), at pedals 0.6 and 1; a light pedal
-    into the cones 50 (capped). Braking 0.3 s and 0.5 s late: threshold braking 94 (the cones
-    clipped, not capped), stamp and hold 70 (completed) or 50 (failed, capped). The test asserts
-    every completed threshold stop scores more than 10 points above every locked stop and every
-    failed run with poor technique, and threshold braking more than 10 points above a stamp and
-    hold from the same late start, whatever either outcome.
+    into the cones, or no braking at all, 50 (capped). Braking 0.3 s and 0.5 s late: threshold
+    braking 94 and a locked brake eased off to 0.25 86 to 88 (the cones clipped, not capped), stamp
+    and hold 70 (completed) or 50 to 65 (failed, not capped). The test asserts every completed
+    threshold stop scores more than 10 points above every locked stop and every failed light or
+    no-brake run, and threshold braking and a locked brake eased off to 0.25 more than 10 points
+    above a stamp and hold from the same late start, whatever either outcome.
   - **App shell:** the shared drill-end notice and per-run report of drill 2 (R39,
     `drillRunReport`); drill 3's scoring options travel with its registry entry
     (`absOffDrillSource`).
@@ -1931,19 +1949,22 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   under steady braking, so friction use reads "near the peak" better); a reaction rule where a
   steady pedal under a front skid is not a late reaction (a change to every drill's reaction
   measure, left for issue #115); a heavier outcome weight instead of the cap (changes every
-  component's share, and a completed locked stop would gain as much as a failed run loses).
+  component's share, and a completed locked stop would gain as much as a failed run loses); a cap
+  bound on the technique component (round 3: it caught a lock then ease-off, above); no cap (a
+  light pedal into the cones, 80, would outscore a completed stamp and hold, 70).
 - **Why:** the issue asks the score to reward a pedal that keeps the tires near their peak, and
   ICBC Learn to Drive Smart (p. 116) asks to "press down hard on the brake pedal, but not hard
   enough to lock the wheels": a light pedal that hits the cones is neither the technique nor a
   survival, and must not outscore a locked stop that stops short.
 - **Where:** `src/scenarios/absOffDrill.ts` (`ABS_OFF_SAFE_SPEED`, `ABS_OFF_TIME_LIMIT`,
   `ABS_OFF_THRESHOLD_USE`, `ABS_OFF_PEDAL_CYCLE_ALLOWANCE`, `ABS_OFF_FAILED_TOTAL_CAP`,
-  `ABS_OFF_CAP_TECHNIQUE_BELOW`, `ABS_OFF_SCORE_OPTIONS`), `src/coach/score.ts`
-  (`thresholdBrakingUse`, `failedTotalCap`, `failedTotalCapTechniqueBelow`,
-  `ScoreBreakdown.failedTotalCap`).
+  `ABS_OFF_CAP_LIGHT_BRAKING_ABOVE`, `ABS_OFF_BANK_MARGIN`, `ABS_OFF_SCORE_OPTIONS`),
+  `src/coach/score.ts` (`thresholdBrakingUse`, `failedTotalCap`,
+  `failedTotalCapLightBrakingAbove`, `ScoreBreakdown.failedTotalCap`).
 - **To reverse:** change the constants in `src/scenarios/absOffDrill.ts`; set
   `ABS_OFF_THRESHOLD_USE` to 0 for the plain "no wheel locked" measure; drop `failedTotalCap` from
-  the options to remove the cap; drop `failedTotalCapTechniqueBelow` to cap every failed run.
+  the options to remove the cap; drop `failedTotalCapLightBrakingAbove` to cap every failed run;
+  drop `wheels` and `edgeMargin` from the road condition to fail only when every wheel is off.
 
 ### R41. Drill 4, gentle start on a hill: start, end of the run, scoring and TCS in the gentle-throttle check
 

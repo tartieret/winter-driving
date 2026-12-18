@@ -20,6 +20,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { drillRunReport, type DrillRunReport } from '../../src/coach/drillReport';
+import { COACH_EVENT_THRESHOLDS } from '../../src/coach/events';
 import type { ReplayRecord } from '../../src/coach/replay';
 import { SCORING_CALIBRATION } from '../../src/coach/score';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
@@ -99,6 +100,11 @@ async function handling(after: Phase[]): Promise<Handling> {
 }
 
 const NINETY_DEG = steerForSteeringWheelDeg(90);
+/**
+ * How long a driver who steers into the free left lane holds a quarter turn before straightening,
+ * s: long enough to change lanes, short of the left snowbank (a wheel on it fails the run).
+ */
+const STEER_HOLD = 0.7;
 
 describe('drill 3: locked wheels do not steer (V4, W15)', () => {
   // Every pedal past the lock (about 0.35 here), every steering from a nudge to half a turn.
@@ -121,18 +127,22 @@ describe('drill 3: locked wheels do not steer (V4, W15)', () => {
 });
 
 describe('drill 3: below the lock, or after easing off, the car steers', () => {
-  // Threshold braking: pedals from 0.26 to 0.3 keep the fronts rolling at most of their grip.
-  // "Turns" is over 10°, more than three times V4's locked bound (3°); V5 asks 15° of an ABS stop,
-  // whose pedal is full, against the lighter pedal here.
+  // Threshold braking: pedals from 0.26 to 0.3 keep the fronts rolling at most of their grip. The
+  // driver steers a quarter turn toward the free left lane for `STEER_HOLD`, then straightens (a
+  // wheel held at a quarter turn to the stop reaches the left snowbank, which fails the run).
+  // "Turns" is a heading change over 6°, twice V4's locked bound (3°), and a move of over 1.5 m
+  // toward the left lane, five times the locked bound below (0.3 m).
   for (const brake of [0.26, 0.28, 0.3]) {
     it(`brake ${brake} with 90° of steering: the car turns`, async () => {
+      const steerAt = BRAKE_AT + 0.6;
       const run = await handling([
         { at: BRAKE_AT, set: { brake }, ramp: PRESS },
-        { label: 'steer', at: BRAKE_AT + 0.6, set: { steer: NINETY_DEG }, ramp: 0.2 },
+        { label: 'steer', at: steerAt, set: { steer: NINETY_DEG }, ramp: 0.2 },
+        { at: steerAt + STEER_HOLD, set: { steer: 0 }, ramp: 0.3 },
       ]);
       expect(run.endReason).toBe('stopped');
-      expect(run.headingChangeDeg).toBeGreaterThan(10);
-      expect(run.leftShift).toBeGreaterThan(2);
+      expect(run.headingChangeDeg).toBeGreaterThan(6);
+      expect(run.leftShift).toBeGreaterThan(1.5);
       expect(run.objectsHit).toEqual([]);
     });
   }
@@ -140,20 +150,31 @@ describe('drill 3: below the lock, or after easing off, the car steers', () => {
   // Locked, then eased off to a pedal below the lock (ICBC p. 123): steering comes back.
   for (const easeTo of [0.2, 0.25]) {
     it(`locked, eased off to ${easeTo}, then steered: the car turns`, async () => {
+      const steerAt = BRAKE_AT + 0.8;
       const run = await handling([
         { at: BRAKE_AT, set: { brake: 1 }, ramp: PRESS },
         { when: frontLocked, set: { brake: easeTo }, ramp: 0.2 },
-        { label: 'steer', at: BRAKE_AT + 0.8, set: { steer: NINETY_DEG }, ramp: 0.2 },
+        { label: 'steer', at: steerAt, set: { steer: NINETY_DEG }, ramp: 0.2 },
+        { at: steerAt + STEER_HOLD, set: { steer: 0 }, ramp: 0.3 },
       ]);
       expect(run.endReason).toBe('stopped');
-      expect(run.headingChangeDeg).toBeGreaterThan(10);
-      expect(run.leftShift).toBeGreaterThan(2);
+      expect(run.headingChangeDeg).toBeGreaterThan(6);
+      expect(run.leftShift).toBeGreaterThan(1.5);
     });
   }
 });
 
-/** A time-based driver for the worker loop: the approach, then the pedal and steering given. */
-function driver(brake: number, steer: number, easeTo: number | null = null, late = 0) {
+/**
+ * A time-based driver for the worker loop: the approach, then the pedal and steering given, the
+ * steering straightened after `steerHold` s.
+ */
+function driver(
+  brake: number,
+  steer: number,
+  easeTo: number | null = null,
+  late = 0,
+  steerHold = Infinity,
+) {
   const brakeAt = BRAKE_AT + late;
   const ramp = (t: number, t0: number, over: number, from: number, to: number) =>
     t <= t0 ? from : t >= t0 + over ? to : from + ((to - from) * (t - t0)) / over;
@@ -167,6 +188,8 @@ function driver(brake: number, steer: number, easeTo: number | null = null, late
     // A locked pedal eased off 0.6 s after the press (the driver feels the car go straight).
     if (easeTo !== null) out.brake = ramp(t, brakeAt + 0.6, 0.2, out.brake, easeTo);
     out.steer = ramp(t, brakeAt + 0.6, 0.3, 0, steer);
+    // Straightened after `steerHold` (a lane change), or held to the stop.
+    out.steer = ramp(t, brakeAt + 0.6 + steerHold, 0.3, out.steer, 0);
     return out;
   };
 }
@@ -179,17 +202,19 @@ function reportOf(record: ReplayRecord, drill: DrillEntry = DRILL): DrillRunRepo
   return built.report;
 }
 
+/** A run's report, with the replay record it was built from. */
+type RunReport = DrillRunReport & { record: ReplayRecord };
+
 /** Runs the drill through the worker loop and builds its report from the replay. */
-async function report(
-  drive: (t: number, out: DriverInput) => DriverInput,
-): Promise<DrillRunReport> {
+async function report(drive: (t: number, out: DriverInput) => DriverInput): Promise<RunReport> {
   const run = await runThroughLoop({
     scenario: absOffDrillScenario(),
     seconds: 26,
     fps: 60,
     driver: drive,
   });
-  return reportOf(replayRecordOf(run.messages));
+  const record = replayRecordOf(run.messages);
+  return { ...reportOf(record), record };
 }
 
 function print(name: string, r: DrillRunReport): void {
@@ -205,13 +230,33 @@ const total = (r: DrillRunReport) => r.score.total;
 const keys = (r: DrillRunReport) => r.feedback.map((f) => f.key);
 const check = (r: DrillRunReport, id: string) =>
   r.score.techniqueChecks.find((c) => c.id === id)?.score;
+/**
+ * Share of the braking time with every wheel rolling but the front friction use under the drill's
+ * threshold, as `ScoreOptions.failedTotalCapLightBrakingAbove` reads it (src/coach/score.ts).
+ */
+function lightBrakingShare(r: RunReport): number | null {
+  const use = ABS_OFF_SCORE_OPTIONS.calibration?.thresholdBrakingUse as number;
+  const { brakeReleased, minSpeed } = COACH_EVENT_THRESHOLDS;
+  let n = 0;
+  let light = 0;
+  for (const s of r.record.snapshots) {
+    if (s.step === 0 || !(s.input.brake > brakeReleased && s.speed >= minSpeed)) continue;
+    n++;
+    const locked = s.wheels.some(
+      (w) => w.inContact && w.slipRatio <= -SCORING_CALIBRATION.wheelLockSlip,
+    );
+    if (!locked && s.frontFrictionUse < use) light++;
+  }
+  return n === 0 ? null : light / n;
+}
 const component = (r: DrillRunReport, id: string) =>
   r.score.components.find((c) => c.id === id)?.fraction;
 
 describe('drill 3: the score ranks threshold braking above a locked stop', () => {
   it('every completed threshold stop outscores every locked stop and every failed run', async () => {
     // The official technique: a pedal that keeps the fronts rolling near their peak, steering a
-    // nudge or a quarter turn, and a locked brake eased off (ICBC LTDS p. 116 and p. 123).
+    // nudge or a quarter turn into the free left lane and straightening, and a locked brake eased
+    // off (ICBC LTDS p. 116 and p. 123).
     const correct: DrillRunReport[] = [];
     for (const [brake, steer, easeTo] of [
       [0.26, 0.05, null],
@@ -221,7 +266,8 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
       [0.28, NINETY_DEG, null],
       [1, 0.05, 0.25],
     ] as const) {
-      const r = await report(driver(brake, steer, easeTo));
+      const hold = steer === NINETY_DEG ? STEER_HOLD : Infinity;
+      const r = await report(driver(brake, steer, easeTo, 0, hold));
       print(
         `correct ${brake}${easeTo === null ? '' : ` eased to ${easeTo}`}, steer ${steer.toFixed(2)}`,
         r,
@@ -242,9 +288,9 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
       print(`locked ${brake}, steer ${steer.toFixed(2)}`, r);
       locked.push(r);
     }
-    // Runs that hit the cones: a light pedal that never uses the tires' grip.
+    // Runs that hit the cones: a light pedal that never uses the tires' grip, and no braking.
     const failed: DrillRunReport[] = [];
-    for (const brake of [0.15, 0.2]) {
+    for (const brake of [0, 0.15, 0.2, 0.24]) {
       const r = await report(driver(brake, 0));
       print(`light ${brake}, no steering`, r);
       failed.push(r);
@@ -270,7 +316,7 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
       expect(r.result.reason).toBe('collision');
       expect(r.result.outcome).toBe('failed');
       expect(keys(r)).toContain('components.failed');
-      // A light pedal is not the technique: the cap applies.
+      // A light pedal, or none, is not the technique: the cap applies.
       expect(r.score.failedTotalCap?.cap).toBe(ABS_OFF_SCORE_OPTIONS.failedTotalCap);
       expect(total(r)).toBeLessThanOrEqual(ABS_OFF_SCORE_OPTIONS.failedTotalCap as number);
     }
@@ -283,29 +329,42 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
     expect(bestFailed).toBeLessThan(Math.min(...locked.map(total)));
   }, 240_000);
 
-  it('braking late, threshold braking ranks above a stamp and hold whatever the outcome', async () => {
-    // The same late start for both (0.3 s and 0.5 s after the line, 4 m and 7 m at 50 km/h): the
-    // threshold stop may clip the cones where the locked stop, a little shorter on packed snow,
-    // does not. The failed-run cap only applies to poor technique (owner-review R40), so the
-    // official technique still ranks first (W12).
+  it('braking late, threshold braking or easing off ranks above a stamp and hold whatever the outcome', async () => {
+    // The same late start for all (0.3 s and 0.5 s after the line, 4 m and 7 m at 50 km/h): the
+    // threshold stop, or a locked brake eased off to just below the lock (ICBC LTDS p. 123), may
+    // clip the cones where the locked stop, a little shorter on packed snow, does not. The
+    // failed-run cap only applies to a run that braked lightly (owner-review R40), so the official
+    // technique still ranks first (W12).
+    const lightAbove = ABS_OFF_SCORE_OPTIONS.failedTotalCapLightBrakingAbove as number;
     for (const late of [0.3, 0.5]) {
-      const threshold = await report(driver(0.28, 0.05, null, late));
-      print(`late ${late} s, threshold 0.28, steer 0.05`, threshold);
-      expect(component(threshold, 'technique')).toBeGreaterThanOrEqual(
-        ABS_OFF_SCORE_OPTIONS.failedTotalCapTechniqueBelow as number,
-      );
-      expect(threshold.score.failedTotalCap).toBeNull();
+      const correct: [string, RunReport][] = [];
+      for (const [brake, steer, easeTo] of [
+        [0.28, 0.05, null],
+        [1, 0, 0.25],
+        [1, 0.05, 0.25],
+      ] as const) {
+        const name = `late ${late} s, ${easeTo === null ? 'threshold' : 'locked, eased off to'} ${easeTo ?? brake}, steer ${steer.toFixed(2)}`;
+        const r = await report(driver(brake, steer, easeTo, late));
+        print(name, r);
+        // Not light braking: the cap leaves its total alone, whatever the outcome.
+        expect(lightBrakingShare(r), name).toBeLessThan(lightAbove);
+        expect(r.score.failedTotalCap, name).toBeNull();
+        correct.push([name, r]);
+      }
       for (const steer of [0, 0.05]) {
         const stamped = await report(driver(1, steer, null, late));
         print(`late ${late} s, stamp and hold, steer ${steer.toFixed(2)}`, stamped);
-        expect(total(threshold)).toBeGreaterThan(total(stamped) + 10);
-        // A failed stamp and hold is capped, and the breakdown says so.
-        if (stamped.result.outcome === 'failed') {
-          expect(stamped.score.failedTotalCap?.cap).toBe(ABS_OFF_SCORE_OPTIONS.failedTotalCap);
+        for (const [name, r] of correct) {
+          expect(total(r), `${name} against stamp and hold, steer ${steer}`).toBeGreaterThan(
+            total(stamped) + 10,
+          );
         }
+        // A stamp and hold is not light braking either: its own failed total stands, and stays
+        // under its completed one.
+        expect(stamped.score.failedTotalCap).toBeNull();
       }
     }
-  }, 240_000);
+  }, 300_000);
 
   it('a pedal of 0.3 with a quarter turn of steering is past the threshold: the fronts lock', async () => {
     // Combined slip (spec 4.3): steering takes some of the fronts' grip, so a pedal that keeps

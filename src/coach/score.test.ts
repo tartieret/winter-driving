@@ -615,32 +615,39 @@ describe('action technique checks', () => {
     );
   });
 
-  it('failedTotalCapTechniqueBelow caps only a failed run whose technique was poor, and says so', () => {
+  it('failedTotalCapLightBrakingAbove caps only a failed run that braked lightly or not at all', () => {
     const s = drill(['progressiveBraking']);
-    // Rolling at the threshold (technique 1) and locked (technique 0), both failed.
-    const good = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3, frontUse: 0.9 }));
-    const poor = synth(3, (t) => ({ brake: t < 1 ? 0 : 1, frontUse: 1, frontSlip: -1 }));
+    // Rolling at the threshold, locked, rolling under the threshold (light), and never braking.
+    const threshold = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3, frontUse: 0.9 }));
+    const locked = synth(3, (t) => ({ brake: t < 1 ? 0 : 1, frontUse: 1, frontSlip: -1 }));
+    const light = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.2, frontUse: 0.6 }));
+    const coasting = synth(3, () => ({}));
     const options = {
       events: [],
       calibration: { thresholdBrakingUse: 0.8 },
       failedTotalCap: 50,
-      failedTotalCapTechniqueBelow: 0.8,
+      failedTotalCapLightBrakingAbove: 0.5,
     };
-    const goodRun = scoreRun(s, good, 'failed', options);
-    const poorRun = scoreRun(s, poor, 'failed', options);
-    const sum = (b: typeof goodRun) => b?.components.reduce((a, c) => a + c.points, 0) ?? NaN;
-    expect(goodRun?.components.find((c) => c.id === 'technique')?.fraction).toBe(1);
-    expect(goodRun?.total).toBeGreaterThan(50);
-    expect(goodRun?.total).toBe(sum(goodRun));
-    expect(goodRun?.failedTotalCap).toBeNull();
-    expect(poorRun?.components.find((c) => c.id === 'technique')?.fraction).toBe(0);
-    expect(sum(poorRun)).toBeGreaterThan(50);
-    expect(poorRun?.total).toBe(50);
-    expect(poorRun?.failedTotalCap).toEqual({ cap: 50, uncappedTotal: sum(poorRun) });
+    const sum = (b: ReturnType<typeof scoreRun>) =>
+      b?.components.reduce((a, c) => a + c.points, 0) ?? NaN;
+    // Threshold braking and a locked brake are not light braking: their totals stand.
+    for (const run of [threshold, locked]) {
+      const b = scoreRun(s, run, 'failed', options);
+      expect(b?.total).toBe(sum(b));
+      expect(b?.failedTotalCap).toBeNull();
+    }
+    expect(sum(scoreRun(s, locked, 'failed', options))).toBeGreaterThan(50);
+    // A light pedal and no braking at all are capped, and the breakdown says so.
+    for (const run of [light, coasting]) {
+      const b = scoreRun(s, run, 'failed', options);
+      expect(sum(b)).toBeGreaterThan(50);
+      expect(b?.total).toBe(50);
+      expect(b?.failedTotalCap).toEqual({ cap: 50, uncappedTotal: sum(b) });
+    }
     // A completed run is never capped.
-    expect(scoreRun(s, poor, 'completed', options)?.failedTotalCap).toBeNull();
+    expect(scoreRun(s, light, 'completed', options)?.failedTotalCap).toBeNull();
     expect(() =>
-      scoreRun(s, poor, 'failed', { ...options, failedTotalCapTechniqueBelow: 1.5 }),
+      scoreRun(s, light, 'failed', { ...options, failedTotalCapLightBrakingAbove: 1.5 }),
     ).toThrow(RangeError);
   });
 
