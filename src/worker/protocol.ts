@@ -179,7 +179,8 @@ export interface SnapshotMessage extends RunScoped {
 
 /**
  * Something that happened during the run, for the HUD, telemetry markers and the coach. Loosely
- * typed for now: the coach (#45) refines the kinds (skid onset, recovery, ABS stop, ...).
+ * typed: the scenario runtime's kinds (`runStart`, `markerCrossed`, `collision`, `endCondition`)
+ * and their values are `RUN_EVENT` in src/scenarios/run.ts; the loop adds `lateInputs`.
  */
 export interface RunEventMessage extends RunScoped {
   type: 'runEvent';
@@ -192,12 +193,13 @@ export interface RunEventMessage extends RunScoped {
 }
 
 /**
- * The run reached one of its end conditions (spec 6.1). Loosely typed for now: the scenario format
- * (#6) defines the end conditions and the coach (#45) the scoring.
+ * The run reached one of its end conditions (spec 6.1). The result of the run (outcome, end
+ * condition, markers crossed, objects hit) is built from the `replay` that follows, with
+ * `runResult` (src/scenarios/run.ts).
  */
 export interface RunEndMessage extends RunScoped {
   type: 'runEnd';
-  /** The end condition met, a short identifier such as `stopped` or `timeLimit`. */
+  /** Why the run ended, one of `RUN_END_REASONS` (src/scenarios/run.ts), such as `stopped`. */
   reason: string;
   /** Simulation time at the end, s. */
   time: number;
