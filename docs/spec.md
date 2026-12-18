@@ -218,7 +218,11 @@ A scenario is data:
 - **Objects:** cones, a stopped car, guard rails, each a static Rapier collider.
 - **Start state:** position on the road, speed, gear, aid switches.
 - **Run rules:** time limit, end conditions (stopped, crossed a line, left the road, collision),
-  and the scoring criteria of section 8.
+  and the scoring criteria of section 8. A "crossed a line" condition may carry a heading
+  tolerance, so a car sliding over the line sideways or tail first does not meet it (R29, R42).
+  A "left the road" condition is met when every wheel centre is past the paved edges or ends; it
+  may instead ask for any one wheel, and may add a margin past the edge in metres, so a drill can
+  fail on a wheel reaching the snowbank (R42). Without these options the rule is unchanged.
 
 A drill never applies a force, a grip change or an input of its own to the car (Product Rule 1):
 it sets speed, surface and geometry, and the physics does the rest.

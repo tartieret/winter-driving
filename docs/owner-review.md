@@ -1341,8 +1341,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Start positions (data, `TRAINING_STARTS`):** drill 1 at 50 km/h on the dry strip and on the
     snow lane beside it, 60 m before their stop lines (V3); drills 2 and 3 at 50 km/h in the right
     lane, 70 m before the braking line, ABS on and off (V2, V4, V5); drill 4 at rest in the right
-    lane in the middle of the climb, aids on and switchable (V10); drill 5 at 75 km/h, 60 m before
-    the first curve (the arc needs 0.44 g there, above V6's upper bound of 0.40 g for packed snow,
+    lane in the middle of the climb, aids on and switchable (V10); drill 5 at 75 km/h (R42 lowered
+    it to 72 km/h), 60 m before the first curve (the arc needs 0.44 g there, above V6's upper bound of 0.40 g for packed snow,
     which is 71 km/h on 100 m, so the front slides with any calibration that passes V6; a test
     checks the front axle saturates); drills 6 and 7 at 55
     km/h (about V8's 0.25 g), ESC off. Free drive starts at rest at the entry, aids switchable.
@@ -1917,9 +1917,94 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `HILL_START_CALIBRATION`; drop the `tcs.active` term in
   `gentleThrottle` (the floored run with TCS on then scores 100 again).
 
+### R42. Drill 5, too fast into a curve: start, finish with a heading check, scoring
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #41 ·
+**PR:** #132
+
+- **Decided:**
+  - **Set-up:** R31's drill 5 start, at **72 km/h instead of 75 km/h**: on the centreline, 60 m
+    before the first 100 m curve (a left-hander), packed snow, all aids on and fixed. The arc needs
+    0.41 g at 72 km/h, still above V6's 0.40 g ceiling for packed snow, so the front slides with
+    any calibration that passes V6. At 75 km/h the correct technique with an ordinary reaction
+    time (0.75 s and 1.2 s) put a wheel onto the snowbank, which now fails the run (below).
+    Nothing about the car changes during the run (Product Rule 1): the slide comes from the entry
+    speed alone.
+  - **End of the run:** fails on a collision (the cones on the inside of the arc) or **as soon as
+    one wheel reaches the snowbank** (its centre more than 0.4 m past the paved edge, where the
+    bank starts to rise); completes when the car crosses a finish line 20 m past the end of the
+    curve, **heading within 45° of the road's direction**; fails at 40 s. A car that spun and
+    slides over the line tail first does not complete (R29). Why the bank: the snowbank is rigid
+    packed snow in the model and pushes a car that runs wide back onto the road (up to 0.8 g of
+    sideways push in the review's probe; issue #133 tracks a better snowbank model), so a driver
+    who kept the throttle used to ride the bank round the curve and see "completed".
+  - **Scenario format, compatible additions (a contract change):** a "crossed a line" end
+    condition may carry an optional `headingTolerance` (rad, above 0 and at most π); a "left the
+    road" end condition may carry an optional `wheels` (`'all'`, the default, or `'any'`) and an
+    optional `edgeMargin` (m past the paved edge or end, 0 to 10, default 0). Without them each
+    condition reads as before, so existing scenario data reads the same and the format version
+    stays 1. The crossing is still recorded as a run event either way.
+  - **Scoring options:** the two checks drill 5 teaches, ease off in the skid and do not add lock,
+    with **do not add lock weighted double** (it is the mistake the drill is about); safe speed
+    72 km/h (the start speed) on the approach, up to the arc. As in drill 2, the drill puts the
+    driver at a speed that is too fast, so arriving at it costs no prevention points; going faster
+    does.
+  - **A change to R30's measure of "do not add lock"** (every drill, only drill 5 uses it): it
+    judged the first reaction only, so a driver who lifted off first and then wound on more lock
+    scored full marks. Now lock added later in the front skid also counts: steering further toward
+    the turn, after the coach's reaction grace (0.7 s), by more than **0.05 of full lock (about 26°
+    of steering wheel)** beyond the most lock held up to then, earns half credit. Steering into the
+    curve after the skid has recovered is driving, not added lock. **A steering key held** at the
+    keyboard's speed-sensitive range (spec 7) is not added lock as that range widens with the car
+    slowing (0.48 of full lock at 75 km/h, 0.67 at 55 km/h): the check judges the driver's
+    request, not the widened range. Steering past the keyboard range still counts.
+  - **Scored on the model** (tests/validation/understeerDrill.test.ts, a scripted driver feeling
+    the slide at front friction use 0.95 and lifting off 0.75 s later): lift off and add no lock
+    100 of 100, completed; lift off but add lock 90, completed; keep the throttle without adding
+    lock 75, failed (a wheel on the snowbank); keep the throttle and add lock 55, failed (a wheel
+    on the snowbank). With reaction times of 0.3 s and 1.2 s the correct technique scores 100 and
+    96.2 and completes, its wheels at least 0.4 m clear of the paved edge; keeping the throttle
+    and adding lock scores 55 and fails. Holding the speed with the same driver, no front skid at
+    55 to 65 km/h and a front skid, front axle first, at 70 to 80 km/h.
+  - **Owner question, adding lock in this tire model:** with the sourced packed-snow tire (no
+    drop past the peak of the slip curve: Shoop 1993, Svendenius 2007, spec 11), winding on more
+    lock during the front slide tightens the line in the simulator (lift off and add lock runs
+    3.0 m wide of the centreline, against 3.6 m without added lock). So the drill cannot make the
+    driver feel why not to add lock: the score (half the most weighted check) and its feedback
+    line carry the lesson alone. Options: a sourced falloff past the peak for snow, a skid onset
+    closer to the peak slip angle, or coaching that gives the real reason (with the wheels turned
+    far, the car darts when the grip comes back). Not done here: each changes the tire model or
+    the coaching text beyond this drill.
+- **Alternatives:** keep 75 km/h and accept that a correct but slower driver often fails on the
+  bank (the drill would teach that the technique does not work); end on every wheel off the road
+  as before (the bank carries a driver who kept the throttle round the curve). A safe speed below
+  the start speed (about 60 km/h, what the curve holds) over
+  the approach, so only a driver who slows before the curve keeps the prevention points ("next
+  time, slow down before entering curves", the drill's brief); it would cost every driver who
+  practises the slide 25 points. Completing on "stopped" after the curve (no format change, but
+  the brief does not ask the driver to stop). A heading check in the drill's scoring instead of the
+  run rules (the run would still say "completed").
+- **Why:** the drill should make the official technique (Manitoba Public Insurance: take your foot
+  off the accelerator, look and steer where you want to go; concept: do not add more steering)
+  clearly the best-scoring way through, and winding on more lock clearly worse, whenever it
+  happens in the slide.
+- **Where:** `src/scenarios/drill5Understeer.ts` (`UNDERSTEER_CALIBRATION`), `src/scenarios/drills.ts`,
+  `src/scenarios/trainingArea.ts` (`TRAINING_STARTS.drill5`), `src/scenarios/types.ts` and
+  `src/scenarios/validate.ts` (`headingTolerance`, `wheels`, `edgeMargin`),
+  `src/worker/runRules.ts`, `src/coach/score.ts` (`addedLockSteer`, `keyboardRangeTolerance`,
+  `noAddedLockInUndersteer`), `docs/spec.md` (6.1);
+  tests in `src/scenarios/drill5Understeer.test.ts`, `src/coach/score.test.ts`,
+  `src/worker/runRules.test.ts`, `src/scenarios/validate.test.ts`,
+  `tests/validation/understeerDrill.test.ts`, `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `UNDERSTEER_CALIBRATION` or `understeerScoreOptions`, or
+  the speed in `TRAINING_STARTS.drill5`; `addedLockSteer` or `keyboardRangeTolerance` in
+  `SCORING_CALIBRATION`; drop `headingTolerance` from the finish condition, or `wheels` and
+  `edgeMargin` from the left-the-road condition.
+
 ### R44. Drill 7, overcorrection: a lane change as the set-up, end of the run, scoring, and a counter-steer taken back
 
-**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #43
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #43 ·
+**PR:** #135
 
 - **Decided:**
   - **Set-up (changes R31's drill 7 start):** the lane-change lane instead of the curve: the right
@@ -1932,8 +2017,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     counter-steer held after the car has straightened swings the tail the other way. Nothing acts
     on the car during the run (Product Rule 1).
   - **End of the run:** it completes when the car crosses a painted finish line **100 m past the
-    cones** (about 5 s), far enough for a second skid to start and settle before the run ends;
-    it fails on a hit, when every wheel leaves the road, or at **30 s**.
+    cones** (about 5 s), far enough for a second skid to start and settle before the run ends,
+    heading within **45°** of the road (drill 5's tolerance, R42: a car that spun and slides over
+    the line tail first does not complete, R29); it fails on a hit, as soon as any wheel reaches
+    the snowbank (its centre 0.4 m past the paved edge, where the bank starts to rise, as in
+    drill 5; the rigid bank would push the car back, #133), or at **30 s**.
   - **Scoring:** the rear-skid checks `easeOffInSkid`, `steerTowardIntendedPath` and
     `straightenAsCarRecovers`, the last weighted **2** (the drill is scored on the second skid);
     component weights W12's with **10 points moved from prevention to overcorrection**
@@ -1949,28 +2037,32 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     growing (|body slip| no larger than 3 snapshots, about 50 ms, earlier) and the wheel is still
     turned against the swing or straight; letting go while the slide still grows stays wrong. In
     `steerTowardIntendedPath`, a counter-steer held from before onset counts as counter-steering
-    when the skid recovers and the wheel never turns toward the swing during it. As before, the
-    coach stops looking at a skid after its first correct reaction, so a driver who straightens,
-    then turns past straight into the swing, is not reported a second time (the overcorrection
-    that follows still is). Zero is the straight-ahead
-    wheel, so on a curve, easing the curve's steering while the nose swings out of the curve also
-    counts as straightening (rare; a nose swinging into the curve is unaffected).
+    when the skid recovers and the wheel never turns toward the swing during it. Zero is the
+    straight-ahead wheel, so on a curve, easing the curve's steering while the nose swings out of
+    the curve also counts as straightening (rare; a nose swinging into the curve is unaffected).
+  - **A slide that grows again opens a new reaction window (every drill):** the coach stopped
+    looking at a skid after its first correct reaction, so a driver who straightened at the peak
+    and then let the tail step out again the same way was not judged again. Now, in a rear skid,
+    when |body slip| on the skid's side grows by more than **1°** past its lowest value since the
+    correct reaction (`regrowthBodySlipAngle`), the coach takes the input baselines again, with a
+    fresh 0.7 s reaction grace, and reports the next reaction, right or wrong, then the first
+    correct one if it was wrong (Manitoba Public Insurance, skid control: repeat until control
+    returns). These later reactions are `first: false`, so the reaction-time and first-move
+    checks still judge the skid's first window only; a wrong move in the new window costs marks
+    through `straightenAsCarRecovers` and the overcorrection that follows, not twice. A swing to
+    the other side is still a new skid (an overcorrection), not a new window.
   - **Scored on the model** (`tests/validation/overcorrectionDrill.test.ts`, scripted lane
     changes of 80° and 95° of steering wheel over 2.3 s and 3 s, no pedal): each makes a rear
     skid (peak body slip about 4°). Caught by pointing the front wheels along the car's path and
     straightening as the slip goes: recovered, no second skid, completed, **100**. Counter-steered
     1.5 to 2 times as much and held 0.4 to 0.8 s past the slide's peak: a skid the other way every
     time (rear, or the front washing out at 1.5 times), the coach's overcorrection, a hit on the
-    cones, **60 to 77**. A gentle lane change (55° over 3 s) makes no skid and scores 98.5.
+    cones, **56 to 77**. A gentle lane change (55° over 3 s) makes no skid and scores 98.5.
 - **Known limits, waiting on other PRs:**
-  - A run that hits the cones without skidding scores about 95 (only the outcome's 5 points are
-    lost; the skid checks give a run without a skid full marks, R30). Drill 3's
-    `failedTotalCap` (PR #124, R40) can cap it; **proposed:** cap a failed drill 7 run at 50
-    whatever its technique, once #124 merges.
-  - The finish line counts a car that crosses it sliding tail first (R29), and the snowbank
-    beside the lane catches a car that runs wide without ending the run (#133). PR #132 (drill 5)
-    adds a heading tolerance on line conditions and an any-wheel `leftRoad`; this drill should
-    take both once it merges.
+  - Until drill 3's `failedTotalCap` (PR #124, R40) merges, a run that hits the cones without
+    skidding scores about **95** (only the outcome's 5 points are lost; the skid checks give a run
+    without a skid full marks, R30). **Proposed:** cap a failed drill 7 run at 50 whatever its
+    technique, once #124 merges, before the drill is released.
 - **Alternatives:** drill 6's curve with a lift or brake cue (W18: a lift barely moves the tail,
   and the braked response is not monotonic in the pedal); a sharper tire for a bigger lift-off
   (no source, W18); a stopped car as the obstacle (format.test's sketch; R31's cones already close
@@ -1984,13 +2076,14 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Where:** `src/scenarios/drill7Overcorrection.ts` (`OVERCORRECTION_CALIBRATION`,
   `OVERCORRECTION_WEIGHTS`), `src/scenarios/trainingArea.ts` (`TRAINING_STARTS.drill7`),
   `src/scenarios/drills.ts` (`DRILL_SOURCES`), `src/coach/events.ts` (`classifyReaction`,
-  `ReactionContext.steer`), `src/coach/score.ts` (`steerTowardIntendedPath`); tests in
+  `ReactionContext.steer`, `COACH_EVENT_THRESHOLDS.regrowthBodySlipAngle`), `src/coach/score.ts` (`steerTowardIntendedPath`); tests in
   `src/scenarios/drill7Overcorrection.test.ts`, `src/coach/events.test.ts`,
   `src/coach/score.test.ts`, `tests/validation/overcorrectionDrill.test.ts`,
   `tests/e2e/app.spec.ts`.
 - **To reverse:** change the values in `OVERCORRECTION_CALIBRATION` and `TRAINING_STARTS.drill7`;
   drop the `unwinding` test in `classifyReaction` and the wheel-side test in
-  `steerTowardIntendedPath` (the scripted correct driver then scores about 77).
+  `steerTowardIntendedPath` (the scripted correct driver then scores about 77); drop
+  `checkRegrowth` in `CoachEventDetector` (back to one window per skid).
 
 ### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
 

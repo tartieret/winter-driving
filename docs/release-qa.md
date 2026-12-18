@@ -16,12 +16,26 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Drill 7, overcorrection (#43, R44).** With the keyboard, then a gamepad, run drill 7 a few
+- **Drill 5, too fast into a curve (issue #41, PR #132, R42).** On `/`, Drills, Drill 5, with the
+  keyboard and then a gamepad, in Chrome and Firefox: keep the throttle into the curve and check
+  that the front of the car visibly slides wide (the nose points into the curve, the car goes
+  straighter) and that the run ends, failed, as soon as a wheel reaches the snowbank, before the
+  bank pushes the car back; then, on the next run, take the foot off the accelerator as the front
+  slides and hold the steering where it is, and check that the car tightens its line and reaches
+  the end of the curve on the road. Winding on more lock instead also tightens the line in this
+  tire model (R42 owner question): check whether the lower score and its feedback line are enough
+  to make the lesson clear. Holding the left arrow key through the slide is not scored as added
+  lock as the keyboard's range widens with the car slowing. Why: the tests judge scripted
+  drivers; whether the slide is readable on screen, the end on the bank is fair, and the cure
+  feels like the cure, with a keyboard's ramped steering, needs a person.
+
+- **Drill 7, overcorrection (issue #43, PR #135, R44).** With the keyboard, then a gamepad, run drill 7 a few
   times: change lanes around the cones at 70 km/h, briskly enough that the rear slides, catch it,
   and straighten the wheels as the car straightens; then hold the counter-steer on purpose. Check
   that the first slide is catchable and feels like a slide (not a spin from nowhere), that holding
   the counter-steer swings the tail the other way, that the cue shows at the painted line, and
-  that the finish line 100 m past the cones is visible. With the keyboard, check whether taps are
+  that the finish line 100 m past the cones is visible; let the car run wide once and check that
+  the run ends, failed, as a wheel reaches the snowbank. With the keyboard, check whether taps are
   enough for a lane change at this speed (the keyboard's range is about half of full lock at
   70 km/h, so a held key turns far more than a lane change needs). Why: the tests drive scripted
   steering through the model; they cannot judge the feel, or whether a keyboard driver can do the

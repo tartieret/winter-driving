@@ -64,7 +64,7 @@ test('home, free drive, drive for 5 s with no console errors', async ({ page }) 
   await page.keyboard.down('ArrowUp');
   await page.waitForTimeout(2500);
   await page.keyboard.down('ArrowLeft');
-  await page.waitForTimeout(1000);
+  await page.waitForTimeout(500);
   await page.keyboard.up('ArrowLeft');
   await page.waitForTimeout(2000);
   await expect.poll(() => speed(page)).toBeGreaterThan(5);
@@ -212,6 +212,30 @@ test('drill 4: pull away up the hill, the run ends at the top with a score', asy
   // A floored pedal makes TCS act the whole climb: the gentle-throttle check loses its marks.
   expect(score).toBeGreaterThan(0);
   expect(score).toBeLessThan(90);
+  expect(errors).toEqual([]);
+});
+
+test('drill 5: with no steering the car runs wide off the curve, the run fails with a score', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-5-understeer"]');
+  await expect(item).not.toHaveClass(/coming-soon/);
+  await item.getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // At 72 km/h, 60 m before the curve: without steering the car leaves the road at the curve
+  // (the drill never steers for the driver), and the run ends failed, with a report.
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(60);
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
+  await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
+  const score = Number(await app.getAttribute('data-run-score'));
+  expect(score).toBeGreaterThanOrEqual(0);
+  expect(score).toBeLessThanOrEqual(100);
   expect(errors).toEqual([]);
 });
 

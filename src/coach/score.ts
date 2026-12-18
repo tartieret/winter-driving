@@ -33,7 +33,11 @@
  *   at onset was eased off during the skid. Pedals held but not pressed harder, or a wrong first
  *   move that the driver then put right (a correct reaction followed), earn `correctedCredit`.
  * - `noAddedLockInUndersteer` (front skids): the first reaction added no steering lock toward the
- *   turn. Added lock then unwound earns `correctedCredit`.
+ *   turn, and none was added later in the skid (past the coach's reaction grace, by more than
+ *   `addedLockSteer` beyond the most lock held up to then). Added lock then unwound, or a correct
+ *   first reaction followed by added lock, earns `correctedCredit`. A steering key held at the
+ *   keyboard's range does not add lock as the range widens with the car slowing (the request did
+ *   not change).
  * - `brakeReleasedInRearSkid` (rear skids): a brake in use at onset was released (to
  *   `brakeReleased` or less) during the skid; a brake not in use was not applied.
  * - `steerTowardIntendedPath` (rear skids): the driver steered against the nose's swing (look and
@@ -72,6 +76,8 @@
  */
 
 import type { VehicleState } from '../physics/types';
+import { keyboardSteerRange } from '../input/mapping';
+import { INPUT_TUNING } from '../input/tuning';
 import { degreesToRadians } from '../physics/units';
 import { buildRoadGeometry, stationAt } from '../scenarios/geometry';
 import type {
@@ -138,6 +144,16 @@ export interface ScoringCalibration {
   steerAroundMin: number;
   /** How long that steering must last while braking to count, s (a tap is not steering around). */
   steerAroundTime: number;
+  /**
+   * Steering further toward the turn, past the reaction grace of a front skid, that counts as
+   * adding lock, normalised (`noAddedLockInUndersteer`).
+   */
+  addedLockSteer: number;
+  /**
+   * Largest gap between the steering and the keyboard's speed-sensitive range (spec 7) for the
+   * steering to count as a steering key held at that range, normalised (`noAddedLockInUndersteer`).
+   */
+  keyboardRangeTolerance: number;
   /** Time from a front wheel locking to it rolling again that earns full marks, s. */
   lockReleaseFull: number;
   /** Time from a front wheel locking to it rolling again that earns nothing, s. */
@@ -180,6 +196,11 @@ export const SCORING_CALIBRATION: Readonly<ScoringCalibration> = {
   // About 26° of steering wheel on the sedan (full lock ±525°).
   steerAroundMin: 0.05,
   steerAroundTime: 0.3,
+  // About 26° of steering wheel on the sedan, as `steerAroundMin`: more than holding the wheel
+  // steady, or a small correction, moves it (owner-review R42).
+  addedLockSteer: 0.05,
+  // The range moves by about 0.01 per km/h: well over what the car loses between two snapshots.
+  keyboardRangeTolerance: 0.01,
   lockReleaseFull: 0.75,
   lockReleaseZero: 2.5,
   // 25 % over the safe speed is about 56 % more kinetic energy to lose.
@@ -488,19 +509,54 @@ function easeOffInSkid(run: Run): number | null {
   );
 }
 
+/**
+ * Whether the steering went further toward the turn later in a front skid: past the reaction
+ * grace after onset, by more than `addedLockSteer` beyond the most lock the driver held between
+ * onset and the end of the grace (what was already under way when the skid started).
+ */
+function lockAddedLater(run: Run, skid: SkidSpan): boolean {
+  const direction = skid.onset.direction;
+  const graceEnd = skid.onset.step + Math.round(run.t.reactionGrace / run.dt);
+  const at = snapshotIndexer(run.record.snapshots);
+  const tolerance = run.c.keyboardRangeTolerance;
+  /** Whether the lock at step k is a steering key held at the keyboard range for the speed. */
+  const atKeyboardRange = (k: number, lock: number): boolean => {
+    const s = at(k);
+    return s !== null && Math.abs(lock - keyboardSteerRange(s.speed, INPUT_TUNING)) <= tolerance;
+  };
+  let base = direction * inputAtOnset(run, skid).steer;
+  // Whether the most lock held up to the end of the grace was a steering key held at its range.
+  let keyHeld = atKeyboardRange(skid.onset.step, base);
+  let added = false;
+  forSkidSteps(run, skid, (k) => {
+    const lock = direction * (run.inputs.steer[k] ?? 0);
+    if (k <= graceEnd) {
+      if (lock > base) {
+        base = lock;
+        keyHeld = atKeyboardRange(k, lock);
+      }
+    } else if (lock > base + run.c.addedLockSteer) {
+      // The keyboard's speed-sensitive range widens as the car slows: a key still held follows
+      // it. That is the same request, not added lock (owner-review R42).
+      if (!(keyHeld && atKeyboardRange(k, lock))) added = true;
+    }
+  });
+  return added;
+}
+
 function noAddedLockInUndersteer(run: Run): number | null {
   return perSkid(
     run,
     (s) => s.onset.type === 'front',
     (skid) => {
       const first = firstReaction(skid);
-      const addedLock =
+      const addedFirst =
         first !== undefined &&
         first.changes.some(
           (ch) => ch.channel === 'steer' && Math.sign(ch.delta) === skid.onset.direction,
         );
-      if (!addedLock) return 1;
-      return firstCorrect(skid) !== undefined ? run.c.correctedCredit : 0;
+      if (addedFirst) return firstCorrect(skid) !== undefined ? run.c.correctedCredit : 0;
+      return lockAddedLater(run, skid) ? run.c.correctedCredit : 1;
     },
   );
 }
