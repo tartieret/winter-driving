@@ -17,7 +17,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:smoke": "playwright test --project=chromium --grep @smoke",
+    "test:smoke:all": "PW_EXTRA_BROWSERS=1 playwright test --grep @smoke"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
