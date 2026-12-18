@@ -186,6 +186,9 @@ export function treePlacements(
   return new Float32Array(out);
 }
 
+/** Width of a tree over its height, before the per-tree variation. */
+const TREE_WIDTH_RATIO = 0.5;
+
 /** Branch layers of the unit tree (height 1): foot and tip heights, foot radius. */
 const LAYERS = [
   { foot: 0.14, tip: 0.56, radius: 0.36 },
@@ -204,9 +207,23 @@ function linear(hex: number): [number, number, number] {
 }
 
 /**
+ * The shape of a branch layer: its shoulder ring sits `SHOULDER.drop` of the layer's height below
+ * the tip, at `SHOULDER.radius` of the foot radius, so the upper face is shallow (snow lies on it)
+ * and the skirt below it steep (the needles show).
+ */
+const SHOULDER = { drop: 0.45, radius: 0.75 } as const;
+/**
+ * Snow cover of a facet from the up component of its normal (with the tree at its usual width):
+ * none on facets steeper than `steep`, full on facets flatter than `flat`.
+ */
+const SNOW_BY_SLOPE = { steep: 0.17, flat: 0.32 } as const;
+
+/**
  * The unit conifer: height 1 from its foot at the origin, a short trunk and `LAYERS` of branches,
- * each a cone whose upper half is snow and whose drooping, ragged rim is dark needles, closed
- * underneath. Non-indexed, with per-vertex colours (linear RGB).
+ * each a cone with a shallow upper face and a steep, drooping, ragged skirt, closed underneath.
+ * Each facet's snow comes from how flat it is (its normal at the tree's usual width), so snow lies
+ * on the upper faces and the dark green needles show on the skirts. Non-indexed, with per-vertex
+ * colours (linear RGB).
  */
 export function coniferGeometry(seed = 3): BufferGeometry {
   const positions: number[] = [];
@@ -222,6 +239,37 @@ export function coniferGeometry(seed = 3): BufferGeometry {
       positions.push(...(p[i] as number[]));
       colours.push(...(c[i] as number[]));
     }
+  };
+  /** Up component of a facet's normal once the tree is scaled to its usual width. */
+  const upness = (p: number[][]): number => {
+    const [a, b, c] = p.map((q) => [
+      (q[0] as number) * TREE_WIDTH_RATIO,
+      q[1] as number,
+      (q[2] as number) * TREE_WIDTH_RATIO,
+    ]) as [number[], number[], number[]];
+    const u = [0, 1, 2].map((i) => (b[i] as number) - (a[i] as number));
+    const v = [0, 1, 2].map((i) => (c[i] as number) - (a[i] as number));
+    const n = [
+      (u[1] as number) * (v[2] as number) - (u[2] as number) * (v[1] as number),
+      (u[2] as number) * (v[0] as number) - (u[0] as number) * (v[2] as number),
+      (u[0] as number) * (v[1] as number) - (u[1] as number) * (v[0] as number),
+    ];
+    return Math.abs(n[1] as number) / Math.hypot(...(n as [number, number, number]));
+  };
+  /** A branch facet coloured by its slope; `edge` thins the snow toward the rim corners. */
+  const branch = (p: number[][], edge: number[], salt: number): void => {
+    const t = Math.min(
+      Math.max((upness(p) - SNOW_BY_SLOPE.steep) / (SNOW_BY_SLOPE.flat - SNOW_BY_SLOPE.steep), 0),
+      1,
+    );
+    const cover = Math.min(
+      Math.max(t * t * (3 - 2 * t) + 0.25 * (random(seed, salt, 9) - 0.5), 0),
+      1,
+    );
+    tri(
+      p,
+      edge.map((e) => mix(needles, snow, cover * e)),
+    );
   };
   // Trunk: an open prism from below the ground to the first layer.
   const n = 5;
@@ -241,7 +289,6 @@ export function coniferGeometry(seed = 3): BufferGeometry {
   LAYERS.forEach((layer, li) => {
     const h = layer.tip - layer.foot;
     const tip = [0, layer.tip, 0];
-    const midY = layer.foot + 0.5 * h;
     const ring = (y: number, r: number, jitter: number, droop: number, salt: number): number[][] =>
       Array.from({ length: LAYER_SEGMENTS }, (_, i) => {
         const a = (2 * Math.PI * (i + 0.5 * (li % 2))) / LAYER_SEGMENTS;
@@ -252,22 +299,27 @@ export function coniferGeometry(seed = 3): BufferGeometry {
           -rr * Math.sin(a),
         ];
       });
-    const mid = ring(midY, layer.radius * 0.5, 0.08, 0, 11);
-    const rim = ring(layer.foot, layer.radius, 0.22, 0.04, 17);
+    const shoulder = ring(
+      layer.tip - SHOULDER.drop * h,
+      layer.radius * SHOULDER.radius,
+      0.1,
+      0.02,
+      11,
+    );
+    const rim = ring(layer.foot, layer.radius, 0.22, 0.05, 17);
     const under = [0, layer.foot + 0.12 * h, 0];
     for (let i = 0; i < LAYER_SEGMENTS; i++) {
       const j = (i + 1) % LAYER_SEGMENTS;
-      const m0 = mid[i] as number[];
-      const m1 = mid[j] as number[];
+      const m0 = shoulder[i] as number[];
+      const m1 = shoulder[j] as number[];
       const r0 = rim[i] as number[];
       const r1 = rim[j] as number[];
-      // Snow on top, a ragged snowy edge on some branches, dark needles under the snow line.
-      const fleck = (k: number): number[] =>
-        mix(needles, snow, 0.3 * random(seed, li * 13 + k, 5) ** 2);
-      const line = mix(snow, needles, 0.45);
-      tri([tip, m0, m1], [snow, line, line]);
-      tri([m0, r0, r1], [line, fleck(i), fleck(j)]);
-      tri([m0, r1, m1], [line, fleck(j), line]);
+      // Some rim corners keep a fleck of snow on the branch tips, most stay dark.
+      const fleck = (k: number): number => 0.35 * random(seed, li * 13 + k, 5) ** 2;
+      const salt = li * LAYER_SEGMENTS + i;
+      branch([tip, m0, m1], [1, 1, 1], 3 * salt);
+      branch([m0, r0, r1], [1, fleck(i), fleck(j)], 3 * salt + 1);
+      branch([m0, r1, m1], [1, fleck(j), 1], 3 * salt + 2);
       // Underside, closing the layer.
       tri([under, r1, r0], [shade, shade, shade]);
     }
@@ -278,9 +330,6 @@ export function coniferGeometry(seed = 3): BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
-
-/** Width of a tree over its height, before the per-tree variation. */
-const TREE_WIDTH_RATIO = 0.5;
 
 /** The trees of a scenario as instanced meshes in cells (an empty group when there are none). */
 export function createTrees(
@@ -321,7 +370,11 @@ export function createTrees(
       const o = TREE_STRIDE * tree;
       const height = placements[o + 3] as number;
       const shape = placements[o + 5] as number;
-      const width = height * TREE_WIDTH_RATIO * (0.8 + 0.35 * shape);
+      // Taper: from slim to broad, apart from the tint (a second draw from the same number), and
+      // a little slimmer for the tallest trees.
+      const taper = (shape * 7.31) % 1;
+      const tall = (height - TREE_HEIGHT.min) / (TREE_HEIGHT.max - TREE_HEIGHT.min);
+      const width = height * TREE_WIDTH_RATIO * (0.72 + 0.5 * taper) * (1.08 - 0.16 * tall);
       position.set(
         placements[o] as number,
         placements[o + 1] as number,

@@ -1,4 +1,4 @@
-import { InstancedMesh } from 'three';
+import { InstancedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildRoadGeometry, sampleRoad, stationAt } from '../scenarios/geometry';
 import { mountainHighway } from '../scenarios/highway';
@@ -85,6 +85,38 @@ describe('tree meshes', () => {
     expect(g.getAttribute('color').count).toBe(g.getAttribute('position').count);
     g.computeBoundingBox();
     expect(g.boundingBox?.max.y).toBeCloseTo(1, 6);
+  });
+
+  it('carry snow on the flat upper faces of each layer and dark green needles on the steep skirts', () => {
+    const g = coniferGeometry();
+    const p = g.getAttribute('position');
+    const c = g.getAttribute('color');
+    const flat: number[][] = [];
+    const steep: number[][] = [];
+    const a = new Vector3();
+    const b = new Vector3();
+    const d = new Vector3();
+    for (let i = 0; i < p.count; i += 3) {
+      // The facet's normal at the tree's usual width (half its height).
+      a.set(p.getX(i) * 0.5, p.getY(i), p.getZ(i) * 0.5);
+      b.set(p.getX(i + 1) * 0.5, p.getY(i + 1), p.getZ(i + 1) * 0.5).sub(a);
+      d.set(p.getX(i + 2) * 0.5, p.getY(i + 2), p.getZ(i + 2) * 0.5).sub(a);
+      const n = b.cross(d).normalize();
+      // Upward facets only: the trunk and the layers' undersides are left out.
+      if (n.y <= 0.02) continue;
+      const colour = [c.getX(i), c.getY(i), c.getZ(i)];
+      if (n.y > 0.34) flat.push(colour);
+      else if (n.y < 0.15) steep.push(colour);
+    }
+    expect(flat.length).toBeGreaterThan(10);
+    expect(steep.length).toBeGreaterThan(10);
+    const mean = (list: number[][], k: number): number =>
+      list.reduce((sum, x) => sum + (x[k] as number), 0) / list.length;
+    // Snow: bright and near grey. Needles: dark, green above red and blue.
+    expect(mean(flat, 0)).toBeGreaterThan(0.6);
+    expect(mean(steep, 1)).toBeLessThan(0.15);
+    expect(mean(steep, 1)).toBeGreaterThan(mean(steep, 0) * 1.5);
+    expect(mean(steep, 1)).toBeGreaterThan(mean(steep, 2) * 1.5);
   });
 
   it('draw every tree once, in cells, without shadows', () => {

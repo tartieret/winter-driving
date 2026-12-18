@@ -218,12 +218,39 @@ describe('look and quality (#108)', () => {
     model.dispose();
   });
 
-  it('draws in at most 15 meshes: one per material on the body, tyre and rim per wheel', () => {
+  it('draws in at most 16 meshes: one per material on the body, the door mirrors, the cabin, tyre and rim per wheel', () => {
     const model = new SedanModel();
     const all = meshes(model);
-    expect(all.length).toBeLessThanOrEqual(15);
+    expect(all.length).toBeLessThanOrEqual(16);
     for (const wheel of model.wheels) expect(wheel.spin.children).toHaveLength(2);
-    for (const mesh of all) expect(mesh.castShadow).toBe(true);
+    for (const mesh of all) expect(mesh.castShadow).toBe(mesh.name !== 'sedan-interior');
+    // Only one of the door mirrors and the cabin is drawn at a time.
+    expect(all.filter((m) => m.visible)).toHaveLength(
+      all.length - 1 - (part(model, 'sedan-snow').visible ? 0 : 1),
+    );
+    model.dispose();
+  });
+
+  it('shows the cabin and hides the door mirrors for the driver camera only, across rebuilds', () => {
+    const model = new SedanModel();
+    const interior = (): Object3D => {
+      const found = model.root.getObjectByName('sedan-interior');
+      if (!found) throw new Error('no interior');
+      return found;
+    };
+    expect(interior().visible).toBe(false);
+    expect(part(model, 'sedan-mirrors').visible).toBe(true);
+    model.setDriverView(true);
+    expect(interior().visible).toBe(true);
+    expect(part(model, 'sedan-mirrors').visible).toBe(false);
+    // A change of detail rebuilds the meshes and keeps the view.
+    model.applyQuality(renderSettingsFor('low', 1));
+    expect(interior().visible).toBe(true);
+    expect(part(model, 'sedan-mirrors').visible).toBe(false);
+    expect(model.root.getObjectsByProperty('name', 'sedan-interior')).toHaveLength(1);
+    model.setDriverView(false);
+    expect(interior().visible).toBe(false);
+    expect(part(model, 'sedan-mirrors').visible).toBe(true);
     model.dispose();
   });
 

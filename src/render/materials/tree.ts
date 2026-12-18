@@ -10,8 +10,8 @@ import type { TieredMaterial } from './tier';
 /** Snow on the branches and the needles' dark green, sRGB. */
 export const TREE_COLOURS = {
   snow: 0xeef3f7,
-  needles: 0x1f3a2a,
-  shadow: 0x1c2c24,
+  needles: 0x1b4527,
+  shadow: 0x15291b,
   trunk: 0x4a3a2e,
 } as const;
 

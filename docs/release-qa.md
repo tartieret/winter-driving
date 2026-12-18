@@ -60,8 +60,16 @@ the checks under `Unreleased`, then rename that heading to the release version.
   when the run resumes, and the run does not go on behind a frozen picture. Start each drill once:
   the picture may hold still for a moment before the car moves, never once it moves. (3) The guard rails on the bridge look like steel W-beams on posts; the
   trees stand on the snow (none floating or sunk), none on the road or in the creek under the
-  bridge; cones in drill 2 show their white collars. Why: headless tests run software WebGL,
-  where the frame rate and the look of the lighting say nothing about a laptop GPU.
+  bridge; cones in drill 2 show their white collars; the trees read as dark green spruces with
+  snow on the upper face of each branch layer, some slim, some broad. (4) Driver camera (the
+  default) at low, medium and high: a dark dashboard across the bottom with the red hood beyond
+  it, the A-pillar on the left, the roof's edge along the top and the interior mirror at the top
+  right; no door mirror floating in view; the hood reads as red paint with a soft reflection,
+  not a pale glare. Step the field of view with `[` and `]` from 40° to 90°: the cabin stays
+  attached to the view and never covers the road ahead of the hood. Switch to the chase camera
+  with C: the door mirrors are back and no dashboard shows. Why: headless tests run software
+  WebGL, where the frame rate and the look of the lighting say nothing about a laptop GPU, and
+  whether the cabin frames the view well is a judgement no test makes.
 
 - **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
   browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that

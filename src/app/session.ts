@@ -940,6 +940,7 @@ export class DriveSession {
       this.car.applyVehicleState(state);
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
+      this.car.setDriverView(this.rig.mode === 'driver');
       this.hud.update(state, this.inputDisplay);
       this.prompts.update(state.time);
       const renderBegan = this.perf ? performance.now() : 0;

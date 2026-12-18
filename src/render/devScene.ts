@@ -178,6 +178,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
       car.applyVehicleState(state);
       focusSunOn(winter, state.position);
       rig.update(state, dtS);
+      car.setDriverView(rig.mode === 'driver');
       const renderBegan = performance.now();
       renderer.render(winter.scene, winter.camera);
       const ended = performance.now();

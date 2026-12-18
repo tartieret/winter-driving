@@ -14,6 +14,7 @@
 
 import {
   Color,
+  DoubleSide,
   MeshLambertMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
@@ -34,6 +35,13 @@ export const SEDAN_COLOURS = {
   snow: 0xf4f7fa,
 } as const;
 
+/** The paint's clear coat strength and roughness, and environment reflection strength (medium and high). */
+export const PAINT_LOOK = {
+  clearcoat: 0.6,
+  clearcoatRoughness: 0.1,
+  envMapIntensity: 0.35,
+} as const;
+
 /** Tail lamp glow, as emissive intensity: lit (running lights) and with the brake fully on. */
 export const TAILLIGHT_GLOW = { running: 0.35, braking: 2.2 } as const;
 /** Head lamp glow (daytime running lights), emissive intensity. */
@@ -49,6 +57,8 @@ export interface CarMaterials {
   tire: TieredMaterial;
   rim: TieredMaterial;
   snow: TieredMaterial;
+  /** The cabin seen from the driver's seat (../sedanInterior.ts): colours are per vertex. */
+  interior: TieredMaterial;
 }
 
 /** The tread normal map for a tyre whose tread spans `band` of its lathe profile (cached). */
@@ -85,11 +95,13 @@ export function createCarMaterials(tread: TreadBand): CarMaterials {
       }),
       pbr: new MeshPhysicalMaterial({
         color: SEDAN_COLOURS.body,
-        roughness: 0.38,
-        metalness: 0.15,
-        clearcoat: 1,
-        clearcoatRoughness: 0.06,
-        envMapIntensity: 1,
+        roughness: 0.42,
+        metalness: 0.05,
+        // A thinner clear coat and a dimmed sky reflection: at the driver's grazing view of the
+        // hood a full coat and full reflection read as a pale glare, not red paint.
+        clearcoat: PAINT_LOOK.clearcoat,
+        clearcoatRoughness: PAINT_LOOK.clearcoatRoughness,
+        envMapIntensity: PAINT_LOOK.envMapIntensity,
         vertexColors: true,
       }),
     },
@@ -135,6 +147,12 @@ export function createCarMaterials(tread: TreadBand): CarMaterials {
     snow: {
       basic: new MeshLambertMaterial({ color: SEDAN_COLOURS.snow }),
       pbr: new MeshStandardMaterial({ color: SEDAN_COLOURS.snow, roughness: 0.85 }),
+    },
+    // Matte (Lambert) at every tier: a physically based dashboard seen at the driver's grazing
+    // angle picks up the low sun as a pale sheen across the bottom of the view.
+    interior: {
+      basic: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }),
+      pbr: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }),
     },
   };
 }

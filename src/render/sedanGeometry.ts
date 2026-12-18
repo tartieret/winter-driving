@@ -65,6 +65,11 @@ export const SEDAN_BODY = {
 /** One geometry per car material. */
 export interface SedanGeometries {
   paint: BufferGeometry;
+  /**
+   * The door mirrors (painted housings on black stalks), apart from the rest of the paint so the
+   * driver camera can hide them: from the seat, the cabin (./sedanInterior.ts) frames the view.
+   */
+  mirrors: BufferGeometry;
   glass: BufferGeometry;
   trim: BufferGeometry;
   headlight: BufferGeometry;
@@ -789,13 +794,14 @@ export function buildSedanGeometries(
         'back',
       ),
     );
-    // Door mirrors at the base of the A-pillars: a body-coloured housing on a black stalk.
+    // Door mirrors at the base of the A-pillars: a body-coloured housing on a black stalk (a
+    // dark vertex colour on the paint, like the arch liners).
     const mirror = new BoxGeometry(0.13, 0.085, 0.08);
     mirror.translate(side * 0.88, 1.03 - cg, -(l.uFront - 0.92));
-    mirrors.push(mirror);
+    mirrors.push(colourBy(mirror, () => 1));
     const stalk = new BoxGeometry(0.12, 0.035, 0.05);
     stalk.translate(side * 0.78, 1.0 - cg, -(l.uFront - 0.92));
-    trims.push(stalk);
+    mirrors.push(colourBy(stalk, () => 0.06));
   }
   // A light bar between the tail lamps.
   tails.push(fit({ x: 0, v: 0.8, width: 0.84, height: 0.022, depth: 0.04, proud: 0.004 }, 'back'));
@@ -805,7 +811,7 @@ export function buildSedanGeometries(
     fit({ x: 0, v: 0.36, width: 1.1, height: 0.1, depth: 0.05, proud: 0.006 }, 'front'),
     fit({ x: 0, v: 0.35, width: 1.3, height: 0.09, depth: 0.05, proud: 0.006 }, 'back'),
   );
-  const paint = merge([body, roof, frames, ...mirrors], true);
+  const paint = merge([body, roof, frames], true);
 
   // Snow: a layer on the roof, and a drift at the base of the windscreen and on the trunk lid.
   let roofSnow = extrude(
@@ -843,6 +849,7 @@ export function buildSedanGeometries(
 
   return {
     paint,
+    mirrors: merge(mirrors, true),
     glass,
     trim: merge(trims),
     headlight: merge(lights),

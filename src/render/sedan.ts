@@ -7,8 +7,9 @@
  * gravity. In the model's own axes, forward is -Z, left is -X and up is +Y.
  *
  * The quality preset sets the mesh detail, the material tier and whether snow lies on the car
- * (`applyQuality`); the tail lamps glow brighter while the driver input's brake is on. The model
- * reads the vehicle state only, never writes it.
+ * (`applyQuality`); the tail lamps glow brighter while the driver input's brake is on. For the
+ * driver camera (`setDriverView`) the door mirrors are hidden and the cabin (./sedanInterior.ts)
+ * frames the view. The model reads the vehicle state only, never writes it.
  */
 import {
   DataTexture,
@@ -31,6 +32,7 @@ import {
 import { applyMaterialTier, useTieredMaterial, type MaterialTier } from './materials/tier';
 import type { RenderSettings } from './quality';
 import { buildSedanGeometries, type SedanDetail, type SedanGeometries } from './sedanGeometry';
+import { sedanInteriorGeometry } from './sedanInterior';
 
 export { SEDAN_COLOURS } from './materials/car';
 
@@ -152,10 +154,12 @@ export class SedanModel {
   private readonly staticCompression: PerWheel<number>;
   private readonly shadowParts: { dispose(): void }[] = [];
   private contactShadowTexture: DataTexture | undefined;
-  private parts: { geometries: SedanGeometries; materials: CarMaterials } | undefined;
+  private parts:
+    { geometries: SedanGeometries; interior: BufferGeometry; materials: CarMaterials } | undefined;
   private detail: SedanDetail = 'full';
   private tier: MaterialTier = 'pbr';
   private snow = false;
+  private driverView = false;
 
   constructor(dims: SedanDimensions = GENERIC_SEDAN_DIMENSIONS) {
     this.dimensions = { ...dims };
@@ -240,6 +244,17 @@ export class SedanModel {
     }
   }
 
+  /**
+   * Switches between the view from the driver's seat (`true`: the cabin shown, the door mirrors
+   * hidden) and the views from outside (`false`, the default). Call it with the camera mode on
+   * every frame; it does nothing when the view is unchanged.
+   */
+  setDriverView(driverView: boolean): void {
+    if (driverView === this.driverView) return;
+    this.driverView = driverView;
+    this.setCabinVisible();
+  }
+
   /** Shows or hides the contact shadow (`RenderSettings.contactShadow`). */
   setContactShadow(visible: boolean): void {
     this.contactShadow.visible = visible;
@@ -257,7 +272,8 @@ export class SedanModel {
     this.disposeParts();
     const geometries = buildSedanGeometries(this.dimensions, this.detail);
     const materials = createCarMaterials(geometries.treadBand);
-    this.parts = { geometries, materials };
+    const interiorGeometry = sedanInteriorGeometry(this.dimensions);
+    this.parts = { geometries, interior: interiorGeometry, materials };
     const mesh = (name: string, geometry: BufferGeometry, key: keyof CarMaterials): Mesh => {
       const m = useTieredMaterial(new Mesh(geometry, undefined), materials[key], this.tier);
       m.name = name;
@@ -271,7 +287,13 @@ export class SedanModel {
       mesh('sedan-headlights', geometries.headlight, 'headlight'),
       mesh('sedan-taillights', geometries.taillight, 'taillight'),
       mesh('sedan-snow', geometries.snow, 'snow'),
+      mesh('sedan-mirrors', geometries.mirrors, 'paint'),
     );
+    // The cabin sits beside the body, not in it: it casts no shadow and is no part of the
+    // body's outline.
+    const interior = mesh('sedan-interior', interiorGeometry, 'interior');
+    interior.castShadow = false;
+    this.root.add(interior);
     this.wheels.forEach((rig, index) => {
       const left = index % 2 === 0;
       rig.spin.add(
@@ -280,6 +302,14 @@ export class SedanModel {
       );
     });
     this.setSnowVisible();
+    this.setCabinVisible();
+  }
+
+  private setCabinVisible(): void {
+    const mirrors = this.body.getObjectByName('sedan-mirrors');
+    if (mirrors) mirrors.visible = !this.driverView;
+    const interior = this.root.getObjectByName('sedan-interior');
+    if (interior) interior.visible = this.driverView;
   }
 
   private setSnowVisible(): void {
@@ -290,10 +320,13 @@ export class SedanModel {
   private disposeParts(): void {
     if (!this.parts) return;
     this.body.clear();
+    const interior = this.root.getObjectByName('sedan-interior');
+    if (interior) this.root.remove(interior);
     for (const rig of this.wheels) rig.spin.clear();
     for (const g of Object.values(this.parts.geometries)) {
       if (g && typeof g === 'object' && 'dispose' in g) (g as BufferGeometry).dispose();
     }
+    this.parts.interior.dispose();
     disposeCarMaterials(this.parts.materials);
     this.parts = undefined;
   }
