@@ -17,7 +17,7 @@
  */
 
 import { referenceTraceError } from '../coach/referenceTrace';
-import type { ScoreOptions } from '../coach/score';
+import { DRILL_FAILED_TOTAL_CAP, type ScoreOptions } from '../coach/score';
 import type { ReferenceInputTrace } from '../coach/telemetry';
 import type { DrillTitleKey } from '../ui/strings';
 import { absOffDrillSource } from './absOffDrill';
@@ -91,7 +91,10 @@ export interface DrillEntry {
    * a restart of the loaded scenario restarts the drill.
    */
   readonly parts: readonly DrillPart[];
-  /** The drill's scoring options (`scoreRun`, src/coach/score.ts); empty for the defaults. */
+  /**
+   * The drill's scoring options (`scoreRun`, src/coach/score.ts): its source's, with the failed
+   * run cap every drill has (`DRILL_FAILED_TOTAL_CAP`, owner-review R51).
+   */
   readonly scoreOptions: Readonly<ScoreOptions>;
 }
 
@@ -108,7 +111,8 @@ export interface DrillSource {
   /**
    * The drill's scoring options: check weights, a reference stopping distance, an obstacle zone
    * (`ScoreOptions`, src/coach/score.ts). The defaults when absent. A part's own reference
-   * stopping distance (`DrillPart`) replaces the one given here for that part.
+   * stopping distance (`DrillPart`) replaces the one given here for that part. The registry adds
+   * the failed run cap (`DRILL_FAILED_TOTAL_CAP`, owner-review R51) unless the source gives one.
    */
   scoreOptions?: ScoreOptions;
 }
@@ -169,7 +173,10 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
       scenario,
       successCriteria: criteria,
       parts: drillParts(scenario, source.parts),
-      scoreOptions: source.scoreOptions ?? {},
+      scoreOptions: Object.freeze({
+        failedTotalCap: DRILL_FAILED_TOTAL_CAP,
+        ...source.scoreOptions,
+      }),
     });
     drills.push(entry);
     byId.set(entry.id, entry);

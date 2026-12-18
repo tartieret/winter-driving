@@ -21,7 +21,7 @@
 import { describe, expect, it } from 'vitest';
 import { drillRunReport, type DrillRunReport } from '../../src/coach/drillReport';
 import type { ReplayRecord } from '../../src/coach/replay';
-import { SCORING_CALIBRATION } from '../../src/coach/score';
+import { DRILL_FAILED_TOTAL_CAP, SCORING_CALIBRATION } from '../../src/coach/score';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
 import { radiansToDegrees } from '../../src/physics/units';
 import {
@@ -227,6 +227,8 @@ function print(name: string, r: DrillRunReport): void {
 }
 
 const total = (r: DrillRunReport) => r.score.total;
+/** The total before the failed-run cap (owner-review R51): the components' sum. */
+const uncapped = (r: DrillRunReport) => r.score.failedTotalCap?.uncappedTotal ?? r.score.total;
 const keys = (r: DrillRunReport) => r.feedback.map((f) => f.key);
 const check = (r: DrillRunReport, id: string) =>
   r.score.techniqueChecks.find((c) => c.id === id)?.score;
@@ -297,27 +299,39 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
       expect(r.result.reason).toBe('collision');
       expect(r.result.outcome).toBe('failed');
       expect(keys(r)).toContain('components.failed');
-      // No cap: drill 3 sets none (owner-review R40).
-      expect(r.score.failedTotalCap).toBeNull();
+      // Every drill caps a failed run (owner-review R51): about 80 to 83 before the cap.
+      expect(r.score.failedTotalCap).toEqual({
+        cap: DRILL_FAILED_TOTAL_CAP,
+        uncappedTotal: expect.any(Number) as number,
+      });
+      expect(total(r)).toBe(DRILL_FAILED_TOTAL_CAP);
     }
     const worstCorrect = Math.min(...correct.map(total));
     const bestLocked = Math.max(...locked.map(total));
     const bestFailed = Math.max(...failed.map(total));
     expect(worstCorrect).toBeGreaterThan(bestLocked + 10);
-    // Without a failed-run cap (owner-review R40, an open owner question) a run that hits the cones
-    // with a light pedal, or none, loses only the outcome's points: about 80 to 83, under every
-    // completed threshold stop, but by little against a 0.3 pedal (about 85, the top of the window).
-    expect(worstCorrect).toBeGreaterThan(bestFailed);
-    // Known limit, pinned so a change to it is seen: such a run scores above every completed stamp
-    // and hold (55 to 70), the classic mistake that stops short of the cones.
-    expect(Math.min(...failed.map(total))).toBeGreaterThan(bestLocked);
+    expect(worstCorrect).toBeGreaterThan(bestFailed + 10);
+    // A run that hits the cones with a light pedal, or none, now scores under a completed stamp
+    // and hold without steering (about 70; before R51 the failed run scored 80 to 83, above it).
+    for (const r of locked.filter((_, i) => i === 0 || i === 2)) {
+      expect(total(r)).toBeGreaterThan(bestFailed);
+    }
+    // Known limit, pinned so a change to it is seen (owner-review R51): a stamp and hold with
+    // steering (about 55, the front skid it did not answer costs reaction time) stays under the
+    // cap, so a failed light-pedal run still outscores it.
+    for (const r of locked.filter((_, i) => i === 1 || i === 3 || i === 4)) {
+      expect(total(r)).toBeLessThan(Math.min(...failed.map(total)));
+    }
   }, 240_000);
 
-  it('braking late, threshold braking or easing off ranks above a stamp and hold whatever the outcome', async () => {
+  it('braking late, threshold braking or easing off outscores a stamp and hold, except a clipped cone against a completed one', async () => {
     // The same late start for all (0.3 s and 0.5 s after the line, 4 m and 7 m at 50 km/h): the
     // threshold stop, or a locked brake eased off to just below the lock (ICBC LTDS p. 123), may
-    // clip the cones where the locked stop, a little shorter on packed snow, does not. No cap
-    // lowers a failed run (owner-review R40), so the official technique still ranks first (W12).
+    // clip the cones where the locked stop, a little shorter on packed snow, does not. Before the
+    // cap the components rank the official technique first (W12) whatever the outcome. With the
+    // cap (owner-review R51) the totals do too when both runs have the same outcome, but a correct
+    // technique that clips the cones (capped at 60) ranks under a stamp and hold that stops short
+    // without steering (about 70): the known cost of a flat cap (R40 round 2), pinned here.
     for (const late of [0.3, 0.5]) {
       const correct: [string, RunReport][] = [];
       for (const [brake, steer, easeTo] of [
@@ -334,9 +348,23 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
         const stamped = await report(driver(1, steer, null, late));
         print(`late ${late} s, stamp and hold, steer ${steer.toFixed(2)}`, stamped);
         for (const [name, r] of correct) {
-          expect(total(r), `${name} against stamp and hold, steer ${steer}`).toBeGreaterThan(
-            total(stamped) + 10,
-          );
+          const against = `${name} against stamp and hold, steer ${steer}`;
+          expect(uncapped(r), against).toBeGreaterThan(uncapped(stamped) + 10);
+          if (r.result.outcome === 'failed' && stamped.result.outcome === 'completed') {
+            expect(total(r), against).toBe(DRILL_FAILED_TOTAL_CAP);
+            // Without steering the stamp and hold (about 70) is above the cap; with steering
+            // (about 55, the front skid it did not answer) it stays under it.
+            if (steer === 0) expect(total(stamped), against).toBeGreaterThan(total(r));
+            else expect(total(r), against).toBeGreaterThan(total(stamped));
+          } else if (r.result.outcome === stamped.result.outcome) {
+            // Both failed: both capped, or the stamp and hold under the cap.
+            expect(total(r), against).toBeGreaterThanOrEqual(total(stamped));
+            if (r.result.outcome === 'completed') {
+              expect(total(r), against).toBeGreaterThan(total(stamped) + 10);
+            }
+          } else {
+            expect(total(r), against).toBeGreaterThan(total(stamped) + 10);
+          }
         }
       }
     }

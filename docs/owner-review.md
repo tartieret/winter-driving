@@ -1859,8 +1859,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 ### R40. Drill 3 (braking without ABS): run rules, safe speed, the threshold-braking measure, and no failed-run cap (an open question)
 
-**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #39 ·
-**PR:** #124
+**Status:** Confirmed by delegation, pending owner review; the failed-run cap question is answered
+by R51 · **Date:** 2026-12-18 · **Issue:** #39 · **PR:** #124
 
 - **Decided:**
   - **Set-up:** drill 2's stop with ABS off and fixed (`TRAINING_STARTS.drill3`, R31): 50 km/h in
@@ -1919,6 +1919,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     pedal (85, the top of the window). A threshold stop or a locked brake eased off to 0.25 that
     clips the cones after braking late (86 to 94) still beats a stamp and hold from the same late
     start (50 to 70) by more than 10 points.
+  - **Answered by R51 (option b, a cap of 60 on every failed run of every drill).** The figures
+    below are from before R51; R51 gives them after the cap.
   - **Owner question: should a failed run be capped, and by what rule?** Options: (a) no cap, as
     now: the score ranks technique, and the outcome weighs 5 of 100 (spec 8.4, W12); a light pedal
     into the cones reads 80 and the post-run screen says the run failed. (b) A cap on every failed
@@ -2117,7 +2119,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R44. Drill 7, overcorrection: a lane change as the set-up, end of the run, scoring, and a counter-steer taken back
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #43 ·
-**PR:** #135
+**PR:** #135 · the failed-run cap is answered by R51
 
 - **Decided:**
   - **Set-up (changes R31's drill 7 start):** the lane-change lane instead of the curve: the right
@@ -2175,7 +2177,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - Until the `failedTotalCap` scoring option (PR #124, R40) merges, a run that hits the cones without
     skidding scores about **95** (only the outcome's 5 points are lost; the skid checks give a run
     without a skid full marks, R30). **Proposed:** cap a failed drill 7 run at 50 whatever its
-    technique, once #124 merges, before the drill is released.
+    technique, once #124 merges, before the drill is released. **Answered by R51:** every failed
+    run of every drill is capped at 60; such a run now scores 60, and a run that overcorrects into
+    the cones (56 to 77 before) 56 to 60.
 - **Alternatives:** drill 6's curve with a lift or brake cue (W18: a lift barely moves the tail,
   and the braked response is not monotonic in the pedal); a sharper tire for a bigger lift-off
   (no source, W18); a stopped car as the obstacle (format.test's sketch; R31's cones already close
@@ -2201,7 +2205,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R43. Drill 6, lift-off in a curve: start speed, the two cues, prompts on the road, end of the run and scoring
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #42 ·
-**PR:** #134
+**PR:** #134 · the question on a failed run's score is answered by R51
 
 - **Decided:**
   - **Set-up:** R31's drill 6 place (on the centreline, 60 m before the first 100 m curve, packed
@@ -2267,7 +2271,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     holding the wheel hit the inside cones, failed, 95. A driver who drives off the road and reads
     95 of 100 may learn the wrong lesson. Options: cap the score of a failed run (the
     `failedTotalCap` option, PR #124, R40's owner question), or judge `steerTowardIntendedPath` by the heading
-    against the road. Not done here: it changes spec 8.4's scoring for every drill.
+    against the road. Not done here: it changes spec 8.4's scoring for every drill. **Answered by
+    R51:** every failed run of every drill is capped at 60, so these runs now score 60; the
+    heading-based check was not taken up.
 - **Alternatives:** a lift cue only (W18: no skid with the sourced tire); a faster start (64 km/h
   or more: braking slides the front first); a lower rear-skid threshold for this drill (spec 8.2
   sets 4°); the handbrake (not a cause ICBC names, and not in the MVP's controls); 55 km/h with
@@ -2362,7 +2368,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     available, one decimal; the drill's technique checks under "Correct technique" as a share
     (0 to 100 %). A drill of several parts shows one column per part, a part total row and the
     note "The drill score is the mean of its parts"; a part not driven reads "not driven". When a
-    drill caps a failed run's total (R40), a note says so with the score the run would have had.
+    drill caps a failed run's total (R40; every drill since R51), a note says so with the score the run would have had.
   - **Stops:** for every drill with a stop, the speed at braking (in the driver's speed unit),
     the stopping distance and the distance the drill allows, one column per part, so drill 1
     shows dry and packed snow side by side.
@@ -2593,6 +2599,81 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   and `src/render/frameStats.ts` (the `?perf` readout).
 - **To reverse:** name another machine here and in the release QA entry; the readout stays useful
   on any machine.
+
+### R51. A failed run scores at most 60, in every drill
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #138
+(the related bullets) · **PR:** (this PR) · answers the open questions on a failed run's score in
+R40, R43 and R44
+
+- **Decided:**
+  - **A run that ends failed scores at most 60, in every drill:** a hit, leaving the road, stopping
+    short of the end, the time limit, any failed outcome. The drill registry gives every drill the
+    cap once (`DRILL_FAILED_TOTAL_CAP`, through the existing `ScoreOptions.failedTotalCap`), so no
+    drill carries its own copy; a drill could still set its own value, none does.
+  - **No technique qualifier.** Three review rounds of drill 3 (R40) found that every rule that
+    spared a correct technique that fails narrowly also caught one, so the cap is flat.
+  - **The components stay as computed.** The score breakdown and the coaching lines still say what
+    went right and what to work on; only the total is capped. The results screen says so: "A
+    failed run scores at most 60: this run would have scored N." (the note R46 added for R40's
+    cap, now shown in every drill).
+  - **Free drive is unaffected** (it has no score). The 10 minute recording cap is not a failure
+    of a drill (R29, R32): every drill's time limit (60 s at most) ends the run long before it.
+- **Scores of failed runs, before and after, on the model** (the drill validation tests, worker
+  loop at 60 fps, `tests/validation/`):
+
+  | Drill | Failed runs in the tests | Before | After |
+  | ----- | ------------------------ | ------ | ----- |
+  | 1, feel the grip | none fails in the tests | | |
+  | 2, ABS stop | hit the obstacle (coasting, pumping) | 63 to 80 | 60 |
+  | 3, braking without ABS | light pedal or none into the cones | 80 to 83 | 60 |
+  | 3 | threshold or locked-then-eased stop, 0.3 to 0.5 s late, clips the cones | 86 to 94 | 60 |
+  | 3 | stamp and hold, 0.5 s late, into the cones | 50 to 65 | 50 to 60 |
+  | 4, hill start | time limit (no pedal, wheelspin) | 56 to 95 | 56 to 60 |
+  | 5, understeer | left the road (no input, keeping the throttle, adding lock) | 44 to 95 | 44 to 60 |
+  | 6, lift-off | left the road (70 to 75 km/h held), or spun and stopped | 50 to 76 | 50 to 60 |
+  | 6 | R43's review runs off the road without a skid | about 95 | 60 |
+  | 7, overcorrection | overcorrected into the cones | 56 to 77 | 56 to 60 |
+  | 7 | R44's hit on the cones without a skid | about 95 | 60 |
+
+- **What it changes in the rankings (honestly):**
+  - A light pedal or no braking into drill 3's cones (60) now ranks under a completed stamp and
+    hold without steering (about 70), which it outranked before (R40's known limit). It **still
+    ranks above** a completed stamp and hold with steering (about 55: the front skid it did not
+    answer costs the reaction-time points). Under 55 would take a cap of about 50, which R40's
+    round 2 tried and dropped. The validation test pins both orderings.
+  - **A late but correct technique that clips a cone and a crash without braking both score 60**
+    when both would score above 60 before the cap; the total no longer tells them apart. The
+    breakdown does (drill 3: about 94 against about 80 before the cap, the gap in the technique
+    and reaction points, with the "would have scored" note). **The coaching lines do not, in
+    drill 3:** a late threshold stop at 0.28 and a run without braking both get the same two lines,
+    the failed run and the threshold braking line (the late stop's braking misses part of the
+    check too). A line that says the braking was right but late is a possible follow-up (coaching
+    wording, a section 10 decision).
+  - A late threshold stop, or a locked brake eased off, that clips drill 3's cones (60) ranks under
+    a stamp and hold that stops short (about 70): the cost of a flat cap that R40's round 2 named.
+    From 0.5 s late, where the stamp and hold also hits the cones, both are capped and tie at 60.
+    The validation test keeps the ranking of the components (before the cap, the correct technique
+    is more than 10 points above in every case) and pins the new order of the totals.
+  - Every other ranking test still holds, unchanged: drills 2, 4, 5, 6 and 7 (the correct
+    technique, completed, more than 15 to 25 points above the classic mistake), and in drill 3 a
+    completed threshold stop more than 10 points above every locked stop and every failed run.
+- **Alternatives:** no cap (R40's option a: a failed run could read 95 of 100); a cap with a
+  technique qualifier (R40's option d: three rounds, each caught a correct technique); a heavier
+  outcome weight (R40's option c: changes spec 8.4's weights for every drill, and a completed
+  locked stop would gain as much as a failed run loses); a cap of 50 (would also put a failed run
+  under a completed stamp and hold with steering, and a late correct stop under it too); a cap per
+  drill (seven values to keep in step, for the same rule).
+- **Why 60:** under a completed run with a locked or stamp-and-hold stop that does not also steer
+  (about 70), and well under the about 95 that a failed run without a skid reached before, so a
+  run that ends badly does not outrank finishing the classic mistake; a correct technique that
+  fails narrowly still scores 60 rather than 50.
+- **Where:** `src/coach/score.ts` (`DRILL_FAILED_TOTAL_CAP`, `ScoreOptions.failedTotalCap`),
+  `src/scenarios/drills.ts` (`createDrillRegistry`), `src/ui/postRun.ts` (the note), spec 8.4;
+  tests in `src/scenarios/drills.test.ts`, `tests/validation/absOffDrill.test.ts` and the other
+  drill validation tests, `tests/e2e/app.spec.ts`.
+- **To reverse:** change `DRILL_FAILED_TOTAL_CAP`, or drop it from `createDrillRegistry` (no cap,
+  as before); the drill 3 validation test then shows the orderings it pins.
 
 ## Blocked
 

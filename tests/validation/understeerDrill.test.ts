@@ -25,6 +25,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { DRILL_FAILED_TOTAL_CAP } from '../../src/coach/score';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
 import { DRILLS, SINGLE_PART_ID, type DrillEntry } from '../../src/scenarios/drills';
 import {
@@ -230,6 +231,8 @@ describe('drill 5, too fast into a curve, scored on recorded runs of the model',
     for (const run of [wrong, keepThrottle]) {
       expect(run.result.outcome).toBe('failed');
       expect(run.result.reason).toBe('leftRoad');
+      // Every failed run is capped (owner-review R51).
+      expect(run.score.total).toBeLessThanOrEqual(DRILL_FAILED_TOTAL_CAP);
     }
     for (const run of [correct, liftAddLock]) {
       expect(run.result.outcome).toBe('completed');
@@ -291,6 +294,10 @@ describe('drill 5, too fast into a curve, scored on recorded runs of the model',
     const coast = await runRecordedDrill(drill, timeline([], scenario.start.aids));
     expect(coast.result.outcome).toBe('failed');
     expect(coast.result.reason).toBe('leftRoad');
+    // No skid scores the skid components in full (spec 8.4): about 95 before the failed-run cap,
+    // which lowers it (owner-review R51).
+    expect(coast.score.total).toBe(DRILL_FAILED_TOTAL_CAP);
+    expect(coast.score.failedTotalCap?.uncappedTotal).toBeGreaterThan(90);
     // The driver asked for no turn, so the coach finds no skid; nothing steered or braked the car.
     expect(skidOnsets(coast)).toEqual([]);
     expect(coast.states.every((s) => s.input.steer === 0 && s.input.brake === 0)).toBe(true);

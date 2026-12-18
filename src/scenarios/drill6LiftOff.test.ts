@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLANNED_DRILLS } from '../app/drills';
 import { drillPrompt, markerPromptText } from '../coach/feedback';
+import { DRILL_FAILED_TOTAL_CAP } from '../coach/score';
 import { COACH_MESSAGE_SOURCES } from '../coach/sources';
 import { STRINGS } from '../ui/strings';
 import {
@@ -37,7 +38,10 @@ describe('drill 6, lift-off in a curve: the scenario', () => {
     const entry = DRILLS.get(LIFT_OFF_ID);
     expect(entry?.titleKey).toBe('liftOff');
     expect(entry?.scenario).toEqual(scenario);
-    expect(entry?.scoreOptions).toEqual(liftOffScoreOptions());
+    expect(entry?.scoreOptions).toEqual({
+      failedTotalCap: DRILL_FAILED_TOTAL_CAP,
+      ...liftOffScoreOptions(),
+    });
   });
 
   it("starts at R31's drill 6 place and aids, near the curve's limit on packed snow", () => {
