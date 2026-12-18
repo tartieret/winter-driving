@@ -117,9 +117,14 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
   `μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0)`, `Fz0` the static corner load and `kμ = 0.1`
   (calibration).
 - **Combined slip:** normalised slip vector. With `sx = κ/κpeak` and `sy = α/αpeak`, the total force
-  uses the Magic Formula at `s = |(sx, sy)|` and is split along `(sx, sy)`. Under pure longitudinal
-  or pure lateral slip this reduces to the pure-slip curve, which a unit test checks. The result
-  never exceeds the friction ellipse.
+  uses the Magic Formula at `s = |(sx, sy)|` and, up to the peak (`s ≤ 1`), is split along
+  `(sx, sy)`. Past the peak the contact patch slides, and a sliding patch pushes against its slide
+  velocity, which points along `(κ, α)` in the wheel frame (Pacejka, chapter 3, brush model in full
+  sliding): the force direction blends from the split to `(κ, α)` with the weight
+  `w = clamp(s - 1, 0, 1)`, its magnitude unchanged (W15). A locked wheel therefore gives no
+  steering force, whatever its steer angle. Under pure longitudinal or pure lateral slip this
+  reduces to the pure-slip curve, which a unit test checks. The result never exceeds the friction
+  ellipse.
 - **Aligning moment** is not modelled in the MVP (no force feedback to show it on).
 - **Rolling resistance** 0.012 on dry, 0.02 on packed snow (calibration).
 
@@ -331,8 +336,8 @@ comment. A range is never widened without a source and a decision log entry.
 | V1  | Dry asphalt, ABS on, full brake from 100 km/h to 0           | 42 to 48 m                                                     | Sourced: Auto Bild 2024 winter tire test, dry braking 100 to 0 km/h, 43.0 to 46.4 m across winter tires |
 | V2  | Packed snow, ABS on, full brake from 50 km/h to 0            | 27 to 33 m                                                     | Sourced: same test, snow braking 50 to 0 km/h, 29.1 to 30.9 m |
 | V3  | Same stop from 50 km/h on dry and on snow                    | Snow distance 2 to 3.5 times dry                               | Derived from V1 and V2; ICBC asks for at least twice the normal braking distance |
-| V4  | Packed snow, ABS off, full brake from 50 km/h, steering 90° at the wheel | Heading change under 3° before stopping (locked wheels do not steer) | Combined slip; ICBC, Canada Safety Council |
-| V5  | Same as V4 with ABS on                                       | Heading change over 15°, and the car's path bends toward the steering | Combined slip; Canada Safety Council (ABS keeps steering) |
+| V4  | Packed snow, ABS off, full brake from 50 km/h, steering 90° at the wheel once all four wheels are locked (W15) | Heading change under 3° from the steering input to the stop (locked wheels do not steer) | Combined slip; ICBC, Canada Safety Council |
+| V5  | Same as V4 with ABS on, the steering applied at the same time after the pedal as in V4 | Heading change over 15°, and the car's path bends toward the steering | Combined slip; Canada Safety Council (ABS keeps steering) |
 | V6  | Steady state on a 100 m radius, speed raised slowly, ESC off | Max lateral acceleration 0.30 to 0.40 g on snow, 0.80 to 0.95 g on dry | Derived from μ of section 4.3 and V1 |
 | V7  | Same as V6 on snow                                           | Front axle saturates first: understeer gradient positive, front friction use reaches 1 before rear | FWD sedan with 61 % front load (Milliken, *Race Car Vehicle Dynamics*); concept drill 5 |
 | V8  | Snow, 100 m radius at 0.25 g, ESC off, throttle lifted in 0.1 s or brake 0.3 applied | Body slip angle exceeds 5° within 2 s (lift-off oversteer) | Weight transfer; ICBC rear-wheel skid; thresholds derived |

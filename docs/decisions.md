@@ -182,3 +182,33 @@ technical spec is `docs/spec.md`.
 - **Why:** owner's choice; it keeps `main` current without publishing unfinished work.
 - **Where:** `release/web` (created from `main` on 2026-12-17), `docs/workflow.md` sections 1, 8
   and 10, `docs/goals/mvp.md`, `netlify.toml` (#56).
+
+## W15. A sliding tire pushes against its slide; V4 steers once the wheels are locked
+
+**Date:** 2026-12-18 · **Status:** Proposed in PR (#22), decided when it merges
+
+- **Decided:**
+  - **Combined slip past the peak** (spec 4.2). Up to the peak, the tire force is split along the
+    normalised slip `(κ/κpeak, α/αpeak)` as before. Past it, the direction blends toward the slide
+    velocity `(κ, α)` with the weight `w = clamp(s - 1, 0, 1)` and is fully along the slide from
+    `s = 2`; the magnitude is unchanged. A sliding contact patch pushes against its slide velocity
+    (Pacejka, *Tire and Vehicle Dynamics*, 3rd ed., chapter 3, brush model in full sliding), so a
+    locked front wheel gives no steering force, whatever its steer angle. The normalised split
+    alone scaled the lateral share of a sliding tire by κpeak/αpeak (1.8 on snow): a locked car on
+    snow still turned 15° to 24° with the steering at 90°.
+  - **When V4 steers** (spec 11). The steering wheel goes to 90° the step all four wheels are
+    locked, and the heading change is counted from there to the stop. V5 steers at the same time
+    after the pedal with ABS on. The range (under 3°) is unchanged. This is the situation ICBC
+    and the Canada Safety Council describe (the wheels are locked, so steering does nothing).
+    Steering turned while the pedal goes down acts on rolling wheels during the 0.15 s pressure
+    build (spec 4.5), and the yaw it starts carries through the slide (11.7° on snow), which is
+    physical and not what V4 tests.
+- **Alternatives:** Pacejka's Magic Formula combined-slip weighting functions (chapter 4, `Gxα`
+  and `Gyκ`), which need more coefficients that no source gives for snow; a direction along the
+  slide at every slip (changes the grip side of the curve, which the other targets rest on);
+  counting V4's heading change only after the lock with the steering applied at the pedal (the
+  yaw built during the pressure build keeps turning the car, so a correct model fails it).
+- **Why:** correct physics over spectacle (Product Rule 1): drill 3 teaches that locked wheels do
+  not steer, so the model must not let them.
+- **Where:** `src/physics/tire.ts` (`slideWeight`, `FULL_SLIDE_SLIP_NORM`), `docs/spec.md`
+  sections 4.2 and 11, `tests/validation/braking.test.ts`; values in owner-review R24.
