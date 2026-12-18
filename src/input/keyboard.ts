@@ -7,6 +7,10 @@
  * keyboard. While driving nothing has the focus (`src/app/app.ts` blurs it), so the keys drive. A Meta
  * key press or release also releases every key, because macOS does not deliver the `keyup` of a
  * key released while Cmd is held.
+ *
+ * Every change of the held keys calls the change listener (`setChangeListener`) with the event's
+ * time, so the input sampler (./sampler.ts) posts each press and release as it happens, stamped
+ * with when the key moved rather than with the next frame.
  */
 
 import type { InputBindings } from './bindings';
@@ -16,6 +20,8 @@ import type { KeyboardFrame } from './mapping';
 /** The part of `KeyboardEvent` the tracker reads. */
 interface KeyEventLike {
   code: string;
+  /** When the event happened, ms, on the `performance.now()` clock (`Event.timeStamp`). */
+  timeStamp?: number;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -85,11 +91,12 @@ export class KeyboardTracker {
   private readonly held = new Set<string>();
   private bound: Set<string>;
   private bindings: InputBindings;
+  private listener: ((eventTimeMs: number | undefined) => void) | null = null;
 
   private readonly onKeyDown = (e: Event): void => {
     const k = e as unknown as KeyEventLike;
     if (isMetaCode(k.code)) {
-      this.releaseAll();
+      this.releaseAll(k.timeStamp);
       return;
     }
     if (!this.bound.has(k.code)) return;
@@ -98,21 +105,25 @@ export class KeyboardTracker {
     if (isEditableTarget(k.target) || isControlTarget(k.target)) return;
     // Bound keys drive the car; stop the arrows and space from scrolling the page.
     k.preventDefault();
+    if (this.held.has(k.code)) return; // auto-repeat
     this.held.add(k.code);
+    this.listener?.(k.timeStamp);
   };
 
   private readonly onKeyUp = (e: Event): void => {
-    const { code } = e as unknown as KeyEventLike;
-    if (isMetaCode(code)) this.releaseAll();
-    else this.held.delete(code);
+    const { code, timeStamp } = e as unknown as KeyEventLike;
+    if (isMetaCode(code)) this.releaseAll(timeStamp);
+    else if (this.held.delete(code)) this.listener?.(timeStamp);
   };
 
-  private readonly onBlur = (): void => {
-    this.releaseAll();
+  private readonly onBlur = (e: Event): void => {
+    this.releaseAll(e.timeStamp);
   };
 
-  private readonly onVisibility = (): void => {
-    if (this.visibility && this.visibility.visibilityState !== 'visible') this.releaseAll();
+  private readonly onVisibility = (e: Event): void => {
+    if (this.visibility && this.visibility.visibilityState !== 'visible') {
+      this.releaseAll(e.timeStamp);
+    }
   };
 
   constructor(
@@ -135,8 +146,19 @@ export class KeyboardTracker {
     this.releaseAll();
   }
 
-  releaseAll(): void {
+  /**
+   * Releases every key. `eventTimeMs` is the time of the event that caused it, if any, for the
+   * change listener.
+   */
+  releaseAll(eventTimeMs?: number): void {
+    if (this.held.size === 0) return;
     this.held.clear();
+    this.listener?.(eventTimeMs);
+  }
+
+  /** Sets the function called after every change of the held keys (null: none). */
+  setChangeListener(listener: ((eventTimeMs: number | undefined) => void) | null): void {
+    this.listener = listener;
   }
 
   /** The bound actions held right now. */
@@ -158,5 +180,6 @@ export class KeyboardTracker {
     this.target.removeEventListener('blur', this.onBlur);
     this.visibility?.removeEventListener('visibilitychange', this.onVisibility);
     this.releaseAll();
+    this.listener = null;
   }
 }

@@ -4,8 +4,11 @@
  * flow (`./app.ts`) drive it through a few methods; it never decides which screen shows.
  *
  * Flow: `boot()` starts the worker (`init`; Rapier compiles) and resolves on `ready`.
- * `drive(scenario)` sends `loadScenario` and `start`; every animation frame then samples the input
- * controller and posts its `input` message, and draws the newest interpolated snapshot.
+ * `drive(scenario)` sends `loadScenario` and `start`. While a run goes, the input sampler
+ * (src/input/sampler.ts) posts the driver's devices to the worker as they change (keys) and every
+ * 4 ms (gamepad, mouse), whatever the frame rate; the worker smooths them per physics step, and
+ * each animation frame draws the newest interpolated snapshot, with the HUD's input display from
+ * the newest snapshot (owner review R45).
  * `restart()` sends `reset` and `start` (the loaded world is kept, so a restart is instant);
  * `pause()` and `resume()` stop and restart the simulation clock. Each `loadScenario` and `reset`
  * gets a new run id, with `SnapshotBuffer.startRun()` and `CameraRig.snap()`
@@ -35,7 +38,8 @@
 
 import { CarFeedback } from '../feedback/feedback';
 import { bindingsEqual, type InputBindings } from '../input/bindings';
-import { InputController, type InputSample } from '../input/controller';
+import type { InputDisplay } from '../input/mapping';
+import { InputSampler } from '../input/sampler';
 import { browserGetGamepads } from '../input/gamepad';
 import { KeyboardTracker } from '../input/keyboard';
 import { MouseTracker } from '../input/mouse';
@@ -122,7 +126,7 @@ export class DriveSession {
   private readonly rig: CameraRig;
   private readonly keyboard: KeyboardTracker;
   private readonly mouse: MouseTracker;
-  private readonly controller: InputController;
+  private readonly sampler: InputSampler;
   private bindings: InputBindings;
   /** The mouse steering mark: centre and full-lock ticks (shown on the road with mouse steering). */
   private readonly mouseMark: HTMLElement;
@@ -135,7 +139,8 @@ export class DriveSession {
   /** A run is loaded and its clock goes (not paused, not ended). */
   private running = false;
   private lastS: number | undefined;
-  private lastInput: InputSample | null = null;
+  /** What the worker's input smoothing showed in the newest snapshot of the run. */
+  private inputDisplay: InputDisplay | null = null;
   private failed = false;
   /** The run reached its end: only a restart or a new scenario drives again. */
   private ended = false;
@@ -192,13 +197,13 @@ export class DriveSession {
       const r = this.view.getBoundingClientRect();
       return { left: r.left, width: r.width };
     });
-    this.controller = new InputController({
-      keyboard: () => this.keyboard.frame(),
+    this.sampler = new InputSampler({
+      keyboard: this.keyboard,
       getGamepads: browserGetGamepads(),
       mouse: () => this.mouse.frame(),
       bindings: this.bindings,
-      tuning: INPUT_TUNING,
-      settings: { aids: { abs: true, tcs: true, esc: true } },
+      aids: { abs: true, tcs: true, esc: true },
+      post: (message) => this.send(message),
     });
 
     this.applySettings(settings);
@@ -251,7 +256,7 @@ export class DriveSession {
     if (!bindingsEqual(settings.bindings, this.bindings)) {
       this.bindings = settings.bindings;
       this.keyboard.setBindings(this.bindings);
-      this.controller.setBindings(this.bindings);
+      this.sampler.setBindings(this.bindings);
     }
     this.mouse.setEnabled(settings.mouseSteering);
     this.showMouseMark();
@@ -277,7 +282,7 @@ export class DriveSession {
       freeDrive && scenario.run.endConditions.length > 0
         ? scenario.roads.map(buildRoadGeometry)
         : [];
-    this.controller.setSettings({ aids: scenario.start.aids });
+    this.sampler.setAids(scenario.start.aids);
     this.send({
       type: 'loadScenario',
       v: PROTOCOL_VERSION,
@@ -287,8 +292,7 @@ export class DriveSession {
       ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
     });
     // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header).
-    this.send({ type: 'start', v: PROTOCOL_VERSION });
-    this.setRunning(true);
+    this.go('start');
   }
 
   /** Back to the start of the loaded scenario, and drives again at once. */
@@ -296,8 +300,7 @@ export class DriveSession {
     this.feedback.unlock();
     this.cancelReset();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
-    this.send({ type: 'start', v: PROTOCOL_VERSION });
-    this.setRunning(true);
+    this.go('start');
   }
 
   /** Stops the simulation clock (pause menu, menus, hidden tab). */
@@ -318,14 +321,23 @@ export class DriveSession {
   resume(): void {
     if (this.ended) return;
     this.feedback.unlock();
-    this.controller.reset();
+    // The worker restarts the input smoothing at `start` and `resume`.
     if (this.awaitingStart) {
       this.awaitingStart = false;
-      this.send({ type: 'start', v: PROTOCOL_VERSION });
-      this.setRunning(true);
+      this.go('start');
       return;
     }
-    this.send({ type: 'resume', v: PROTOCOL_VERSION });
+    this.go('resume');
+  }
+
+  /**
+   * Posts the devices as they are now, then `start` or `resume`, and samples them from now on
+   * until the run stops.
+   */
+  private go(type: 'start' | 'resume'): void {
+    this.sampler.stop();
+    this.sampler.start();
+    this.send({ type, v: PROTOCOL_VERSION });
     this.setRunning(true);
   }
 
@@ -351,6 +363,7 @@ export class DriveSession {
 
   private setRunning(running: boolean): void {
     this.running = running;
+    if (!running) this.sampler.stop();
     if (running) {
       this.ended = false;
       this.notice.hidden = true;
@@ -379,7 +392,7 @@ export class DriveSession {
     this.runId += 1;
     this.buffer.startRun(this.runId);
     this.rig.snap();
-    this.controller.reset();
+    this.inputDisplay = null;
     this.feedback.newRun();
     this.hud.setRunningSlow(false);
     this.hud.reset();
@@ -406,6 +419,7 @@ export class DriveSession {
     if (this.failed) return;
     this.failed = true;
     this.running = false;
+    this.sampler.stop();
     this.syncFeedback();
     console.error(`Winter Driving: ${detail}`);
     this.events.onError(reason);
@@ -416,6 +430,7 @@ export class DriveSession {
       case 'snapshot': {
         // Every snapshot of the run feeds the aid lights, not only those a frame displays.
         if (!this.buffer.pushMessage(message, performance.now() / 1000)) return;
+        if (message.inputDisplay) this.inputDisplay = message.inputDisplay;
         const newest = this.buffer.newest;
         if (newest) {
           this.hud.recordSnapshot(newest);
@@ -433,6 +448,7 @@ export class DriveSession {
           return;
         }
         this.running = false;
+        this.sampler.stop();
         this.syncFeedback();
         this.ended = true;
         this.notice.textContent = STRINGS.drive.recordingLimit;
@@ -460,10 +476,11 @@ export class DriveSession {
   private beginReset(endReason: string): void {
     const scenario = this.scenario as Scenario;
     this.running = false;
+    this.sampler.stop();
     this.syncFeedback();
     const reason: ResetReason =
       endReason === 'leftRoad' || endReason === 'collision' ? endReason : 'endOfRoad';
-    const aids = this.lastInput?.message.input.aids ?? scenario.start.aids;
+    const aids = this.sampler.aids;
     // The last snapshot of a run is its end state (src/worker/loop.ts).
     const car = this.buffer.newest;
     const safe =
@@ -480,13 +497,12 @@ export class DriveSession {
     const start = this.pendingReset;
     this.cancelReset();
     if (start === null) return;
-    // `newRun` resets the input controller's ramps, as `resume` does: steering or throttle held
-    // from the slide starts again from centre and released, so the reset run begins like a
-    // fresh start.
+    // The worker restarts the input smoothing with the new run, as at `resume`: steering or
+    // throttle held from the slide starts again from centre and released, so the reset run
+    // begins like a fresh start.
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
     if (drive) {
-      this.send({ type: 'start', v: PROTOCOL_VERSION });
-      this.setRunning(true);
+      this.go('start');
     } else {
       this.awaitingStart = true;
     }
@@ -508,16 +524,12 @@ export class DriveSession {
     this.winter.camera.updateProjectionMatrix();
   };
 
-  /** The frame loop: input out, interpolated state in, draw. */
+  /** The frame loop: interpolated state in, draw (the input goes out on its own timer). */
   private readonly frame = (timeMs: number): void => {
     const nowS = timeMs / 1000;
     const dtS = this.lastS === undefined ? 0 : nowS - this.lastS;
     this.lastS = nowS;
     const state = this.buffer.sample(nowS);
-    if (this.running) {
-      this.lastInput = this.controller.sample(timeMs, state?.speed ?? 0);
-      this.send(this.lastInput.message);
-    }
     // Time in a menu, paused or after the run's end never counts toward the warning.
     if (this.running && this.onRoad) this.hud.setLowFrameRate(this.frameRate.frame(dtS));
     else {
@@ -528,7 +540,7 @@ export class DriveSession {
       this.car.applyVehicleState(state);
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
-      this.hud.update(state, this.lastInput?.display ?? null);
+      this.hud.update(state, this.inputDisplay);
       this.renderer.render(this.winter.scene, this.winter.camera);
     }
     requestAnimationFrame(this.frame);

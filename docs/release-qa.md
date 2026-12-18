@@ -16,6 +16,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Input sampled independently of the frame rate (#100, R45).** On the reference laptop, in
+  Chrome, Firefox and Safari, drive free drive on packed snow with the keyboard, then a gamepad,
+  then mouse steering, at the high quality preset and again at the low one (or with Chrome's
+  DevTools CPU throttling at 4x to drop the frame rate toward 30 fps). Check that a key press, a
+  trigger squeeze and a stick move take effect without a felt delay and feel the same at both
+  frame rates; that the keyboard steering still narrows with speed and comes back to centre
+  smoothly; that the HUD's request line (the thin mark on each bar) follows the keys and the pad;
+  and that after Esc and Resume the car starts from centred steering and released pedals. Why: the
+  tests check that the same key presses give the same run at 30 and 144 fps; they cannot judge
+  the felt latency (8 ms plus the display), whether a busy main thread on a weak laptop delays key
+  events past that latency, or how the 4 ms gamepad timer behaves in each browser.
+
 - **Mouse steering and key bindings (PR #122, R37).** On `/`, open Settings, Controls, tick "Steer
   with the mouse", then drive free drive on packed snow with a real mouse and with a laptop
   trackpad, in Chrome, Firefox and Safari. Check that the centre mark at the bottom of the screen

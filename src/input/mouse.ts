@@ -9,8 +9,9 @@
  * window keeps its last position (the driver's hand has not moved). Touch pointers are ignored: a
  * finger on a touch-screen laptop scrolls or taps, it does not steer.
  *
- * The adapter only reads positions; sampling happens with the other devices, once per frame, in
- * the input controller (so moving the sampling elsewhere, #100, moves the mouse with it).
+ * The adapter only reads positions; the input sampler (./sampler.ts) reads them with the gamepad
+ * every 4 ms, whatever the frame rate. Browsers deliver `pointermove` about once per frame, so
+ * the position itself still moves at the frame rate (owner review R45).
  */
 
 import type { MouseFrame } from './mapping';
