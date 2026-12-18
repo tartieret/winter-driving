@@ -59,8 +59,7 @@ import type { BodyCollisions, CollisionEvent } from './world/carCollisions';
 import { createRapierWorld, loadRapier } from './world/rapierWorld';
 
 /**
- * The car's driver aids: the composite of ABS, TCS and ESC (`src/physics/aids/driverAids.ts`). TCS
- * and ESC fill their slots when #16 and #17 merge.
+ * The car's driver aids: the composite of ABS, TCS and ESC (`src/physics/aids/driverAids.ts`).
  */
 export const createDriverAids = (): DriverAids => createAidsComposite(SEDAN);
 
