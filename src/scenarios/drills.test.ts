@@ -69,7 +69,7 @@ describe('drill registry', () => {
     ).toThrow(/listed twice/);
   });
 
-  it('starts empty: the drills come with their scenarios', () => {
-    expect(DRILLS.drills).toEqual([]);
+  it('lists the drills whose scenarios have landed', () => {
+    expect(DRILLS.get('drill-2-abs-stop')?.titleKey).toBe('absStop');
   });
 });

@@ -44,6 +44,15 @@ the checks under `Unreleased`, then rename that heading to the release version.
   feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
   visible on every surface and camera.
 
+- **Drill 2, ABS emergency stop (#38, R39).** On `/`, Drills, start "ABS emergency stop" with the
+  keyboard, then with a gamepad. Brake hard at the painted line and hold it: the ABS light, the
+  pedal pulse (rumble) and the ABS sound should be clear, and steering into the left lane while
+  holding the brake should take the car past the cones. Then pump the brake on purpose. Check that
+  the braking line comes early enough to react but late enough to feel like an emergency, that the
+  run ends soon after the car stops, and that R starts it again at once. Why: the tests script the
+  inputs; they cannot judge whether the timing feels like an emergency or whether a keyboard
+  driver can hold the brake and steer at once.
+
 - **Training area (#36, R31).** On `/`, open Free drive, choose "Training area" and drive one
   lap with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the
   dry strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad

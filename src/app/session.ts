@@ -23,6 +23,10 @@
  * start, at rest, keeping the driver's aid switches. A reset is a new start, as R is: nothing
  * acts on a moving car (Product Rule 1).
  *
+ * A drill run ends on its end conditions or time limit; the view holds with a notice, and the
+ * replay the worker posts then gives the run's report (result, coach events, score, feedback;
+ * src/coach/drillReport.ts), scored with the drill's options, for the post-run screen (#48).
+ *
  * Mouse steering (a setting, spec 7; owner review R37): while it is on and a run shows on the
  * road, a mark at the bottom of the view shows the centre (straight ahead) and where full lock is
  * reached; the pointer's horizontal position over the view is the steering request.
@@ -36,6 +40,8 @@
  * nothing plays before a user gesture.
  */
 
+import { drillRunReport, type DrillRunReport } from '../coach/drillReport';
+import type { ScoreOptions } from '../coach/score';
 import { CarFeedback } from '../feedback/feedback';
 import { bindingsEqual, type InputBindings } from '../input/bindings';
 import type { InputDisplay } from '../input/mapping';
@@ -82,8 +88,13 @@ import type { WebGLRenderer } from 'three';
 
 /** What the session tells the app shell. */
 export interface SessionEvents {
-  /** The run reached its end (today only the worker's recording limit, in free drive). */
+  /** The run reached its end: a drill's end condition or time limit, or the recording limit. */
   onRunEnd: () => void;
+  /**
+   * A drill run's report (result, coach events, score, feedback), built from its replay just after
+   * `onRunEnd`, for the post-run screen (#48).
+   */
+  onRunReport?: (report: DrillRunReport) => void;
   /** Free drive put the car back on the road (a new run starts after `RESET_DELAY_MS`). */
   onReset: (reason: ResetReason) => void;
   /**
@@ -146,6 +157,10 @@ export class DriveSession {
   private ended = false;
   /** The scenario loaded last, and its road geometries when free drive may reset on it. */
   private scenario: Scenario | null = null;
+  /** The scoring options of the loaded drill. */
+  private scoreOptions: Readonly<ScoreOptions> = {};
+  /** The report of the last drill run, once its replay arrived. */
+  private report: DrillRunReport | null = null;
   private geometries: RoadGeometry[] = [];
   /** A free-drive reset waiting for its delay: the start state it goes to, and its timer. */
   private pendingReset: StartState | null = null;
@@ -271,12 +286,16 @@ export class DriveSession {
     this.resize();
   }
 
-  /** Loads `scenario` and starts driving it. Call from a click or key press (audio starts). */
-  drive(scenario: Scenario): void {
+  /**
+   * Loads `scenario` and starts driving it; a drill's runs are scored with `scoreOptions` (the
+   * drill registry's). Call from a click or key press (audio starts).
+   */
+  drive(scenario: Scenario, scoreOptions: Readonly<ScoreOptions> = {}): void {
     this.feedback.unlock();
     this.cancelReset();
     this.showWorld(scenario);
     this.scenario = scenario;
+    this.scoreOptions = scoreOptions;
     const freeDrive = scenario.kind === 'freeDrive';
     this.geometries =
       freeDrive && scenario.run.endConditions.length > 0
@@ -310,6 +329,11 @@ export class DriveSession {
     if (this.running) this.send({ type: 'pause', v: PROTOCOL_VERSION });
     this.setRunning(false);
     this.keyboard.releaseAll();
+  }
+
+  /** The report of the last drill run, or null (none yet, a new run started, free drive). */
+  get lastRunReport(): DrillRunReport | null {
+    return this.report;
   }
 
   /** Whether the last run reached its end (`onRunEnd`). */
@@ -390,6 +414,7 @@ export class DriveSession {
 
   private newRun(): number {
     this.runId += 1;
+    this.report = null;
     this.buffer.startRun(this.runId);
     this.rig.snap();
     this.inputDisplay = null;
@@ -451,7 +476,10 @@ export class DriveSession {
         this.sampler.stop();
         this.syncFeedback();
         this.ended = true;
-        this.notice.textContent = STRINGS.drive.recordingLimit;
+        this.notice.textContent =
+          message.reason === 'recordLimit'
+            ? STRINGS.drive.recordingLimit
+            : STRINGS.drive.drillEnded;
         this.notice.hidden = false;
         this.events.onRunEnd();
         return;
@@ -463,10 +491,27 @@ export class DriveSession {
       case 'error':
         this.fail('workerError', `${message.code}: ${message.message}`);
         return;
+      case 'replay':
+        if (message.runId === this.runId) this.onReplay(message.record);
+        return;
       default:
-        // ready and replay: not used by the shell yet (coach, #45 and #46).
+        // ready: handled by `boot`.
         return;
     }
+  }
+
+  /** A drill run's replay: its report, for the post-run screen (#48). */
+  private onReplay(record: ArrayBuffer): void {
+    const scenario = this.scenario;
+    if (scenario?.kind !== 'drill') return;
+    const built = drillRunReport({ scenario, scoreOptions: this.scoreOptions }, record);
+    if (!built.ok) {
+      // A report is coaching, not driving: the run already ended, so the session goes on.
+      console.error(`Winter Driving: no report for the run: ${built.message}`);
+      return;
+    }
+    this.report = built.report;
+    this.events.onRunReport?.(built.report);
   }
 
   /**
