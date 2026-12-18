@@ -50,9 +50,8 @@ describe('SURFACES (spec 4.3)', () => {
     expect(SURFACES.packedSnow.mu0).toBe(0.38);
     expect(SURFACES.dryAsphalt.longitudinal).toEqual({ B: 10, C: 1.9, E: 0.97 });
     expect(SURFACES.packedSnow.longitudinal).toEqual({ B: 5, C: 2.0, E: 1.0 });
-    expect(SURFACES.dryAsphalt.lateral.C).toBe(1.3);
-    expect(SURFACES.packedSnow.lateral.C).toBe(1.45);
     for (const id of SURFACE_IDS) {
+      expect(SURFACES[id].lateral.C).toBe(1.3);
       expect(SURFACES[id].lateral.E).toBe(0);
       expect(SURFACES[id].loadSensitivity).toBe(0.1);
     }
@@ -82,20 +81,13 @@ describe('SURFACES (spec 4.3)', () => {
 
   it.each([
     ['dryAsphalt', 7],
-    ['packedSnow', 8],
+    ['packedSnow', 10],
   ] as const)('puts the lateral peak on %s near %d°, with value D', (id, peakDeg) => {
     const { mu0, lateral, lateralPeakSlipAngle } = SURFACES[id];
     expect(lateralPeakSlipAngle).toBeCloseTo(peakDeg * DEG, 12);
     const { xPeak, yPeak } = findPeak(lateral, mu0, 30 * DEG, 0.001 * DEG);
     expect(Math.abs(xPeak / DEG - peakDeg)).toBeLessThanOrEqual(0.1);
     expect(yPeak).toBeCloseTo(mu0, 9);
-  });
-
-  it('keeps the snow cornering stiffness of the earlier shape (C 1.3, peak at 10°) within 1 %', () => {
-    // Owner-review, V8 calibration: the snow shape got a sharper peak, not a stiffer tire.
-    const { B, C } = SURFACES.packedSnow.lateral;
-    const earlier = magicFormulaBForPeak(10 * DEG, 1.3) * 1.3;
-    expect(Math.abs(B * C - earlier) / earlier).toBeLessThan(0.01);
   });
 
   it.each(['dryAsphalt', 'packedSnow'] as const)(

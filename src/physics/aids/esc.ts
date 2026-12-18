@@ -46,11 +46,18 @@
  * - body slip: beyond `ESC_BODY_SLIP_THRESHOLD` (spec 4.5: 6°), u += `ESC_BODY_SLIP_GAIN`·
  *   (|β̂| - threshold)·sign(β̂): a car moving to the left of its heading (β̂ > 0) has its nose
  *   to the right of its path and needs a moment to the left.
- * - **Body slip first.** A demand that adds rotation in the direction that grows the body slip
- *   (u·r > 0 and u·β̂ < 0: the inner rear brake while the tail is out) is dropped once |β̂| passes
- *   `ESC_BODY_SLIP_PRIORITY_SHARE` of the threshold. Production ESC gives the body slip priority
- *   over the yaw rate error (van Zanten, SAE 2000-01-1633): a sliding car's yaw rate can fall
- *   below the intended one while its tail is out, and braking the inner rear then feeds the slide.
+ * - **Body slip first**, for a slide: the body slip has the tail-out sign (β̂·r < 0), is past
+ *   `ESC_BODY_SLIP_PRIORITY_SHARE` of the threshold, and grows (its rate away from zero, `bodySlipRate`,
+ *   above `ESC_BODY_SLIP_GROWTH_MIN`). Then (1) a yaw demand that adds rotation (u·r > 0: the
+ *   inner rear brake while the tail is out) is dropped, since it would grow the slip; and (2) the
+ *   body slip rule acts from the priority share instead of the threshold, u += `ESC_BODY_SLIP_GAIN`·
+ *   (|β̂| - share·threshold)·sign(β̂), so the outer front brake replaces the dropped demand and is
+ *   never blocked. A body slip that does not grow (a steady corner at the limit on snow, where β̂
+ *   reaches about 3.4° with the tail-out sign) leaves the understeer intervention alone. Production
+ *   ESC judges stability from the body slip and its rate and gives them priority over the yaw rate
+ *   error (van Zanten, SAE 2000-01-1633): a sliding car's yaw rate can fall below the intended one
+ *   while its tail is out, and braking the inner rear then feeds the slide. The share and the rate
+ *   are calibration (owner-review R26, V9 and the brake sweep in tests/validation/liftOff.test.ts).
  * The demand u becomes a brake pressure on one wheel, on the side of the moment (braking a wheel
  * on the left gives a moment to the left):
  * - **Oversteer** (u slows the car's rotation, u·r ≤ 0, or the body slip rule acts in the same
@@ -99,10 +106,15 @@ export const ESC_BODY_SLIP_GAIN = 0.2 / DEG;
 /** Time constant of the body slip estimate's lag, s. */
 export const ESC_BODY_SLIP_LAG = 0.1;
 /**
- * Share of the body slip threshold beyond which a demand that would grow the body slip is dropped
- * (body slip first), dimensionless.
+ * Share of the body slip threshold beyond which a growing tail-out body slip comes first: a demand
+ * that would grow it is dropped and the body slip rule acts from there, dimensionless.
  */
-export const ESC_BODY_SLIP_PRIORITY_SHARE = 0.5;
+export const ESC_BODY_SLIP_PRIORITY_SHARE = 0.35;
+/**
+ * Rate of growth of the body slip angle, away from zero, above which the body slip counts as
+ * growing (a slide, not a steady corner), rad/s (0.5°/s).
+ */
+export const ESC_BODY_SLIP_GROWTH_MIN = 0.5 * DEG;
 /** Brake pressure ceiling on the inner rear wheel during an oversteer intervention, 0..1. */
 export const ESC_OVERSTEER_REAR_CEILING = 0;
 /** Engine torque cut per unit of understeer brake pressure, dimensionless. */
@@ -137,6 +149,8 @@ export class Esc implements BrakeAid {
   frictionEstimate = ESC_FRICTION_ESTIMATE_MAX;
   /** The lagged body slip estimate β̂, rad. */
   bodySlip = 0;
+  /** Rate of change of the body slip estimate, lagged, rad/s. */
+  bodySlipRate = 0;
   /** Yaw moment demand of the last step, as a brake pressure, + left. */
   demand = 0;
   /** Per wheel: the slip limiter's pressure limit, 0..1 (used while ABS is off). */
@@ -165,6 +179,7 @@ export class Esc implements BrakeAid {
     this.measuredFriction = 0;
     this.frictionEstimate = ESC_FRICTION_ESTIMATE_MAX;
     this.bodySlip = 0;
+    this.bodySlipRate = 0;
     this.demand = 0;
     for (let i = 0; i < 4; i++) this.pressureLimit[i] = 1;
     this.ax = 0;
@@ -180,8 +195,15 @@ export class Esc implements BrakeAid {
 
     // Body slip estimate, lagged.
     const beta = speed < 1 ? 0 : Math.atan2(s.lateralSpeed, speed);
-    if (this.started) this.bodySlip += (dt / (ESC_BODY_SLIP_LAG + dt)) * (beta - this.bodySlip);
-    else this.bodySlip = beta;
+    if (this.started) {
+      const k = dt / (ESC_BODY_SLIP_LAG + dt);
+      const previous = this.bodySlip;
+      this.bodySlip += k * (beta - this.bodySlip);
+      this.bodySlipRate += k * ((this.bodySlip - previous) / dt - this.bodySlipRate);
+    } else {
+      this.bodySlip = beta;
+      this.bodySlipRate = 0;
+    }
 
     // Yaw rate error against the intended yaw rate, beyond the dead band.
     const target = s.yawRateTarget;
@@ -195,15 +217,21 @@ export class Esc implements BrakeAid {
     this.updateFriction(s, state, speed, band);
 
     // Moment demand, as a brake pressure, + left.
-    const betaExcess = Math.max(0, Math.abs(this.bodySlip) - ESC_BODY_SLIP_THRESHOLD);
+    let betaExcess = Math.max(0, Math.abs(this.bodySlip) - ESC_BODY_SLIP_THRESHOLD);
     let u = 0;
     if (speed >= ESC_MIN_SPEED && Vx > 0) {
-      u = -ESC_YAW_GAIN * yawExcess * Math.sign(e);
-      u += ESC_BODY_SLIP_GAIN * betaExcess * Math.sign(this.bodySlip);
-      // Body slip first: never add rotation that grows a body slip already past the priority share.
-      const growsSlip = u * r > 0 && u * this.bodySlip < 0;
-      const priority = ESC_BODY_SLIP_PRIORITY_SHARE * ESC_BODY_SLIP_THRESHOLD;
-      if (growsSlip && Math.abs(this.bodySlip) > priority) u = 0;
+      let yawDemand = -ESC_YAW_GAIN * yawExcess * Math.sign(e);
+      // Body slip first (see the module doc): a tail-out slip past the priority share that grows.
+      const pastPriority =
+        Math.abs(this.bodySlip) - ESC_BODY_SLIP_PRIORITY_SHARE * ESC_BODY_SLIP_THRESHOLD;
+      const tailOut = this.bodySlip * r < 0;
+      const growing = this.bodySlipRate * Math.sign(this.bodySlip) > ESC_BODY_SLIP_GROWTH_MIN;
+      if (pastPriority > 0 && tailOut && growing) {
+        // Drop a demand that would add rotation, and act against the slip from the priority share.
+        if (yawDemand * r > 0) yawDemand = 0;
+        betaExcess = Math.max(betaExcess, pastPriority);
+      }
+      u = yawDemand + ESC_BODY_SLIP_GAIN * betaExcess * Math.sign(this.bodySlip);
     }
     this.demand = u;
     const pressure = Math.min(1, Math.abs(u));

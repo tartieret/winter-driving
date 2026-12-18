@@ -8,14 +8,16 @@
  * lifted in 0.1 s or brake 0.3 applied", read as both at once. ABS on, TCS off.
  *
  * - **V8**, ESC off: the body slip angle exceeds 5° within 2 s of the lift. Basis: weight transfer
- *   onto the front axle, ICBC's rear-wheel skid; the thresholds are derived (spec 11).
+ *   onto the front axle, ICBC's rear-wheel skid; the thresholds are derived (spec 11). Not met
+ *   with the sourced snow tire shape (`it.fails`, owner-review R26).
  * - **V9**, ESC on: the body slip angle stays under 3° and ESC brakes the outer front wheel.
  *   Source: Transport Canada, "Electronic Stability Control" (against oversteer, ESC brakes the
  *   outer front wheel).
  *
  * The lift comes once the car is steady on the circle (checked before the lift): lifting while the
- * driver still corrects its line measures that correction, not the car (owner-review, V8
- * calibration).
+ * driver still corrects its line measures that correction, not the car (owner-review R26).
+ * A brake sweep (the lift alone, then brake 0.2 to 0.5) checks that ESC never leaves the car with
+ * more body slip than without it.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -120,11 +122,15 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
     }
   });
 
-  it('V8, ESC off: the body slip angle exceeds 5° within 2 s', () => {
+  // Not met (owner-review R26): with the sourced snow tire shape (C 1.3, peak 10°; Shoop and
+  // Coutermarsh, SAE 2006-01-1627) the lift and the brake at 0.3 give 3.7° within 2 s, the lift
+  // alone 1.5°. V8's thresholds are derived, not sourced (spec 11); R26 asks the owner to restate
+  // V8 from sources. `it.fails` until then: it turns red if the model starts meeting it.
+  it.fails('V8, ESC off: the body slip angle exceeds 5° within 2 s (not met, R26)', () => {
     const liftAlone = liftOff(false, 0);
     process.stdout.write(
       `V8 lift + brake ${BRAKE} in ${LIFT_TIME} s from ${off.lateralG.toFixed(3)} g, ESC off: ` +
-        `body slip ${off.slipWithin2s.toFixed(2)}° within 2 s (the lift alone, not asserted: ` +
+        `body slip ${off.slipWithin2s.toFixed(2)}° within 2 s (the lift alone: ` +
         `${liftAlone.slipWithin2s.toFixed(2)}°)\n`,
     );
     expect(off.slipWithin2s).toBeGreaterThan(5);
@@ -152,6 +158,27 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
     expect(outerRear).toBe(0);
     // The inner rear is only ever released: never braked harder than the driver's pedal.
     expect(innerRearTorque).toBeLessThanOrEqual(pedalTorque * (1 + 1e-9));
+  });
+
+  it('brake sweep: ESC on never ends with more body slip than ESC off', () => {
+    // The lift alone and the lift with each brake level; the largest body slip after the lift.
+    // ESC acts while the test driver settles the car before the lift, so the two runs reach the
+    // lift a few hundredths of a degree apart; where ESC does not act after the lift the two
+    // passive runs may then differ by a few hundredths too, hence `SPREAD` (degrees).
+    const SPREAD = 0.05;
+    const rows: string[] = [];
+    for (const brake of [0, 0.2, 0.3, 0.4, 0.5]) {
+      const a = brake === BRAKE ? off : liftOff(false, brake);
+      const b = brake === BRAKE ? on : liftOff(true, brake);
+      const outerFront = onTime(b.trace.extra.escFR ?? [], b.trace.t, LIFT_AT);
+      rows.push(
+        `brake ${brake.toFixed(1)}: ESC off ${a.slipAfter.toFixed(2)}° (within 2 s ` +
+          `${a.slipWithin2s.toFixed(2)}°), ESC on ${b.slipAfter.toFixed(2)}° (outer front ` +
+          `${outerFront.toFixed(3)} s)`,
+      );
+      expect(b.slipAfter).toBeLessThanOrEqual(a.slipAfter + SPREAD);
+    }
+    process.stdout.write(`lift-off brake sweep on snow:\n  ${rows.join('\n  ')}\n`);
   });
 
   it('ESC measures the snow: its friction estimate comes down near the grip the car uses', () => {

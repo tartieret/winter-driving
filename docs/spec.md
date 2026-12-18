@@ -136,7 +136,7 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
 | Surface     | μ0 (peak) | Longitudinal B, C, E       | Lateral (slip angle in rad)                 | Basis |
 | ----------- | --------- | -------------------------- | ------------------------------------------- | ----- |
 | Dry asphalt | 0.95      | 10, 1.9, 0.97 (peak κ ≈ 0.18) | C 1.3, E 0, B so the peak sits near 7°    | Longitudinal shape: MathWorks "dry tarmac" (sourced); μ0 calibrated to V1 |
-| Packed snow | 0.38      | 5, 2.0, 1.0 (peak κ ≈ 0.3)   | C 1.45, E 0, B so the peak sits near 8°   | Longitudinal shape: MathWorks "snow" (sourced); μ0 from Svendenius 2007, calibrated to V2; lateral shape calibrated to V8 (owner-review R26) |
+| Packed snow | 0.38      | 5, 2.0, 1.0 (peak κ ≈ 0.3)   | C 1.3, E 0, B so the peak sits near 10°   | Longitudinal shape: MathWorks "snow" (sourced); μ0 from Svendenius 2007, calibrated to V2; lateral shape consistent with Shoop and Coutermarsh, SAE 2006-01-1627 (gradual rise, no drop to about 17°; owner-review R26) |
 
 The MathWorks table gives longitudinal shapes only, so the lateral shapes and peak slip angles are
 calibration values, checked against V4 to V9. The peak friction of packed snow on winter tires sits
@@ -181,9 +181,11 @@ its activity in the vehicle state for the HUD lights and telemetry.
   peak use (not the true surface value). Against oversteer it brakes the outer front wheel; against
   understeer the inner rear, and cuts torque (Transport Canada, Electronic Stability Control).
   While the driver brakes, against oversteer it also releases the inner rear wheel's brake. It
-  also acts on a body slip angle above a threshold (calibration: 6°), and never adds rotation
-  that would grow a body slip already past half that threshold. Its yaw rate dead band is narrower
-  against oversteer than against understeer (calibration, owner-review R21 and R26).
+  also acts on a body slip angle above a threshold (calibration: 6°). While the body slip grows
+  with the tail out past 35 % of that threshold (a slide, not a steady corner), it acts on it from
+  there and drops a demand that would add rotation (van Zanten, SAE 2000-01-1633: body slip and its
+  rate come first). Its yaw rate dead band is narrower against oversteer than against understeer
+  (calibration, owner-review R21 and R26).
 - **Off means off.** With an aid switched off, nothing replaces it.
 
 ## 5. Simulation loop

@@ -17,6 +17,7 @@ import { SEDAN } from '../vehicles/sedan';
 import { createBrakeRequest, createDriverAids, NO_REQUEST, type BrakeRequest } from './driverAids';
 import {
   Esc,
+  ESC_BODY_SLIP_GROWTH_MIN,
   ESC_BODY_SLIP_LAG,
   ESC_BODY_SLIP_PRIORITY_SHARE,
   ESC_BODY_SLIP_THRESHOLD,
@@ -187,25 +188,97 @@ describe('ESC: which wheel it brakes (spec 4.5, Transport Canada)', () => {
     expect(out.ceiling).toEqual([NO_REQUEST, NO_REQUEST, NO_REQUEST, NO_REQUEST]);
   });
 
-  it('gives the body slip priority: no inner rear brake while the tail is out past the priority share', () => {
-    // A left turn whose yaw rate has fallen below the intended one (understeer by the yaw rate
-    // alone) while the car moves to the right of its heading (β < 0, tail out).
-    const tailOut = (betaDeg: number) => {
+  describe('body slip first (owner-review R26)', () => {
+    // A left turn whose yaw rate is below the intended one (understeer by the yaw rate alone)
+    // while the car moves to the right of its heading (β < 0: the tail-out sign).
+    const priorityDeg = (ESC_BODY_SLIP_PRIORITY_SHARE * ESC_BODY_SLIP_THRESHOLD * 180) / Math.PI;
+    const at = (betaDeg: number) => {
       const s = turning(0.1, 0.35);
       s.lateralSpeed = Math.tan(degreesToRadians(betaDeg)) * s.forwardSpeed;
       return s;
     };
-    const priorityDeg = (ESC_BODY_SLIP_PRIORITY_SHARE * ESC_BODY_SLIP_THRESHOLD * 180) / Math.PI;
-    const state = aidsState();
-    const out = run(new Esc(SEDAN), tailOut(-(priorityDeg + 0.5)), state);
-    expect(requested(out)).toEqual([false, false, false, false]);
-    expect(state.esc.torqueCut).toBe(0);
-    // Under the priority share, the understeer intervention stands.
-    const small = run(new Esc(SEDAN), tailOut(-(priorityDeg - 0.5)), aidsState());
-    expect(requested(small)).toEqual([false, false, true, false]);
-    // A body slip on the other side (nose out of the turn) does not block it.
-    const noseOut = run(new Esc(SEDAN), tailOut(priorityDeg + 0.5), aidsState());
-    expect(requested(noseOut)).toEqual([false, false, true, false]);
+    /** ESC after a steady body slip of `fromDeg`, then `steps` with it moving to `toDeg`. */
+    const slide = (fromDeg: number, toDeg: number, state = aidsState(), steps = 200) => {
+      const esc = new Esc(SEDAN);
+      run(esc, at(fromDeg), state, 2000);
+      let out = createBrakeRequest();
+      for (let k = 1; k <= steps; k++) {
+        out = run(esc, at(fromDeg + ((toDeg - fromDeg) * k) / steps), state);
+      }
+      return { esc, out };
+    };
+
+    it('a growing tail-out slip past the share: no inner rear brake, the outer front instead', () => {
+      // 1°/s for 0.2 s, past the share, under the 6° threshold.
+      const state = aidsState();
+      const { esc, out } = slide(-(priorityDeg + 0.5), -(priorityDeg + 0.7), state);
+      expect(esc.bodySlipRate).toBeLessThan(-ESC_BODY_SLIP_GROWTH_MIN);
+      expect(Math.abs(esc.bodySlip)).toBeLessThan(ESC_BODY_SLIP_THRESHOLD);
+      expect(requested(out)).toEqual([false, true, false, false]);
+      expect(state.esc.torqueCut).toBe(0);
+      // Mirrored: a right turn with its tail out to the left brakes the left front.
+      const esc2 = new Esc(SEDAN);
+      const mirror = (betaDeg: number) => {
+        const s = turning(-0.1, -0.35);
+        s.lateralSpeed = Math.tan(degreesToRadians(betaDeg)) * s.forwardSpeed;
+        return s;
+      };
+      run(esc2, mirror(priorityDeg + 0.5), aidsState(), 2000);
+      let m = createBrakeRequest();
+      for (let k = 1; k <= 200; k++)
+        m = run(esc2, mirror(priorityDeg + 0.5 + k / 1000), aidsState());
+      expect(requested(m)).toEqual([true, false, false, false]);
+    });
+
+    it('a steady tail-out slip at the limit leaves the understeer intervention alone', () => {
+      // Snow at the limit: the body slip sits near 3.5° with the tail-out sign, not growing.
+      const state = aidsState();
+      const { esc, out } = slide(-3.5, -3.5, state);
+      expect(Math.abs(esc.bodySlipRate)).toBeLessThan(ESC_BODY_SLIP_GROWTH_MIN);
+      expect(requested(out)).toEqual([false, false, true, false]);
+      expect(state.esc.torqueCut).toBeGreaterThan(0);
+    });
+
+    it('a slip under the share, shrinking, or with the nose out does not block understeer', () => {
+      // Growing, but under the share.
+      expect(requested(slide(-(priorityDeg - 0.7), -(priorityDeg - 0.5)).out)).toEqual([
+        false,
+        false,
+        true,
+        false,
+      ]);
+      // Past the share, but shrinking (the car recovering).
+      expect(requested(slide(-(priorityDeg + 0.7), -(priorityDeg + 0.5)).out)).toEqual([
+        false,
+        false,
+        true,
+        false,
+      ]);
+      // Growing past the share with the nose out of the turn (β > 0 in a left turn).
+      expect(requested(slide(priorityDeg + 0.5, priorityDeg + 0.7).out)).toEqual([
+        false,
+        false,
+        true,
+        false,
+      ]);
+    });
+
+    it('keeps a corrective oversteer demand: never blocks the outer front brake', () => {
+      // Turning faster than asked with a growing tail-out slip: the yaw and slip demands add.
+      const esc = new Esc(SEDAN);
+      const s = (betaDeg: number) => {
+        const t = turning(0.5, 0.3);
+        t.lateralSpeed = Math.tan(degreesToRadians(betaDeg)) * t.forwardSpeed;
+        return t;
+      };
+      run(esc, s(-(priorityDeg + 0.5)), aidsState(), 2000);
+      let out = createBrakeRequest();
+      for (let k = 1; k <= 200; k++)
+        out = run(esc, s(-(priorityDeg + 0.5 + k / 1000)), aidsState());
+      const yawOnly = run(new Esc(SEDAN), turning(0.5, 0.3), aidsState());
+      expect(requested(out)).toEqual([false, true, false, false]);
+      expect(out.pressure[FR]).toBeGreaterThan(yawOnly.pressure[FR] ?? 1);
+    });
   });
 
   it('a car still yawing left while the driver counter-steers right is oversteering: right front', () => {

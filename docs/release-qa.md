@@ -16,15 +16,23 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Handling on snow: understeer at the limit, lift-off, and ESC catching it (#23, R26).** In the
-  drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend faster
-  and faster with ESC off; the front should wash wide first, progressively. Then, in the same bend
-  at a moderate speed, lift off and brake gently: with ESC off the tail should step out and need a
-  counter-steer; with ESC on it should stay nearly in line, the ESC light should flash, and the
-  car should not feel as if the brake pedal was taken away from you. Why: the snow tire now loses
-  more grip once it slides (R26), and ESC releases the inner rear wheel's brake while you brake in
-  a slide; the tests check the angles, not how a slide builds or whether the ESC intervention
-  feels natural.
+- **Handling on snow: understeer at the limit, lift-off, and ESC catching it (PR #102, R26).** In
+  the drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend
+  faster and faster with ESC off; the front should wash wide first, progressively. Then, in the
+  same bend at a moderate speed, lift off and brake gently, then firmly: with ESC off the tail
+  should step out a little and need a small counter-steer; with ESC on it should stay nearly in
+  line, and the car should not feel as if the brake pedal was taken away from you. Why: ESC now
+  acts on a growing body slip from about 2° and releases the inner rear wheel's brake while you
+  brake in a slide; the tests check the angles, not how a slide builds or whether the
+  intervention feels natural.
+- **ESC light activity in ordinary snow driving (PR #102, R26).** In the drivable preview on
+  packed snow with ESC on, drive for a few minutes as a careful driver would: steady bends at
+  moderate speed, gentle lane changes, braking in a straight line and in a gentle bend. The ESC
+  light should stay off in steady driving and come on only in a real slide or a hard manoeuvre;
+  note any flicker in a steady bend or a gentle lane change, and how often it comes on. Why: the
+  oversteer dead band is narrower and ESC now watches the body slip's growth, which almost
+  doubles ESC activity in the 60 s V11 drive (about 5000 steps, was about 2900); the tests show
+  steady cornering never wakes it, but not how often a driver sees the light.
 
 - **Input latency (#25, W16).** In the drivable preview (`/`), with the keyboard and, if available,
   a gamepad, at 60 fps and with the browser throttled to about 30 fps: steer into a bend, flick
