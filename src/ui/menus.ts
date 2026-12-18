@@ -134,76 +134,42 @@ export function buildDrills(rows: readonly DrillRow[]): DrillsScreen {
 
 // ---------------------------------------------------------------------------------------------
 
-export interface FreeDriveScreen<P extends string, S extends string> {
+export interface FreeDriveScreen<S extends string> {
   root: HTMLElement;
   start: HTMLButtonElement;
   back: HTMLButtonElement;
-  /** The place chosen. */
-  place: () => P;
-  /** The surface chosen (only places that use it read it). */
+  /** The surface chosen. */
   surface: () => S;
 }
 
-/** A place free drive offers: its id, and whether it takes the surface choice. */
-export interface FreeDrivePlaceRow<P extends string> {
-  id: P;
-  usesSurface: boolean;
-}
-
-/** A fieldset of radio buttons named `name`, one per value, the first checked. */
-function radioGroup<V extends string>(
-  name: string,
-  legend: string,
-  values: readonly V[],
-  labels: Readonly<Record<V, string>>,
-): { fieldset: HTMLFieldSetElement; value: () => V; radios: HTMLInputElement[] } {
+export function buildFreeDrive<S extends string>(
+  surfaces: readonly S[],
+  labels: Readonly<Record<S, string>>,
+): FreeDriveScreen<S> {
+  const root = screen('freeDrive', el('h2', undefined, STRINGS.freeDrive.title));
+  const intro = el('p', undefined, STRINGS.freeDrive.intro);
   const fieldset = el('fieldset', 'menu-choice');
-  fieldset.append(el('legend', undefined, legend));
-  const radios = values.map((value, i) => {
+  fieldset.append(el('legend', undefined, STRINGS.freeDrive.surface));
+  const radios = surfaces.map((surface, i) => {
     const label = el('label');
     const radio = el('input');
     radio.type = 'radio';
-    radio.name = name;
-    radio.value = value;
+    radio.name = 'surface';
+    radio.value = surface;
     radio.checked = i === 0;
-    label.append(radio, el('span', undefined, labels[value]));
+    label.append(radio, el('span', undefined, labels[surface]));
     fieldset.append(label);
     return radio;
   });
-  const first = values[0] as V;
-  const value = (): V => (radios.find((r) => r.checked)?.value as V | undefined) ?? first;
-  return { fieldset, value, radios };
-}
-
-export function buildFreeDrive<P extends string, S extends string>(
-  places: readonly FreeDrivePlaceRow<P>[],
-  placeLabels: Readonly<Record<P, string>>,
-  surfaces: readonly S[],
-  surfaceLabels: Readonly<Record<S, string>>,
-): FreeDriveScreen<P, S> {
-  const root = screen('freeDrive', el('h2', undefined, STRINGS.freeDrive.title));
-  const intro = el('p', undefined, STRINGS.freeDrive.intro);
-  const where = radioGroup(
-    'place',
-    STRINGS.freeDrive.place,
-    places.map((p) => p.id),
-    placeLabels,
-  );
-  const surface = radioGroup('surface', STRINGS.freeDrive.surface, surfaces, surfaceLabels);
-  // The surface choice is greyed out for a place with its own surfaces (the training area).
-  const syncSurface = (): void => {
-    const chosen = where.value();
-    surface.fieldset.disabled = !(places.find((p) => p.id === chosen)?.usesSurface ?? true);
-  };
-  for (const radio of where.radios) radio.addEventListener('change', syncSurface);
-  syncSurface();
   const start = button(STRINGS.common.loading, 'menu-button menu-start');
   start.disabled = true;
   const aids = el('p', 'menu-notes', STRINGS.freeDrive.aids);
   const keys = buildKeyList();
   const back = button(STRINGS.common.back, 'menu-button menu-back');
-  root.append(intro, where.fieldset, surface.fieldset, start, aids, keys, back);
-  return { root, start, back, place: where.value, surface: surface.value };
+  root.append(intro, fieldset, start, aids, keys, back);
+  const first = surfaces[0] as S;
+  const surface = (): S => (radios.find((r) => r.checked)?.value as S | undefined) ?? first;
+  return { root, start, back, surface };
 }
 
 function buildKeyList(): HTMLElement {

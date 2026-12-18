@@ -28,7 +28,8 @@
  *    vehicle model, spec 6.3). Each object the body starts touching goes to the run monitor as a
  *    `CollisionEvent`.
  * 3. Ask the run monitor whether the run is over (the scenario's run rules, `ScenarioRunMonitor`
- *    in ./runRules.ts), and end it at `MAX_RECORDED_STEPS`. Post and record the run events the
+ *    in ./runRules.ts), and end it at `MAX_RECORDED_STEPS` (or, with `recordLimit` 'continue',
+ *    stop recording there and drive on: free drive). Post and record the run events the
  *    monitor reports (marker crossings, collisions, the end condition met: src/scenarios/run.ts).
  * 4. On a snapshot step (60 Hz of simulation time, and the last step): encode the state, check
  *    every value is finite, record it and post it as a `snapshot`.
@@ -51,7 +52,7 @@ import { createDriverAids as createAidsComposite } from '../physics/aids/driverA
 import { SEDAN } from '../physics/vehicles/sedan';
 import { quantiseInput, type SnapshotPrecision } from '../coach/replay';
 import type { RoadGeometry } from '../scenarios/geometry';
-import type { Scenario } from '../scenarios/types';
+import type { Scenario, StartState } from '../scenarios/types';
 import { formatScenarioErrors, validateScenario } from '../scenarios/validate';
 import { placeVehicle } from './placement';
 import {
@@ -59,6 +60,7 @@ import {
   isVersionMismatch,
   PROTOCOL_VERSION,
   type LoadScenarioMessage,
+  type RecordLimitMode,
   type WorkerErrorCode,
   type WorkerToMainMessage,
 } from './protocol';
@@ -195,6 +197,10 @@ export class PhysicsLoop {
   private vehicle: Vehicle | null = null;
   private monitor: RunMonitor | null = null;
   private recorder: ReplayRecorder | null = null;
+  /** The start state of the current run: the scenario's, or the one its `reset` carried. */
+  private runStart: StartState | null = null;
+  /** What the loaded scenario's runs do at the recording cap (`LoadScenarioMessage.recordLimit`). */
+  private recordLimit: RecordLimitMode = 'end';
   /** The latest input from the main thread, as sent, or null before the first one. */
   private latest: DriverInput | null = null;
   /** The input the next steps apply (quantised, aid switches per the scenario). */
@@ -309,7 +315,16 @@ export class PhysicsLoop {
             this.postError('notReady', 'reset before a scenario is loaded');
             return;
           }
-          this.prepareRun();
+          if (data.start !== undefined) {
+            const checked = validateScenario({ ...this.scenario, start: data.start });
+            if (!checked.ok) {
+              this.postError('invalidScenario', formatScenarioErrors(checked.errors));
+              return;
+            }
+            this.prepareRun(checked.scenario.start);
+          } else {
+            this.prepareRun(this.scenario.start);
+          }
           return;
         case 'start':
           this.start();
@@ -354,8 +369,9 @@ export class PhysicsLoop {
     try {
       this.world = await (this.options.createWorld ?? createRapierWorld)(scenario);
       this.scenario = scenario;
+      this.recordLimit = message.recordLimit ?? 'end';
       this.updateApplied();
-      this.prepareRun();
+      this.prepareRun(scenario.start);
     } catch (error) {
       this.dropScenario();
       this.phaseValue = 'idle';
@@ -373,8 +389,8 @@ export class PhysicsLoop {
     this.world = null;
   }
 
-  /** Places the car at the start state and waits for `start` (after `loadScenario` or `reset`). */
-  private prepareRun(): void {
+  /** Places the car at `start` and waits for `start` (after `loadScenario` or `reset`). */
+  private prepareRun(start: StartState): void {
     const scenario = this.scenario as Scenario;
     const world = this.world as LoopWorld;
     this.phaseValue = 'loading';
@@ -385,11 +401,12 @@ export class PhysicsLoop {
     if (this.reportedSlow) this.reportSlow();
     this.vehicle = placeVehicle(
       this.options.vehicle ?? SEDAN,
-      scenario.start,
+      start,
       world.geometries,
       world.ground,
       (this.options.createAids ?? createDriverAids)(),
     );
+    this.runStart = start;
     world.collisions?.reset(this.vehicle);
     this.monitor = (this.options.createRunMonitor ?? scenarioRunMonitor)(scenario, {
       geometries: world.geometries,
@@ -412,7 +429,7 @@ export class PhysicsLoop {
         scenarioId: scenario.id,
         scenarioFormatVersion: scenario.formatVersion,
         physicsStep: VEHICLE_STEP,
-        start: scenario.start,
+        start: this.runStart ?? scenario.start,
       },
       this.options.replayPrecision ?? 4,
     );
@@ -496,40 +513,41 @@ export class PhysicsLoop {
 
   private step(): void {
     const vehicle = this.vehicle as Vehicle;
-    const recorder = this.recorder as ReplayRecorder;
     this.takeDueInputs(vehicle.state.step);
     const input = this.applied;
-    recorder.recordInput(input);
+    this.recorder?.recordInput(input);
     const world = this.world as LoopWorld;
     const state = stepVehicle(vehicle, input, VEHICLE_STEP, world.ground);
     world.collisions?.resolve(vehicle, this.onCollision);
     const monitor = this.monitor as RunMonitor;
-    const reason =
-      monitor.check(state) ??
-      (state.step >= (this.options.maxRecordedSteps ?? MAX_RECORDED_STEPS)
-        ? RECORD_LIMIT_REASON
-        : null);
+    let reason = monitor.check(state);
+    if (reason === null && state.step >= (this.options.maxRecordedSteps ?? MAX_RECORDED_STEPS)) {
+      // At the cap: end the run, or (free drive) stop recording and drive on.
+      if (this.recordLimit === 'end') reason = RECORD_LIMIT_REASON;
+      else this.recorder = null;
+    }
     for (const event of monitor.takeEvents?.() ?? []) {
-      recorder.recordEvent(event);
+      this.recorder?.recordEvent(event);
       this.post({ type: 'runEvent', v: PROTOCOL_VERSION, runId: this.runId, ...event });
     }
     if (reason !== null || isSnapshotStep(state.step)) {
       const slots = this.encodeState(state);
-      recorder.recordSnapshot(slots);
+      this.recorder?.recordSnapshot(slots);
       this.postSnapshot(slots);
     }
     if (reason !== null) this.end(reason, state);
   }
 
   private end(reason: string, state: Readonly<VehicleState>): void {
-    const recorder = this.recorder as ReplayRecorder;
+    // Null once a run past the cap stopped recording (`recordLimit` 'continue'): no replay then.
+    const recorder = this.recorder;
     this.phaseValue = 'ended';
     this.clock.stop();
     this.recorder = null;
     this.pending = [];
     if (this.late > 0) {
       const event = { kind: 'lateInputs', time: state.time, value: this.late };
-      recorder.recordEvent(event);
+      recorder?.recordEvent(event);
       this.post({ type: 'runEvent', v: PROTOCOL_VERSION, runId: this.runId, ...event });
     }
     this.post({
@@ -540,6 +558,7 @@ export class PhysicsLoop {
       time: state.time,
       step: state.step,
     });
+    if (recorder === null) return;
     const record = recorder.finish(reason, state.time);
     this.post({ type: 'replay', v: PROTOCOL_VERSION, runId: this.runId, record }, [record]);
   }

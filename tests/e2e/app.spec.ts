@@ -42,14 +42,14 @@ async function openHome(page: Page): Promise<void> {
 }
 
 /**
- * Home, then free drive in the first place on the first surface (or in the place whose label
- * matches `place`), then Start; waits for the car at rest.
+ * Home, then free drive on the first road (or on the road whose label matches `road`), then
+ * Start; waits for the car at rest.
  */
-async function startFreeDrive(page: Page, place?: RegExp): Promise<void> {
+async function startFreeDrive(page: Page, road?: RegExp): Promise<void> {
   await openHome(page);
   await page.getByRole('button', { name: 'Free drive' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'freeDrive');
-  if (place) await page.getByRole('radio', { name: place }).check();
+  if (road) await page.getByRole('radio', { name: road }).check();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'driving');
   await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 10_000 });
@@ -85,16 +85,13 @@ test('the training area loads and drives (issue #36)', async ({ page }) => {
   await page.keyboard.down('ArrowUp');
   await expect.poll(() => speed(page)).toBeGreaterThan(5);
   await page.keyboard.up('ArrowUp');
-  // Back to the menu, then the test loop still loads after it.
+  // Back to the menu, then the loop still loads after it.
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'pause');
   await page.getByRole('button', { name: 'Back to the menu' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
   await page.getByRole('button', { name: 'Free drive' }).click();
-  // The training area has its own surfaces: the surface choice is greyed out for it.
-  await expect(page.getByRole('radio', { name: 'Packed snow', exact: true })).toBeDisabled();
-  await page.getByRole('radio', { name: /^Test loop/ }).check();
-  await expect(page.getByRole('radio', { name: 'Packed snow', exact: true })).toBeEnabled();
+  await page.getByRole('radio', { name: 'Loop on packed snow', exact: true }).check();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'driving');
   await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 10_000 });

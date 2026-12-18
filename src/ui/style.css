@@ -213,16 +213,36 @@ body.scene-mode #app {
   opacity: 0.7;
 }
 
-.preview-hud {
+/* The HUD while driving (src/ui/hud.ts, owner review R33). */
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #fff;
+  font-size: 0.8rem;
+}
+
+.hud[hidden] {
+  display: none;
+}
+
+.hud-panel {
   position: absolute;
   top: 0.75rem;
-  left: 0.75rem;
-  width: 17rem;
   padding: 0.6rem 0.75rem;
   border-radius: 0.3rem;
   background: rgb(0 0 0 / 55%);
-  color: #fff;
-  font-size: 0.8rem;
+}
+
+.hud-main {
+  left: 0.75rem;
+  width: 19rem;
+}
+
+.hud-side {
+  right: 0.75rem;
+  display: flex;
+  gap: 0.9rem;
 }
 
 .hud-top {
@@ -258,6 +278,40 @@ body.scene-mode #app {
   opacity: 1;
 }
 
+.hud-light.off {
+  text-decoration: line-through;
+  opacity: 0.25;
+}
+
+.hud-wheel {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.2rem 0 0.3rem;
+}
+
+.hud-wheel-svg {
+  width: 2.2rem;
+  height: 2.2rem;
+  flex: none;
+}
+
+.hud-wheel-rim,
+.hud-wheel-spoke {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+}
+
+.hud-wheel-top {
+  stroke: #f2b705;
+  stroke-width: 4;
+}
+
+.hud-wheel-text {
+  font-variant-numeric: tabular-nums;
+}
+
 .hud-row {
   display: grid;
   grid-template-columns: 4.5rem 1fr;
@@ -290,6 +344,10 @@ body.scene-mode #app {
   background: #fff;
 }
 
+.hud-track-steer .hud-requested {
+  left: 50%;
+}
+
 .hud-track-steer::after {
   content: '';
   position: absolute;
@@ -305,9 +363,119 @@ body.scene-mode #app {
   opacity: 0.75;
 }
 
-.hud-slow {
-  margin: 0.4rem 0 0;
-  color: #ffb4a8;
+.hud-box-title {
+  margin: 0 0 0.3rem;
+  text-align: center;
+  opacity: 0.85;
+}
+
+/* Grip meter: the four tires as the car seen from above, front at the top. */
+.hud-grip {
+  display: grid;
+  grid-template-columns: repeat(2, 2.2rem);
+  gap: 0.5rem 1.4rem;
+  justify-content: center;
+}
+
+.hud-grip-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.hud-grip-track {
+  position: relative;
+  width: 1rem;
+  height: 3.2rem;
+  border: 1px solid rgb(255 255 255 / 60%);
+  background: rgb(255 255 255 / 12%);
+}
+
+.hud-grip-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: #7cc4ff;
+}
+
+.hud-grip-fill.level-high {
+  background: #f2b705;
+}
+
+.hud-grip-fill.level-limit {
+  background: #ff5a4a;
+}
+
+.hud-grip-label {
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+/* Heading against travel: the car points up, the arrow is where it goes. */
+.hud-travel {
+  display: block;
+  width: 6.5rem;
+  height: 6.5rem;
+}
+
+.hud-travel-ring {
+  fill: rgb(255 255 255 / 8%);
+  stroke: rgb(255 255 255 / 35%);
+  stroke-width: 1;
+}
+
+.hud-car {
+  fill: #7cc4ff;
+}
+
+.hud-car-nose {
+  fill: none;
+  stroke: #0b1a2a;
+  stroke-width: 1.5;
+}
+
+.hud-car-wheel {
+  fill: #0b1a2a;
+  stroke: #fff;
+  stroke-width: 0.6;
+}
+
+.hud-travel-arrow {
+  display: none;
+  fill: none;
+  stroke: #f2b705;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hud-travel-arrow.shown {
+  display: inline;
+}
+
+.hud-warnings {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(26rem, calc(100% - 46rem));
+  min-width: 16rem;
+}
+
+.hud-warning {
+  margin: 0 0 0.4rem;
+  padding: 0.4rem 0.6rem;
+  border-left: 4px solid #ff8a75;
+  border-radius: 0.3rem;
+  background: rgb(0 0 0 / 70%);
+  color: #ffd2c9;
+}
+
+.hud-warning[hidden] {
+  display: none;
 }
 
 .drive-notice {

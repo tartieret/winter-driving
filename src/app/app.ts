@@ -5,14 +5,16 @@
  * - **home**: title, honest framing, start-up progress, buttons to free drive, drills, settings;
  * - **drills**: drills 1 to 7, each playable once in the drill registry (`src/scenarios/drills.ts`,
  *   listed through `./drills.ts`), else "coming soon";
- * - **freeDrive**: place and surface choice (`./freeDrivePlaces.ts`), Start, the key list;
+ * - **freeDrive**: road choice (`./freeDrive.ts`), Start, the key list;
  * - **settings**: quality preset, field of view per camera, speed unit, stored through
  *   `src/ui/storage.ts` and applied at once;
  * - **driving** (and **ended**, after the recording limit): the road, the HUD;
  * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu.
  *
  * The screen shows on `#app` as `data-screen`, the start-up state as `data-boot` (`loading`,
- * `ready`), and the camera as `data-camera`, for the Playwright tests (tests/e2e/app.spec.ts).
+ * `ready`), the camera as `data-camera`, and free drive's resets to a safe point as `data-resets`
+ * (a count) and `data-reset-reason`, for the Playwright tests (tests/e2e/app.spec.ts,
+ * tests/e2e/highway.spec.ts).
  */
 
 import { createAppStorage, type AppStorage, type Settings } from '../ui/storage';
@@ -28,8 +30,7 @@ import {
 import { STRINGS } from '../ui/strings';
 import { DRILLS, type DrillRegistry } from '../scenarios/drills';
 import { drillSlots } from './drills';
-import { FREE_DRIVE_PLACE_LABELS, FREE_DRIVE_PLACES } from './freeDrivePlaces';
-import { PREVIEW_SURFACE_LABELS, PREVIEW_SURFACES } from './previewScenario';
+import { FREE_DRIVE_CHOICES, freeDriveChoice, type FreeDriveChoiceId } from './freeDrive';
 import { DriveSession, NoWebglError } from './session';
 
 export type Screen = MenuId | 'driving' | 'ended' | 'error' | 'no-webgl';
@@ -66,10 +67,11 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   }));
   const drillScreen = buildDrills(drillRows);
   const freeDrive = buildFreeDrive(
-    FREE_DRIVE_PLACES,
-    FREE_DRIVE_PLACE_LABELS,
-    PREVIEW_SURFACES,
-    PREVIEW_SURFACE_LABELS,
+    FREE_DRIVE_CHOICES.map((c) => c.id),
+    Object.fromEntries(FREE_DRIVE_CHOICES.map((c) => [c.id, c.label])) as Record<
+      FreeDriveChoiceId,
+      string
+    >,
   );
   const pause = buildPause();
   const settingsScreen = buildSettings({
@@ -98,6 +100,8 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   /** Where the settings screen goes back to (home or pause). */
   let settingsReturn: MenuId = 'home';
   let ready = false;
+  /** Free drive's resets to a safe point so far (`data-resets`). */
+  let resets = 0;
 
   const startButtons = (): HTMLButtonElement[] => [freeDrive.start, ...drillScreen.starts.values()];
 
@@ -159,9 +163,7 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   // Driving.
   freeDrive.start.addEventListener('click', () => {
     if (!session || !ready) return;
-    const place = FREE_DRIVE_PLACES.find((p) => p.id === freeDrive.place());
-    if (!place) return;
-    session.drive(place.scenario(freeDrive.surface()));
+    session.drive(freeDriveChoice(freeDrive.surface()).scenario());
     show('driving');
   });
   for (const [id, start] of drillScreen.starts) {
@@ -225,6 +227,11 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
     session = new DriveSession(
       {
         onRunEnd: () => show('ended'),
+        onReset: (reason) => {
+          resets += 1;
+          host.dataset['resets'] = String(resets);
+          host.dataset['resetReason'] = reason;
+        },
         onError: (reason) => fail(STRINGS.common.errors[reason], 'error'),
       },
       settings,

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { buildRoadGeometry, buildRoadSurfaceMesh } from '../scenarios/geometry';
 import { buildRoadTextureData, createScenarioWorld, roadSurfaceGeometry } from './roadMesh';
+import { SHADE_COLOUR } from './shade';
 import type { Road } from '../scenarios/types';
 
 describe('road and terrain meshes', () => {
@@ -30,10 +31,34 @@ describe('road and terrain meshes', () => {
   it('builds the tiny scenario world without a DOM', () => {
     const world = createScenarioWorld(tinyScenario);
     const names = world.group.children.map((c) => c.name);
-    expect(names).toEqual(['road-main', 'terrain', 'objects']);
+    expect(names).toEqual(['road-main', 'terrain', 'guard-rails', 'bridges', 'objects']);
     for (const child of world.group.children.slice(0, 2)) expect(child).toBeInstanceOf(Mesh);
     expect(world.objects.objects).toHaveLength(tinyScenario.objects.length);
     expect(Number.isFinite(world.minY)).toBe(true);
+    world.dispose();
+  });
+
+  it('shades the road and terrain along the shaded ranges only (visual only)', () => {
+    const world = createScenarioWorld(tinyScenario);
+    const road = world.group.getObjectByName('road-main') as Mesh;
+    const colours = road.geometry.getAttribute('color');
+    const mesh = world.roads[0];
+    if (!mesh) throw new Error('no road');
+    // Tiny: shaded from 130 m to 190 m, fading in over the 20 m before.
+    for (let v = 0; v < mesh.stations.length; v++) {
+      const station = mesh.stations[v] as number;
+      const r = colours.getX(v);
+      if (station >= 130) expect(r).toBeCloseTo(SHADE_COLOUR[0], 6);
+      else if (station <= 110) expect(r).toBe(1);
+    }
+    const terrain = world.group.getObjectByName('terrain') as Mesh;
+    const t = terrain.geometry.getAttribute('color');
+    let shadedCount = 0;
+    for (let v = 0; v < t.count; v++) if (t.getX(v) < 1) shadedCount++;
+    expect(shadedCount).toBeGreaterThan(0);
+    expect(shadedCount).toBeLessThan(t.count);
+    // Only the colour: the road's surface per triangle is untouched (packed snow past 40 m).
+    expect(new Set(mesh.triangleSurfaces)).toEqual(new Set([0, 1]));
     world.dispose();
   });
 
