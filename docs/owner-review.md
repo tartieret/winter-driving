@@ -1198,7 +1198,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Crossed a line:** the car's centre of gravity passes the marker's station in the direction
     of travel, between the marker's two offsets (taken where the path meets the line). Backwards
     does not count. A jump of more than 1 m of station in one step (the car far from the road,
-    where the nearest road point can jump) does not count either.
+    where the nearest road point can jump) does not count either. A line counts once, and again
+    only after the car has gone 1 m back behind it (a car settling on a line is one crossing).
   - **Left the road:** every wheel is beyond the paved edges of every road of the scenario, or
     past a road's end. A wheel is its centre seen from above (the car's wheelbase, load share and
     tracks), placed in the road frame at the centre of gravity: off by under 12 cm on the tightest
@@ -1225,7 +1226,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   every rule only reads the state the physics produced (Product Rule 1), and runs in about 1 µs
   per step, well inside the 0.1 ms step budget.
 - **Where:** `src/worker/runRules.ts` (`ScenarioRunMonitor`, `TRACK_SEARCH_RADIUS`,
-  `MAX_CROSSING_JUMP`), `src/scenarios/run.ts` (`RUN_END_REASONS`, `RUN_EVENT`,
+  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`), `src/scenarios/run.ts` (`RUN_END_REASONS`, `RUN_EVENT`,
   `OUTCOME_WITHOUT_CONDITION`, `runResult`), `src/scenarios/drills.ts`, `src/worker/loop.ts`.
 - **To reverse:** set `OUTCOME_WITHOUT_CONDITION` to `'completed'` for the time limit; change a
   rule in `ScenarioRunMonitor.met` (`runRules.test.ts` and `runtime.test.ts` name each behaviour).

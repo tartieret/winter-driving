@@ -394,6 +394,7 @@ export class PhysicsLoop {
     this.monitor = (this.options.createRunMonitor ?? scenarioRunMonitor)(scenario, {
       geometries: world.geometries,
       vehicle: this.options.vehicle ?? SEDAN,
+      start: this.vehicle.state,
     });
     this.phaseValue = 'waiting';
     this.postSnapshot(this.encodeState(this.vehicle.state));

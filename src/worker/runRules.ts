@@ -8,7 +8,8 @@
  *    - `stopped`: speed below the threshold for `holdTime`, counted in steps, once the car has been
  *      at or above the threshold during the run;
  *    - `crossedLine`: the centre of gravity crossed the marker's station in the direction of
- *      increasing station, between the marker's offsets;
+ *      increasing station, between the marker's offsets (once, until the car has gone
+ *      `MARKER_REARM_DISTANCE` back behind it);
  *    - `leftRoad`: no wheel is on any road (every wheel beyond the edges or the ends);
  *    - `collision`: the body started touching an object during the step (`CollisionEvent`).
  * 2. The run rules' time limit, counted in steps.
@@ -48,6 +49,11 @@ export interface RunRulesContext {
   readonly geometries: readonly RoadGeometry[];
   /** The car, for where its wheels are. */
   readonly vehicle: Readonly<VehicleParams>;
+  /**
+   * The placed start state (step 0), read once: a marker crossed during the first step counts. When
+   * absent, the first `check` only locates the car.
+   */
+  readonly start?: Readonly<VehicleState>;
 }
 
 /** Half-width of the local station search around last step's station, m. */
@@ -59,6 +65,13 @@ export const TRACK_SEARCH_RADIUS = 10;
  * centreline point moved elsewhere (the car is far from the road, near a circle's centre).
  */
 export const MAX_CROSSING_JUMP = 1;
+
+/**
+ * How far back behind a marker the centre of gravity must go before crossing it again counts, m.
+ * A car that stops on a line moves back and forth by fractions of a millimetre as it settles: that
+ * is one crossing, not hundreds.
+ */
+export const MARKER_REARM_DISTANCE = 1;
 
 /** Plan offsets of the wheel centres from the centre of gravity, vehicle frame (x fwd, y left). */
 function wheelOffsets(params: Readonly<VehicleParams>): { x: number; y: number }[] {
@@ -77,8 +90,11 @@ function wheelOffsets(params: Readonly<VehicleParams>): { x: number; y: number }
 /** Where the centre of gravity is on one road, refreshed every step. */
 class RoadTrack {
   readonly geometry: RoadGeometry;
-  /** Markers on this road, with their index in `Scenario.markers`. */
-  readonly markers: { marker: Marker; index: number }[] = [];
+  /**
+   * Markers on this road, with their index in `Scenario.markers` and whether a crossing counts
+   * (false from a crossing until the car is `MARKER_REARM_DISTANCE` back behind the marker).
+   */
+  readonly markers: { marker: Marker; index: number; armed: boolean }[] = [];
   /** Centreline sample at the located station. */
   readonly sample: CentrelineSample;
   /**
@@ -171,8 +187,12 @@ export class ScenarioRunMonitor {
       scenario.markers.forEach((marker, index) => {
         this.tracks
           .find((t) => t.geometry.road.id === marker.road)
-          ?.markers.push({ marker, index });
+          ?.markers.push({ marker, index, armed: true });
       });
+      const start = context.start;
+      if (start !== undefined) {
+        for (const track of this.tracks) track.locate(start.position.x, start.position.z);
+      }
     }
   }
 
@@ -241,13 +261,18 @@ export class ScenarioRunMonitor {
       track.locate(state.position.x, state.position.z);
       const from = track.previousStation;
       const to = track.station;
+      for (const entry of track.markers) {
+        if (to < entry.marker.station - MARKER_REARM_DISTANCE) entry.armed = true;
+      }
       if (!Number.isFinite(from) || to <= from || to - from > MAX_CROSSING_JUMP) continue;
-      for (const { marker, index } of track.markers) {
-        if (!(from < marker.station && marker.station <= to)) continue;
+      for (const entry of track.markers) {
+        const { marker, index } = entry;
+        if (!entry.armed || !(from < marker.station && marker.station <= to)) continue;
         // Offset where the path meets the line, linear between the two steps.
         const f = (marker.station - from) / (to - from);
         const offset = track.previousOffset + (track.offset - track.previousOffset) * f;
         if (offset < marker.offsetMin || offset > marker.offsetMax) continue;
+        entry.armed = false;
         crossed.add(marker.id);
         this.events.push({ kind: RUN_EVENT.markerCrossed, time: state.time, value: index });
       }

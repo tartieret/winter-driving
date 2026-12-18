@@ -141,6 +141,28 @@ describe('ScenarioRunMonitor: end conditions', () => {
     expect(jump.check(stateAt(2, 51, -1.75))).toBeNull();
   });
 
+  it('crossedLine: counts a crossing during the first step from the placed start state', () => {
+    const scenario = straightScenario([
+      { kind: 'crossedLine', marker: 'line', outcome: 'completed' },
+    ]);
+    const m = new ScenarioRunMonitor(scenario, {
+      geometries: scenario.roads.map(buildRoadGeometry),
+      vehicle: SEDAN,
+      start: stateAt(0, 49.97, -1.75),
+    });
+    expect(m.check(stateAt(1, 50.01, -1.75))).toBe('crossedLine');
+  });
+
+  it('counts a line once while the car settles on it, again after it went back 1 m', () => {
+    const m = monitorFor(straightScenario([]));
+    const stations = [49.999, 50.0005, 49.9995, 50.0005, 49.9995, 50.001, 48.9, 49.5, 50.2];
+    stations.forEach((station, k) => m.check(stateAt(k + 1, station, -1.75, 0.01)));
+    expect(m.takeEvents()).toEqual([
+      { kind: 'markerCrossed', time: 2 * VEHICLE_STEP, value: 0 },
+      { kind: 'markerCrossed', time: 9 * VEHICLE_STEP, value: 0 },
+    ]);
+  });
+
   it('reports marker crossings even when no end condition names the marker', () => {
     const m = monitorFor(straightScenario([]));
     m.check(stateAt(1, 49.99, -3));
