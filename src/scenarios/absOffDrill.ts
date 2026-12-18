@@ -112,7 +112,6 @@ export function absOffDrillScenario(): Scenario {
       // Threshold braking (press hard, but not hard enough to lock the wheels), and easing off a
       // locked brake to steer again: ICBC Learn to Drive Smart, p. 116 and p. 123.
       techniqueChecks: ['progressiveBraking', 'releaseLockedBrakesToSteer'],
-      referenceTraceId: null,
     },
   };
 }

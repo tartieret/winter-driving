@@ -109,7 +109,6 @@ function drill(checks: TechniqueCheckId[], hooks: Partial<ScoringHooks> = {}): S
       safeSpeed: 15,
       safeSpeedZone: { road: 'main', stationStart: 0, stationEnd: 100 },
       techniqueChecks: checks,
-      referenceTraceId: null,
       ...hooks,
     },
   };
