@@ -102,13 +102,25 @@ test('a drill run replays from the post-run screen and returns to it', async ({ 
   expect(errors).toEqual([]);
 });
 
+/**
+ * Main-thread budget of the replay's part of a frame, ms (mean over 60 frames): an eighth of a
+ * 60 Hz frame, so the 3D draw keeps the rest. Measured near 0.2 ms here.
+ */
+const FRAME_BUDGET_MS = 2;
+
 interface ScrubFigures {
   /** Frames per second while playing, before the scrub. */
   playing: number;
   /** The lowest frames per second read while scrubbing. */
   worst: number;
-  /** Mean main-thread time of a frame without the WebGL draw, ms. */
+  /**
+   * The highest mean main-thread time of a frame without the WebGL draw (over the page's last 60
+   * frames) read while scrubbing, ms: the replay clock, the frame blend, the strip's playhead, the
+   * car, camera and cones (the app's `ReplayFramer`).
+   */
   frameMs: number;
+  /** The longest single such frame since the page opened, ms (printed, not checked). */
+  frameMsMax: number;
 }
 
 /**
@@ -138,6 +150,7 @@ async function scrub90s(page: Page, draw: boolean): Promise<ScrubFigures> {
   await page.mouse.move(left, y);
   await page.mouse.down();
   const samples: number[] = [];
+  const costs: number[] = [];
   const times = new Set<string>();
   for (let sweep = 0; sweep < 4; sweep++) {
     for (let i = 0; i <= 30; i++) {
@@ -146,6 +159,7 @@ async function scrub90s(page: Page, draw: boolean): Promise<ScrubFigures> {
       await page.waitForTimeout(30);
       if (i % 7 === 0) {
         samples.push(Number(await viewer.getAttribute('data-fps')));
+        costs.push(Number(await app.getAttribute('data-frame-ms')));
         times.add((await time.textContent()) ?? '');
       }
     }
@@ -157,11 +171,12 @@ async function scrub90s(page: Page, draw: boolean): Promise<ScrubFigures> {
   // held only scrubbing frames.
   const scrubbing = samples.slice(3);
   const worst = Math.min(...scrubbing);
-  const frameMs = Number(await app.getAttribute('data-frame-ms'));
+  const frameMs = Math.max(...costs.slice(3));
+  const frameMsMax = Number(await app.getAttribute('data-frame-ms-max'));
   process.stdout.write(
-    `replay of 90 s, ${draw ? 'with' : 'without'} the WebGL draw: ${playing.toFixed(1)} fps playing, ${worst.toFixed(1)} fps at worst while scrubbing, ${frameMs.toFixed(2)} ms main thread per frame without the draw\n`,
+    `replay of 90 s, ${draw ? 'with' : 'without'} the WebGL draw: ${playing.toFixed(1)} fps playing, ${worst.toFixed(1)} fps at worst while scrubbing, ${frameMs.toFixed(2)} ms main thread per frame without the draw (mean of 60 frames, highest read; longest frame ${frameMsMax.toFixed(2)} ms)\n`,
   );
-  return { playing, worst, frameMs };
+  return { playing, worst, frameMs, frameMsMax };
 }
 
 /**
@@ -170,6 +185,11 @@ async function scrub90s(page: Page, draw: boolean): Promise<ScrubFigures> {
  * replay or not (the `?scene` view of tests/e2e/highway.spec.ts measures the same). So the check
  * runs the whole replay frame without the WebGL draw, which is what the replay adds to a frame;
  * the draw itself is the 3D view's budget (spec 10), checked on real GPUs in docs/release-qa.md.
+ *
+ * Without the draw, the browser's animation frames run at the display rate whatever a frame costs
+ * up to about 16 ms, so the frame rate alone would miss a regression (a strip that redraws every
+ * trace each frame). The test therefore also holds the main-thread time of the replay's part of a
+ * frame under `FRAME_BUDGET_MS`.
  */
 test('scrubbing a 90 s replay stays above 30 fps (without the software WebGL draw)', async ({
   page,
@@ -178,6 +198,7 @@ test('scrubbing a 90 s replay stays above 30 fps (without the software WebGL dra
   const errors = collectErrors(page);
   const figures = await scrub90s(page, false);
   expect(figures.worst).toBeGreaterThan(30);
+  expect(figures.frameMs).toBeLessThan(FRAME_BUDGET_MS);
   expect(errors).toEqual([]);
 });
 
@@ -196,5 +217,37 @@ test('scrubbing a 90 s replay costs no more than playing it', async ({ page }) =
     await page.waitForTimeout(1000);
     await page.screenshot({ path: `${process.env.SCENE_SCREENSHOT_DIR}/replay-90s-1920x1080.png` });
   }
+  expect(errors).toEqual([]);
+});
+
+/** A held arrow key keeps stepping the replay (key repeat), 1 s per step. */
+test('a held arrow key steps the replay repeatedly', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/?replay&seconds=90&render=off');
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-replay', /^(ready|no-webgl)$/, { timeout: 20_000 });
+  test.skip((await app.getAttribute('data-replay')) === 'no-webgl', 'WebGL unavailable');
+  const viewer = page.locator('[data-testid="replay-viewer"]');
+  const time = page.locator('[data-testid="replay-time"]');
+  const now = async (): Promise<number> =>
+    Number(((await time.textContent()) ?? '').match(/[\d.]+/)?.[0] ?? Number.NaN);
+  await expect(viewer.getByRole('button', { name: 'Back to the results' })).toBeHidden();
+  // Pause, then step with held arrows from where it stopped.
+  await page.keyboard.press('Space');
+  await expect(viewer).toHaveAttribute('data-playing', 'false');
+  const before = await now();
+  // One press and four repeats of the right arrow, as a held key sends them.
+  for (let i = 0; i < 5; i++) await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
+  await expect.poll(now).toBeCloseTo(before + 5, 0);
+  for (let i = 0; i < 3; i++) await page.keyboard.down('ArrowLeft');
+  await page.keyboard.up('ArrowLeft');
+  await expect.poll(now).toBeCloseTo(before + 2, 0);
+  // A held Space toggles once, not on every repeat.
+  for (let i = 0; i < 4; i++) await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect(viewer).toHaveAttribute('data-playing', 'true');
   expect(errors).toEqual([]);
 });

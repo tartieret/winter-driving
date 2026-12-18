@@ -16,18 +16,22 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Replay viewer and telemetry strip (issue #49, R47).** On `/`, Drills, at 1280x800 and
-  1920x1080, in Chrome and Firefox on a laptop with integrated graphics: run drills 1, 2, 6 and 7
-  (once well, once badly), press Replay (or P) on the post-run screen. Check that the replay shows
-  the run as you drove it (where the car slid, where it stopped, cones hit disappearing at the
-  hit), that 0.25x and 0.5x are smooth, that the chase and top-down cameras keep the car in sight
-  above the panel, that dragging across the strip and the scrubber is smooth, also on `/?replay`
-  (a synthetic 90 s recording; at least 30 fps: drag for a few seconds and watch for stutter), and that the strip
-  is readable: the skid marker lines up with the slip angles growing and the yaw rate leaving its
-  target, and a reaction marker with the steering or pedal change. In drill 1, switch between the
-  dry and packed snow parts. Keyboard only: Tab through the controls, Space, the arrows, C and Esc.
-  Why: headless tests draw WebGL in software at about 10 fps, so the frame rate with the 3D view,
-  and whether the strip helps a driver see what went wrong, need a person on real hardware.
+- **Replay viewer and telemetry strip (issue #49, PR #141, R47).** On `/`, Drills, at 1280x800 and
+  1920x1080, in Chrome and Firefox on a laptop with integrated graphics: run drills 1, 2, 5, 6 and
+  7 (once well, once badly), press Replay (or P) on the post-run screen. Check that the replay
+  shows the run as you drove it (where the car slid, where it stopped, cones hit disappearing at
+  the hit), that 0.25x and 0.5x are smooth, that the chase and top-down cameras keep the car in
+  sight above the panel, that dragging across the strip and the scrubber is smooth, also on
+  `/?replay` (a synthetic 90 s recording; at least 30 fps: drag for a few seconds and watch for
+  stutter), and that the strip is readable at 1280x800, also the slip and yaw rows of a short
+  drill with small slip: the skid marker lines up with the slip angles growing and the yaw rate
+  leaving its dashed target (in drill 5, the understeer drill, the actual yaw rate stays under the
+  target through the plough, while the dotted ESC target drops onto it), a reaction marker with
+  the steering or pedal change, and each marker colour can be told apart in the legend. In drill
+  1, switch between the dry and packed snow parts. Keyboard only: Tab through the controls, Space,
+  the arrows (held: the replay keeps stepping), C and Esc. Why: headless tests draw WebGL in
+  software at about 10 fps, so the frame rate with the 3D view, and whether the strip helps a
+  driver see what went wrong, need a person on real hardware.
 
 - **Post-run screen (issue #48, PR #137, R46).** On `/`, Drills, at 1280x800 and 1920x1080 (and
   a laptop at 1366x768), run drills 1, 2, 5, 6 and 7 with the keyboard, once well and once badly (drill 5: no

@@ -555,6 +555,7 @@ export const STRINGS = {
       rear: 'rear',
       yawRate: 'actual',
       yawTarget: 'target',
+      yawEscTarget: 'ESC target',
       reference: 'reference',
     },
     /** The scale of a row: its top value. */

@@ -934,6 +934,10 @@ body.scene-mode #app {
   font-size: 0.95rem;
 }
 
+.replay-viewer .menu-button[hidden] {
+  display: none;
+}
+
 .replay-transport {
   margin-top: 0.4rem;
 }
@@ -1002,4 +1006,8 @@ body.scene-mode #app {
 
 .telemetry-swatch.dashed {
   border-top-style: dashed;
+}
+
+.telemetry-swatch.dotted {
+  border-top-style: dotted;
 }

@@ -86,6 +86,7 @@ import {
 import type { CameraMode } from '../render/cameras';
 import type { ReplayFrame } from '../ui/replayViewer';
 import { SnapshotBuffer } from '../render/interpolation';
+import { ReplayFramer, type ReplayScene } from '../render/replayView';
 import { renderSettingsFor } from '../render/quality';
 import { createScenarioWorld, type ScenarioWorld } from '../render/roadMesh';
 import {
@@ -233,10 +234,8 @@ export class DriveSession {
   private replayDriver: ReplayDriver | null = null;
   /** The live camera, restored when a replay ends. */
   private liveCamera: CameraMode = START_CAMERA;
-  /** The cones hidden by the replay's frame drawn last, as a key ("1,4"). */
-  private replayHidden = '';
-  /** The replay panel's height the camera is framed above, CSS px. */
-  private replayCovered = 0;
+  /** Puts the replay's frames on the view (the same path as the `?replay` view). */
+  private readonly replayFramer = new ReplayFramer();
 
   /**
    * Builds the 3D view inside `host`'s new `view` element. Throws `NoWebglError` when WebGL is
@@ -393,8 +392,7 @@ export class DriveSession {
   startReplay(driver: ReplayDriver): void {
     if (this.replayDriver === null) this.liveCamera = this.rig.mode;
     this.replayDriver = driver;
-    this.replayHidden = '';
-    this.replayCovered = 0;
+    this.replayFramer.reset();
     this.rig.snap();
   }
 
@@ -405,8 +403,7 @@ export class DriveSession {
     this.rig.setMode(this.liveCamera);
     this.rig.snap();
     this.world?.objects.restore();
-    this.replayHidden = '';
-    this.replayCovered = 0;
+    this.replayFramer.reset();
     this.resize();
   }
 
@@ -787,7 +784,7 @@ export class DriveSession {
     const height = this.view.clientHeight || window.innerHeight;
     this.renderer.setSize(width, height, false);
     // A replay frames the road above its panel (`frameAbovePanel`); the live view uses it all.
-    frameAbovePanel(this.winter.camera, width, height, this.replayCovered);
+    frameAbovePanel(this.winter.camera, width, height, this.replayFramer.coveredPx);
   };
 
   /** The frame loop: interpolated state in, draw (the input goes out on its own timer). */
@@ -818,26 +815,23 @@ export class DriveSession {
     requestAnimationFrame(this.frame);
   };
 
+  /** What the replay's frames are put on: this view, its car, camera and current objects. */
+  private get replayScene(): ReplayScene {
+    return {
+      rig: this.rig,
+      car: this.car,
+      winter: this.winter,
+      objects: this.world?.objects ?? null,
+      reframe: () => this.resize(),
+    };
+  }
+
   /** Draws the replay's frame: the recorded state, its camera, the cones hit by then. */
   private drawReplay(driver: ReplayDriver, dtS: number): void {
     this.frameRate.reset();
     const frame = driver.tick(dtS);
     if (frame === null || !this.world) return;
-    if (frame.camera !== this.rig.mode) this.rig.setMode(frame.camera);
-    if (frame.jumped) this.rig.snap();
-    if (frame.coveredPx !== this.replayCovered) {
-      this.replayCovered = frame.coveredPx;
-      this.resize();
-    }
-    const hidden = frame.hidden.join(',');
-    if (hidden !== this.replayHidden) {
-      this.replayHidden = hidden;
-      this.world.objects.restore();
-      for (const i of frame.hidden) this.world.objects.knockAway(i);
-    }
-    this.car.applyVehicleState(frame.state);
-    focusSunOn(this.winter, frame.state.position);
-    this.rig.update(frame.state, dtS);
+    this.replayFramer.apply(this.replayScene, frame, dtS);
     this.renderer.render(this.winter.scene, this.winter.camera);
   }
 }

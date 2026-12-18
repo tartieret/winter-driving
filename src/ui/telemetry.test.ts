@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { markerColour, TELEMETRY_HEIGHT_PX, telemetryRows, TimeAxis } from './telemetry';
+import { MARKER_KINDS } from '../coach/telemetry';
+import {
+  markerColour,
+  TELEMETRY_COLOURS,
+  TELEMETRY_HEIGHT_PX,
+  TELEMETRY_MAX_HEIGHT_PX,
+  telemetryHeight,
+  telemetryRows,
+  TimeAxis,
+} from './telemetry';
 
 describe('TimeAxis', () => {
   const axis = new TimeAxis(2, 12, 100, 600);
@@ -35,13 +44,38 @@ describe('telemetryRows', () => {
     expect(last.top + last.height).toBeLessThan(TELEMETRY_HEIGHT_PX);
     // Each of the three aid lanes is tall enough for its label.
     expect(last.height / 3).toBeGreaterThanOrEqual(11);
+    // At 1280x800 the slip and yaw rows, the ones read most closely, get at least 40 px.
+    for (const id of ['slip', 'yaw'] as const) {
+      expect(rows.find((r) => r.id === id)?.height).toBeGreaterThanOrEqual(40);
+    }
+  });
+});
+
+describe('telemetryHeight', () => {
+  it('takes about a third of the view, from the 1280x800 height to the cap', () => {
+    expect(telemetryHeight(800)).toBe(TELEMETRY_HEIGHT_PX);
+    expect(telemetryHeight(600)).toBe(TELEMETRY_HEIGHT_PX);
+    expect(telemetryHeight(1080)).toBeGreaterThan(TELEMETRY_HEIGHT_PX);
+    expect(telemetryHeight(1080)).toBeLessThanOrEqual(TELEMETRY_MAX_HEIGHT_PX);
+    expect(telemetryHeight(2160)).toBe(TELEMETRY_MAX_HEIGHT_PX);
   });
 });
 
 describe('markerColour', () => {
-  it('tells a correct reaction from a wrong one', () => {
-    expect(markerColour({ kind: 'reaction', correct: true })).not.toBe(
-      markerColour({ kind: 'reaction', correct: false }),
+  it('gives every marker of the legend its own colour', () => {
+    const colours = MARKER_KINDS.flatMap((kind) =>
+      kind === 'reaction'
+        ? [markerColour({ kind, correct: true }), markerColour({ kind, correct: false })]
+        : [markerColour({ kind })],
     );
+    expect(new Set(colours).size).toBe(colours.length);
+  });
+
+  it('keeps the skid and back-in-control markers apart from the traces they cross', () => {
+    const C = TELEMETRY_COLOURS;
+    expect(markerColour({ kind: 'skid' })).not.toBe(C.brake);
+    expect(markerColour({ kind: 'skid' })).not.toBe(C.esc);
+    expect(markerColour({ kind: 'recovery' })).not.toBe(C.steer);
+    expect(markerColour({ kind: 'pumping' })).not.toBe(C.abs);
   });
 });

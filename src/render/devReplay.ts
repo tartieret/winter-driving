@@ -8,13 +8,17 @@
  * (tests/e2e/replay.spec.ts): the drills are shorter than 90 s, and driving one for 90 s in a test
  * would take minutes. Not a model of anything: a drill's replay always plays the recorded physics.
  *
+ * Each frame runs the app's own path: the viewer's `tick` (replay clock, frame blend, strip
+ * playhead) and `ReplayFramer.apply` (./replayView.ts: camera, framing, cones, car, sun), as the
+ * driving session does; then the WebGL draw.
+ *
  * URL parameters: `seconds=90` the length of the recording; `render=off` skips the WebGL draw
- * (everything else of the frame still runs: the replay clock, the frame blend, the car model, the
- * camera, the strip's playhead), so a headless browser on software WebGL, whose draw alone holds
- * it near 10 fps, can still measure what the replay itself costs. `#app` carries
- * `data-replay="ready"` once the first frame is done and `data-frame-ms`, the mean main-thread time
- * of a frame without the WebGL draw over the last `FRAME_WINDOW` frames; the viewer's root carries
- * `data-fps`.
+ * (everything else of the frame still runs), so a headless browser on software WebGL, whose draw
+ * alone holds it near 10 fps, can still measure what the replay itself costs. `#app` carries
+ * `data-replay="ready"` once the first frame is done, `data-frame-ms`, the mean main-thread time
+ * of a frame without the WebGL draw over the last `FRAME_WINDOW` frames, and `data-frame-ms-max`,
+ * the longest such frame since the page opened, after the first `WARMUP_FRAMES`; the viewer's root
+ * carries `data-fps`. The viewer's "Back to the results" button is hidden: there are no results.
  */
 
 import type { TelemetryMarker } from '../coach/telemetry';
@@ -23,6 +27,7 @@ import { tinyScenario } from '../scenarios/examples/tiny';
 import { buildRoadGeometry } from '../scenarios/geometry';
 import { ReplayViewer } from '../ui/replayViewer';
 import { CameraRig, frameAbovePanel } from './cameras';
+import { ReplayFramer, type ReplayScene } from './replayView';
 import { roadDriveState } from './devStream';
 import { SNAPSHOT_INTERVAL_S } from './interpolation';
 import { DEFAULT_QUALITY_PRESET, renderSettingsFor } from './quality';
@@ -32,12 +37,13 @@ import {
   applySceneSettings,
   createRenderer,
   createWinterScene,
-  focusSunOn,
 } from './scene';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
 /** Frames the frame-cost figure averages over. */
 const FRAME_WINDOW = 60;
+/** First frames left out of the longest-frame figure (shader and canvas set-up, first layout). */
+const WARMUP_FRAMES = 30;
 
 /** Default length of the synthetic recording, s. */
 export const DEV_REPLAY_SECONDS = 90;
@@ -62,12 +68,15 @@ export function devReplaySnapshots(seconds: number): VehicleState[] {
     s.input = { ...s.input, steer: 0.4 * weave, throttle: Math.max(0, Math.sin(t * 0.3)) };
     s.input.brake = Math.max(0, -Math.sin(t * 0.3));
     s.speed = 8 + 3 * Math.sin(t * 0.2);
+    s.velocity = { ...s.velocity, x: s.speed };
+    s.roadWheelAngle = 0.12 * weave;
     s.wheels[0].slipAngle = 0.05 * weave;
     s.wheels[1].slipAngle = 0.05 * weave;
     s.wheels[2].slipAngle = 0.03 * Math.sin(t * 0.9 - 0.4);
     s.wheels[3].slipAngle = 0.03 * Math.sin(t * 0.9 - 0.4);
     s.angularVelocity = { ...s.angularVelocity, z: 0.3 * Math.sin(t * 0.9 - 0.2) };
-    s.yawRateTarget = 0.3 * weave;
+    // ESC's capped target: the bicycle model's, held under 0.25 rad/s.
+    s.yawRateTarget = Math.max(-0.25, Math.min(0.25, 0.35 * weave));
     const pulse = (period: number, phase: number): boolean => (t + phase) % period < 1.2;
     s.aids = {
       abs: { ...s.aids.abs, active: s.input.brake > 0.5 && pulse(4, 0) },
@@ -125,17 +134,19 @@ export function startDevReplay(host: HTMLElement, search: string): void {
   car.setContactShadow(settings.contactShadow);
   const rig = new CameraRig(winter.camera, dims, 'chase');
 
-  let covered = 0;
+  const framer = new ReplayFramer();
   const resize = (): void => {
     const width = view.clientWidth || window.innerWidth;
     const height = view.clientHeight || window.innerHeight;
     renderer.setSize(width, height, false);
-    frameAbovePanel(winter.camera, width, height, covered);
+    frameAbovePanel(winter.camera, width, height, framer.coveredPx);
   };
+  const scene: ReplayScene = { rig, car, winter, objects: world.objects, reframe: resize };
   window.addEventListener('resize', resize);
   resize();
 
   const viewer = new ReplayViewer();
+  viewer.exit.hidden = true;
   view.append(viewer.root);
   viewer.open({
     title: `synthetic ${seconds} s drive`,
@@ -155,6 +166,8 @@ export function startDevReplay(host: HTMLElement, search: string): void {
 
   let lastS: number | undefined;
   const costs: number[] = [];
+  let frames = 0;
+  let longest = 0;
   const frame = (timeMs: number): void => {
     const began = performance.now();
     const nowS = timeMs / 1000;
@@ -162,18 +175,13 @@ export function startDevReplay(host: HTMLElement, search: string): void {
     lastS = nowS;
     const f = viewer.tick(dtS, timeMs);
     if (f) {
-      if (f.camera !== rig.mode) rig.setMode(f.camera);
-      if (f.jumped) rig.snap();
-      if (f.coveredPx !== covered) {
-        covered = f.coveredPx;
-        resize();
-      }
-      car.applyVehicleState(f.state);
-      focusSunOn(winter, f.state.position);
-      rig.update(f.state, dtS);
-      costs.push(performance.now() - began);
+      framer.apply(scene, f, dtS);
+      const cost = performance.now() - began;
+      costs.push(cost);
       if (costs.length > FRAME_WINDOW) costs.shift();
       host.dataset['frameMs'] = (costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(2);
+      if (++frames > WARMUP_FRAMES) longest = Math.max(longest, cost);
+      host.dataset['frameMsMax'] = longest.toFixed(2);
       if (draw) renderer.render(winter.scene, winter.camera);
       host.dataset['replay'] = 'ready';
     }

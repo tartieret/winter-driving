@@ -10,21 +10,30 @@
  * | Throttle, brake, 0..1   | `input.throttle`, `input.brake`                                 |
  * | Front, rear slip, rad   | mean of `wheels[0..1].slipAngle`, of `wheels[2..3].slipAngle`   |
  * | Yaw rate, rad/s (+left) | `angularVelocity.z`                                             |
- * | Yaw rate target, rad/s  | `yawRateTarget`: the model's own steady state (see below)       |
+ * | Yaw rate target, rad/s  | `bicycleYawRate` of `velocity.x` and `roadWheelAngle` (below)   |
+ * | ESC's target, rad/s     | `yawRateTarget` (below)                                         |
  * | ABS, TCS, ESC           | `aids.abs.active`, `aids.tcs.active`, `aids.esc.active`         |
  *
- * The yaw rate target is the one the car's model records each step (`VehicleState.yawRateTarget`,
- * src/physics/vehicle.ts): the linear bicycle model's steady state r = Vx·δ / (L + K·Vx²), with the
- * road-wheel angle δ, the wheelbase L and the understeer gradient K, capped at μ·g/|Vx| with ESC's
- * friction estimate, 0 below 1 m/s. It is the yaw rate ESC aims for, recorded whether ESC is on or
- * off, so the strip shows the same line the stability control acted on. The coach's skid detector
- * uses the uncapped form (src/coach/events.ts); the two differ only once the cap applies.
+ * The yaw rate target is the linear bicycle model's steady state r = Vx·δ / (L + K·Vx²)
+ * (`bicycleYawRate`, src/coach/events.ts), with the recorded forward speed Vx and road-wheel angle
+ * δ and the car's wheelbase L and understeer gradient K, 0 below 1 m/s: the yaw rate the driver's
+ * steering asks for. It is the target the coach's skid marker measures against (a front skid is a
+ * shortfall of more than 20 % against it), so in a front-wheel skid the actual yaw rate lies
+ * visibly under it, under the Skid marker.
  *
- * Nothing is computed from the physics here: every value is read from the record (W6).
+ * ESC's target is the one the car's model records each step (`VehicleState.yawRateTarget`,
+ * src/physics/vehicle.ts): the same steady state capped at μ·g/|Vx| with ESC's friction estimate,
+ * recorded whether ESC is on or off. At the limit that estimate falls toward the friction the
+ * tires find, so the capped target drops onto the yaw rate the car reaches: drawn alone it would
+ * hide the plough. The strip shows it as a second, fainter line.
+ *
+ * Nothing is simulated here: every value is read from the record, or is the bicycle model's
+ * formula of recorded values (W6).
  */
 
 import type { VehicleState } from '../physics/types';
-import type { CoachEvent } from './events';
+import type { VehicleParams } from '../physics/vehicles/params';
+import { bicycleModelOf, bicycleYawRate, type CoachEvent } from './events';
 
 /** One sample of a drill's reference input trace. */
 export interface ReferenceInputSample {
@@ -61,15 +70,25 @@ export interface TelemetryChannels {
   slipFront: Float32Array;
   slipRear: Float32Array;
   yawRate: Float32Array;
+  /** The bicycle model's uncapped target (the coach's). */
   yawRateTarget: Float32Array;
+  /** ESC's capped target, as recorded. */
+  yawRateTargetEsc: Float32Array;
   abs: Uint8Array;
   tcs: Uint8Array;
   esc: Uint8Array;
 }
 
-/** The telemetry channels of a run's snapshots (see the module doc). */
-export function telemetryChannels(snapshots: readonly VehicleState[]): TelemetryChannels {
+/**
+ * The telemetry channels of a run's snapshots (see the module doc), for the car `vehicle` (default
+ * the sedan, the only car of the MVP).
+ */
+export function telemetryChannels(
+  snapshots: readonly VehicleState[],
+  vehicle?: Readonly<VehicleParams>,
+): TelemetryChannels {
   const n = snapshots.length;
+  const model = bicycleModelOf(vehicle);
   const c: TelemetryChannels = {
     time: new Float64Array(n),
     speed: new Float32Array(n),
@@ -80,6 +99,7 @@ export function telemetryChannels(snapshots: readonly VehicleState[]): Telemetry
     slipRear: new Float32Array(n),
     yawRate: new Float32Array(n),
     yawRateTarget: new Float32Array(n),
+    yawRateTargetEsc: new Float32Array(n),
     abs: new Uint8Array(n),
     tcs: new Uint8Array(n),
     esc: new Uint8Array(n),
@@ -93,7 +113,13 @@ export function telemetryChannels(snapshots: readonly VehicleState[]): Telemetry
     c.slipFront[i] = (s.wheels[0].slipAngle + s.wheels[1].slipAngle) / 2;
     c.slipRear[i] = (s.wheels[2].slipAngle + s.wheels[3].slipAngle) / 2;
     c.yawRate[i] = s.angularVelocity.z;
-    c.yawRateTarget[i] = s.yawRateTarget;
+    c.yawRateTarget[i] = bicycleYawRate(
+      s.velocity.x,
+      s.roadWheelAngle,
+      model.wheelbase,
+      model.understeerGradient,
+    );
+    c.yawRateTargetEsc[i] = s.yawRateTarget;
     c.abs[i] = s.aids.abs.active ? 1 : 0;
     c.tcs[i] = s.aids.tcs.active ? 1 : 0;
     c.esc[i] = s.aids.esc.active ? 1 : 0;

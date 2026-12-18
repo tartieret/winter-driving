@@ -391,8 +391,10 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   });
 
   window.addEventListener('keydown', (event) => {
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const s = screenValue;
+    // Key repeat only steps the replay (a held arrow); every other key acts once.
+    if (event.repeat && s !== 'replay') return;
     if (ON_ROAD.has(s)) {
       if (event.code === 'KeyR') restart();
       else if (event.code === 'KeyC') {

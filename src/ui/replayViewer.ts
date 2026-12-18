@@ -14,8 +14,8 @@
  * on the root as `data-fps` (mean over the last `FPS_WINDOW` frames) for the Playwright check that
  * scrubbing stays smooth (tests/e2e/replay.spec.ts).
  *
- * Keys (`handleKey`): Space plays or pauses, the arrows move 1 s (0.1 s with Shift), C switches the
- * camera, Esc goes back (`onExit`).
+ * Keys (`handleKey`): Space plays or pauses, the arrows move 1 s (0.1 s with Shift) and keep
+ * stepping while held, C switches the camera, Esc goes back (`onExit`).
  */
 
 import type { ReferenceInputTrace, TelemetryMarker } from '../coach/telemetry';
@@ -46,6 +46,9 @@ export const DEFAULT_REPLAY_SPEED: ReplaySpeed = 1;
 /** Arrow key steps, s. */
 export const SEEK_STEP_S = 1;
 export const SEEK_FINE_STEP_S = 0.1;
+
+/** Keys that act again on each key repeat while held. */
+const REPEATING_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight']);
 
 /** Frames the `data-fps` figure averages over. */
 export const FPS_WINDOW = 60;
@@ -275,6 +278,8 @@ export class ReplayViewer {
   handleKey(event: KeyboardEvent): boolean {
     const p = this.playback;
     if (p === null) return false;
+    // A held arrow steps again with each key repeat; a held Space, C or Esc acts once.
+    if (event.repeat && !REPEATING_KEYS.has(event.code)) return true;
     // The focused control keeps its own keys (Space on a button, arrows on the scrubber).
     const target = event.target;
     const onControl =

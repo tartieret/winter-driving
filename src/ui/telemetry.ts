@@ -5,8 +5,9 @@
  *
  * Rows, top to bottom: speed (the driver's unit); steering (+left up) with the drill's reference
  * trace dashed when it has one; throttle and brake, with the reference dashed; front and rear slip
- * angle (degrees); yaw rate against its target (degrees per second); ABS, TCS and ESC activity as
- * bars. Signed rows share a zero line and scale to their largest value (at least a floor), so a
+ * angle (degrees); yaw rate against its target (degrees per second): the bicycle model's uncapped
+ * target, the one the Skid marker measures against, dashed, and ESC's capped target as a fainter
+ * dotted line; ABS, TCS and ESC activity as bars. Signed rows share a zero line and scale to their largest value (at least a floor), so a
  * calm run is not blown up to full height. The values come from `telemetryChannels`
  * (src/coach/telemetry.ts); this module only draws.
  *
@@ -36,8 +37,21 @@ import { speedInUnit, type SpeedUnit } from './units';
 const T = STRINGS.telemetry;
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** Height of the strip, CSS px. */
-export const TELEMETRY_HEIGHT_PX = 248;
+/** Height of the strip, CSS px, at the smallest supported view (1280x800) and at most. */
+export const TELEMETRY_HEIGHT_PX = 272;
+export const TELEMETRY_MAX_HEIGHT_PX = 380;
+/** Share of the view's height the strip takes between those two. */
+const TELEMETRY_HEIGHT_SHARE = 0.34;
+
+/**
+ * The strip's height for a view `viewHeight` CSS px tall: a third of it, from
+ * `TELEMETRY_HEIGHT_PX` (1280x800) to `TELEMETRY_MAX_HEIGHT_PX`, so a taller screen reads easier
+ * while the road keeps most of a short one.
+ */
+export function telemetryHeight(viewHeight: number): number {
+  const share = Math.round(viewHeight * TELEMETRY_HEIGHT_SHARE);
+  return Math.min(TELEMETRY_MAX_HEIGHT_PX, Math.max(TELEMETRY_HEIGHT_PX, share));
+}
 /** Left margin for the row labels, CSS px. */
 const LABEL_WIDTH_PX = 132;
 const RIGHT_PAD_PX = 10;
@@ -65,6 +79,7 @@ export const TELEMETRY_COLOURS = {
   rear: '#f2b705',
   yaw: '#e8eef5',
   target: '#c39bff',
+  escTarget: 'rgb(195 155 255 / 55%)',
   reference: 'rgb(255 255 255 / 60%)',
   abs: '#f2b705',
   tcs: '#8fd694',
@@ -76,15 +91,15 @@ export const TELEMETRY_COLOURS = {
 export function markerColour(marker: Pick<TelemetryMarker, 'kind' | 'correct'>): string {
   switch (marker.kind) {
     case 'skid':
-      return '#ff7a6b';
+      return '#ff3b30';
     case 'reaction':
       return marker.correct === false ? '#f2b705' : '#8fd694';
     case 'recovery':
-      return '#7fb2ff';
+      return '#4f7dff';
     case 'overcorrection':
       return '#ff4fa0';
     case 'pumping':
-      return '#f2b705';
+      return '#3fd4cf';
     case 'hit':
       return '#ffffff';
   }
@@ -94,12 +109,12 @@ type RowId = 'speed' | 'steer' | 'pedals' | 'slip' | 'yaw' | 'aids';
 
 /** Share of the rows' height each row gets. */
 const ROW_WEIGHTS: Readonly<Record<RowId, number>> = {
-  speed: 1,
+  speed: 0.8,
   steer: 1,
   pedals: 1,
-  slip: 1.2,
-  yaw: 1.2,
-  aids: 1.5,
+  slip: 1.4,
+  yaw: 1.4,
+  aids: 1.2,
 };
 const ROW_ORDER: readonly RowId[] = ['speed', 'steer', 'pedals', 'slip', 'yaw', 'aids'];
 
@@ -221,7 +236,7 @@ export class TelemetryStrip {
   resize(): void {
     const width = Math.max(1, Math.round(this.canvas.clientWidth || this.root.clientWidth || 1));
     this.widthPx = width;
-    this.heightPx = TELEMETRY_HEIGHT_PX;
+    this.heightPx = telemetryHeight(window.innerHeight);
     this.pixelRatio = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     for (const c of [this.canvas, this.traces]) {
       c.width = Math.round(width * this.pixelRatio);
@@ -255,11 +270,12 @@ export class TelemetryStrip {
   private buildLegend(): HTMLElement {
     const legend = document.createElement('p');
     legend.className = 'telemetry-legend';
-    const item = (colour: string, text: string, dashed = false): HTMLElement => {
+    const item = (colour: string, text: string, line: boolean | 'dotted' = false): HTMLElement => {
       const span = document.createElement('span');
       span.className = 'telemetry-key';
       const swatch = document.createElement('span');
-      swatch.className = dashed ? 'telemetry-swatch dashed' : 'telemetry-swatch';
+      const style = line === 'dotted' ? ' dotted' : line ? ' dashed' : '';
+      swatch.className = `telemetry-swatch${style}`;
       swatch.style.borderColor = colour;
       span.append(swatch, document.createTextNode(text));
       return span;
@@ -272,6 +288,7 @@ export class TelemetryStrip {
       item(C.rear, T.legend.rear),
       item(C.yaw, T.legend.yawRate),
       item(C.target, T.legend.yawTarget, true),
+      item(C.escTarget, T.legend.yawEscTarget, 'dotted'),
     );
     this.referenceKey = item(C.reference, T.legend.reference, true);
     legend.append(this.referenceKey);
@@ -339,13 +356,13 @@ export class TelemetryStrip {
       hi: number,
       colour: string,
       scale = 1,
-      dashed = false,
+      dashed: boolean | 'dotted' = false,
       times: ArrayLike<number> = c.time,
     ): void => {
       const y = (v: number): number => b.top + b.height - ((v * scale - lo) / (hi - lo)) * b.height;
       ctx.strokeStyle = colour;
       ctx.lineWidth = 1.5;
-      ctx.setLineDash(dashed ? [5, 4] : []);
+      ctx.setLineDash(dashed === 'dotted' ? [1.5, 3] : dashed ? [5, 4] : []);
       ctx.beginPath();
       for (let i = 0; i < values.length; i++) {
         const px = axis.x(times[i] as number);
@@ -420,9 +437,15 @@ export class TelemetryStrip {
 
     // Yaw rate against target, degrees per second.
     const yawBox = box('yaw');
-    const yawRange = symmetricRange(YAW_FLOOR_DEG_S / RAD_TO_DEG, c.yawRate, c.yawRateTarget);
+    const yawRange = symmetricRange(
+      YAW_FLOOR_DEG_S / RAD_TO_DEG,
+      c.yawRate,
+      c.yawRateTarget,
+      c.yawRateTargetEsc,
+    );
     zero(yawBox);
     label(yawBox, T.yaw, T.scale(yawRange * RAD_TO_DEG));
+    trace(yawBox, c.yawRateTargetEsc, -yawRange, yawRange, C.escTarget, 1, 'dotted');
     trace(yawBox, c.yawRateTarget, -yawRange, yawRange, C.target, 1, true);
     trace(yawBox, c.yawRate, -yawRange, yawRange, C.yaw);
 
