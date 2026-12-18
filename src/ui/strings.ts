@@ -4,8 +4,9 @@
  * write no literal text into the page: `src/ui/strings.test.ts` fails on a literal in a DOM write
  * outside this file.
  *
- * Text that depends on a value is a function. Coaching messages added here cite their source in a
- * comment next to the string (spec 8.5); none are here yet.
+ * Text that depends on a value is a function. Coaching messages (`STRINGS.coach`) cite their source
+ * in a comment next to the string (spec 8.5), and `COACH_MESSAGE_SOURCES` (src/coach/sources.ts)
+ * holds the same citations as data, checked by `src/coach/sources.test.ts`.
  *
  * Pure data, no DOM: safe to import from any module.
  */
@@ -274,5 +275,241 @@ export const STRINGS = {
     gear: (gear: string): string => `Gear ${gear}`,
     neutral: 'N',
     reverse: 'R',
+  },
+  /**
+   * Coaching text (spec 8.5; Product Rule 3; owner-review R34): drill prompts, post-run feedback
+   * and the end-of-session message. Every string follows the official technique and cites its
+   * source in a comment, quoting the source's own words; `COACH_MESSAGE_SOURCES`
+   * (src/coach/sources.ts) holds the same citations as data, with each source's address.
+   *
+   * A quote's dash is written "[dash]" (no em dash in the repository). Sources, by the ids of
+   * src/coach/sources.ts:
+   * - icbcLtds8: ICBC, Learn to Drive Smart, chapter 8 "Challenging conditions" (page numbers of
+   *   the PDF).
+   * - icbcTuneUp: ICBC, Tune-up for drivers.
+   * - icbcWinter: ICBC newsroom, winter driving, 2025-11-26.
+   * - tcEsc: Transport Canada, Electronic Stability Control.
+   * - cscAbs: Canada Safety Council, "Who has your back on the road this winter? II".
+   * - mpiSkid: Manitoba Public Insurance, Driver's Handbook, skid control.
+   */
+  coach: {
+    /**
+     * Shown before a drill and, as `cue`, while it runs (spec 8.1). Off in free drive
+     * (`drillPrompt`, src/coach/feedback.ts). Keyed like `STRINGS.drills.planned`.
+     */
+    drills: {
+      feelTheGrip: {
+        // icbcLtds8 p. 122: "Allow extra space margins (including more following distance)."
+        // icbcTuneUp p. 29: "In poor road or weather conditions, go to four." (seconds)
+        brief:
+          'Stop from the same speed on a dry road, then on packed snow, and compare where the car stops. On snow, allow extra space margins, including more following distance: four seconds in poor road or weather conditions.',
+        // icbcLtds8 p. 122: "Allow extra space margins (including more following distance)."
+        cue: 'Allow extra space.',
+      },
+      absStop: {
+        // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come
+        // to a complete stop." "Do not pump the brakes." "ABS which allows you to brake and steer
+        // at the same time". "Look and steer in the direction you want to go."
+        // cscAbs: "You will feel the brake pedal rapidly pulse back against your foot and may hear
+        // some mechanical noise."
+        brief:
+          'An obstacle appears: stop. Press down hard on the brake pedal, and hold it down until you come to a complete stop. Do not pump the brakes. You will feel the pedal pulse and may hear a mechanical noise: that is ABS working. ABS lets you brake and steer at the same time, so look and steer in the direction you want to go.',
+        // icbcLtds8 p. 116: "Press down hard ... and hold it down". "Do not pump the brakes."
+        cue: 'Press hard and hold. Do not pump.',
+      },
+      absOff: {
+        // icbcLtds8 p. 116 (without ABS): "Press down hard on the brake pedal, but not hard enough
+        // to lock the wheels." "Quickly release the brake and press hard again to regain control
+        // if you start to skid."
+        // icbcLtds8 p. 123: "Ease off the brakes and then re-apply them to maintain steering
+        // control".
+        brief:
+          'The same stop with ABS switched off. Press down hard on the brake pedal, but not hard enough to lock the wheels. Locked wheels do not steer: if the wheels lock, ease off the brakes and then re-apply them to maintain steering control.',
+        // icbcLtds8 p. 116: "but not hard enough to lock the wheels."
+        cue: 'Firm, but not hard enough to lock the wheels.',
+      },
+      hillStart: {
+        // icbcLtds8 p. 122: "Sudden starts can send a vehicle into a skid or cause the wheels to
+        // spin." "Accelerate gently."
+        // cscAbs: TCS "monitor the speed of your propulsion wheels"; "the system slows that wheel
+        // down to help it regain traction".
+        brief:
+          'Stop on the hill, then pull away. Accelerate gently: sudden starts can cause the wheels to spin. The TCS light shows when traction control slows a spinning wheel down to help it regain traction.',
+        // icbcLtds8 p. 122: "Accelerate gently."
+        cue: 'Accelerate gently.',
+      },
+      understeer: {
+        // icbcLtds8 p. 123: "Slow down before entering curves and corners."
+        // mpiSkid: "Take your foot off the accelerator or the brake." "Look and steer in the
+        // direction you would like to go."
+        // Concept, drill table (drill 5): "do not add more steering" (our wording, R34).
+        brief:
+          'The curve comes up a little too fast for packed snow. If the front of the car slides wide, take your foot off the accelerator or the brake, and look and steer in the direction you would like to go. Do not add more steering. Next time, slow down before entering curves and corners.',
+        // mpiSkid: "Take your foot off the accelerator or the brake." "Look and steer in the
+        // direction you would like to go."
+        cue: 'Ease off. Look and steer where you want to go.',
+      },
+      liftOff: {
+        // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
+        // icbcLtds8 p. 118: skids happen when drivers "go around a corner too fast".
+        // icbcLtds8 p. 117: "Ease off the accelerator, and look and steer smoothly in the
+        // direction you want to go." "Don't brake [dash] this will make the situation worse."
+        // Drill 6 runs with ESC off (#42), as drill 7 does.
+        brief:
+          'Stability control is off in this drill. Braking in a curve, or going around it too fast, can make the rear of the car skid. If the rear slides, ease off the accelerator, and look and steer smoothly in the direction you want to go. Do not brake: this will make the situation worse.',
+        // icbcLtds8 p. 117: "Ease off the accelerator" ... "Don't brake".
+        cue: 'Ease off. Do not brake. Look and steer where you want to go.',
+      },
+      overcorrection: {
+        // tcEsc: ESC "brakes the outer front wheel to counter the drift".
+        // icbcLtds8 p. 117: "steer smoothly in the direction you want to go." "You may need to
+        // repeat Steps 2 and 3 until you regain control."
+        // mpiSkid: "As the vehicle straightens out (assuming the brakes haven't locked)" straighten
+        // the front wheels "to prevent a skid in the opposite direction."
+        brief:
+          'Stability control is off in this drill, so no wheel is braked for you. When the rear slides, look and steer smoothly in the direction you want to go. As the car straightens out, straighten the front wheels to prevent a skid in the opposite direction. You may need to repeat this until you regain control.',
+        // mpiSkid: straighten the front wheels as the vehicle straightens out.
+        cue: 'Straighten the wheels as the car straightens.',
+      },
+    },
+
+    /** Post-run feedback on what the coach saw (spec 8.2 events), `feedbackLines`. */
+    events: {
+      // Fires on a curve taken too fast and on steered locked front wheels (drill 3), so it names
+      // both causes and leaves "slow down" to the prevention line. Drill 2 (press and hold with
+      // ABS) gets `frontSkidAbsStop` instead.
+      // icbcLtds8 p. 118: skids happen when drivers "go around a corner too fast".
+      // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
+      // "braking hard while steering uses up the grip" is our wording (R34).
+      frontSkid:
+        'The front tires slid, and the car went straighter than you steered: they had no grip left to turn. Going around a corner too fast, or braking hard while steering, uses up the grip.',
+      // The front skid of a drill that teaches press and hold with ABS (drill 2): braking hard
+      // while steering is what the drill asks for, so the line does not blame it.
+      // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come to
+      // a complete stop." "ABS which allows you to brake and steer at the same time". "Look and
+      // steer in the direction you want to go."
+      frontSkidAbsStop:
+        'The front tires slid during the stop, and the car went straighter than you steered. With ABS, press down hard on the brake pedal and hold it down: ABS lets you brake and steer at the same time, so look and steer in the direction you want to go.',
+      // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
+      // mpiSkid: "Driving too fast often results in skidding, regardless of weather conditions."
+      rearSkid:
+        'The rear of the car skidded. Braking in a curve, or driving too fast for the grip, often results in skidding.',
+      // icbcLtds8 p. 117: "Once you've regained control, continue driving with caution."
+      recovered:
+        'You regained control. Once you have regained control, continue driving with caution.',
+      // mpiSkid: "As the vehicle straightens out (assuming the brakes haven't locked)" straighten
+      // the front wheels "to prevent a skid in the opposite direction."
+      overcorrection:
+        'The car skidded the other way: an overcorrection. As the car straightens out, straighten the front wheels to prevent a skid in the opposite direction.',
+      // icbcLtds8 p. 116: "Do not pump the brakes because this turns the system off." "Press down
+      // hard on the brake pedal, and hold it down until you come to a complete stop."
+      // cscAbs: "DO NOT lift your foot from the brake or pump the pedal."
+      pumping:
+        'You let the brake off and pressed it again during the ABS stop. Do not pump the brakes: press down hard on the brake pedal, and hold it down until you come to a complete stop.',
+    },
+
+    /**
+     * Post-run feedback per technique check that lost marks (spec 8.4, owner-review R2 and R30),
+     * keyed by `TechniqueCheckId`. Worded as what to do, so it also reads right when the driver
+     * never did the action the drill teaches.
+     */
+    checks: {
+      // icbcLtds8 p. 116 (without ABS): "Press down hard on the brake pedal, but not hard enough
+      // to lock the wheels."
+      // icbcLtds8 p. 122: "Lack of traction causes the wheels ... to lock when braking."
+      progressiveBraking:
+        'Brake progressively: on snow, lack of traction makes the wheels lock when braking. Press firmly, but not hard enough to lock the wheels.',
+      // icbcLtds8 p. 122: "Accelerate gently." "Sudden starts can send a vehicle into a skid or
+      // cause the wheels to spin."
+      gentleThrottle:
+        'Accelerate gently. Sudden starts can send a vehicle into a skid or cause the wheels to spin.',
+      // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come to
+      // a complete stop."
+      // cscAbs: "DO NOT lift your foot from the brake or pump the pedal."
+      pressAndHoldWithAbs:
+        'With ABS, press down hard on the brake pedal, and hold it down until you come to a complete stop. Do not lift your foot from the brake.',
+      // Same text as the pumping event: the feedback shows one of the two.
+      // icbcLtds8 p. 116: "Do not pump the brakes"; cscAbs: "DO NOT ... pump the pedal."
+      noAbsPumping:
+        'Do not pump the brakes with ABS: press down hard on the brake pedal, and hold it down until you come to a complete stop.',
+      // icbcLtds8 p. 116: "ABS which allows you to brake and steer at the same time". "Look and
+      // steer in the direction you want to go."
+      steerAroundObstacle:
+        'ABS lets you brake and steer at the same time: keep the brake down, and look and steer in the direction you want to go, around the obstacle.',
+      // icbcLtds8 p. 123: "Ease off the brakes and then re-apply them to maintain steering
+      // control". ABS off only (drill 3).
+      releaseLockedBrakesToSteer:
+        'The front wheels locked, and locked wheels do not steer. Without ABS, ease off the brakes and then re-apply them to maintain steering control.',
+      // mpiSkid: "Take your foot off the accelerator or the brake."
+      // Not scored for a skid under an ABS stop (src/coach/score.ts), so it never contradicts
+      // "press and hold".
+      easeOffInSkid: 'In a skid, take your foot off the accelerator or the brake.',
+      // mpiSkid: "Take your foot off the accelerator or the brake." "Look and steer in the
+      // direction you would like to go."
+      // Concept, drill table (drill 5): "do not add more steering" (our wording, R34).
+      noAddedLockInUndersteer:
+        'When the front tires slide, do not add more steering. Take your foot off the accelerator or the brake, and look and steer in the direction you would like to go.',
+      // icbcLtds8 p. 117: "Don't brake [dash] this will make the situation worse."
+      brakeReleasedInRearSkid:
+        'When the rear of the car skids, do not brake: this will make the situation worse. Take your foot off the brake.',
+      // icbcLtds8 p. 117: "look and steer smoothly in the direction you want to go."
+      steerTowardIntendedPath:
+        'When the rear of the car skids, look and steer smoothly in the direction you want to go.',
+      // mpiSkid: "As the vehicle straightens out (assuming the brakes haven't locked)" straighten
+      // the front wheels "to prevent a skid in the opposite direction."
+      straightenAsCarRecovers:
+        'As the car straightens out, straighten the front wheels to prevent a skid in the opposite direction.',
+    },
+
+    /** Post-run feedback per score component that lost marks (spec 8.4), `feedbackLines`. */
+    components: {
+      // icbcLtds8 p. 117: "In slippery conditions, slow down."
+      // mpiSkid: "Driving too fast often results in skidding, regardless of weather conditions."
+      prevention:
+        'You were faster than the safe speed for this road. In slippery conditions, slow down: driving too fast often results in skidding.',
+      // icbcLtds8 p. 117: "Ease off the accelerator, and look and steer smoothly in the direction
+      // you want to go." "As soon as" is our wording (R34).
+      reactionTime:
+        'Your correction came late. As soon as you feel the car slide, ease off, and look and steer smoothly in the direction you want to go.',
+      // mpiSkid: "don't accelerate, brake or change direction quickly."
+      // icbcLtds8 p. 123: "Use a gentle, smooth steering motion."
+      smoothness:
+        'Your steering or pedals moved quickly or back and forth. Do not accelerate, brake or change direction quickly: use a gentle, smooth steering motion.',
+      // icbcLtds8 p. 123: "Slow down before entering curves and corners."
+      // icbcLtds8 p. 122: "Allow extra space margins (including more following distance)."
+      failed:
+        'The run ended off the road or in a collision. Slow down before entering curves and corners, and allow extra space margins.',
+      // icbcLtds8 p. 122: "It can take you 10 times the normal braking distance to stop on ice."
+      // "Allow extra space margins (including more following distance)."
+      stoppingDistance:
+        'You needed more distance to stop than this drill allows. On ice it can take 10 times the normal braking distance to stop: allow extra space margins.',
+    },
+
+    // icbcLtds8 p. 117: "In slippery conditions, slow down." "Once you've regained control,
+    // continue driving with caution."
+    allGood: 'Nothing to correct in this run. On a real road, in slippery conditions, slow down.',
+
+    /** End of a practice session (concept, risks: overconfidence after practice). */
+    endOfSession: {
+      // icbcWinter: winter driving advice for drivers (the lines below).
+      title: 'Before you drive in winter',
+      // icbcWinter: "Slow down, increase your following distance, and avoid sudden movements."
+      // "check drivebc.ca for road conditions and potential road closures along your route."
+      // Concept, principles: "points people to real skid-control courses" (Product Rule 6).
+      // The first sentence of the first line is our wording (R34, Product Rule 6).
+      lines: [
+        'This simulator is a practice aid, not driving instruction. On a real winter road, slow down, increase your following distance, and avoid sudden movements.',
+        'Check drivebc.ca for road conditions and potential road closures along your route.',
+        'Read ICBC winter driving tips, and take a skid-control course to feel a real slide.',
+      ],
+      // icbcWinter (related links): ICBC winter driving page.
+      icbcLabel: 'ICBC winter driving tips',
+      // icbcWinter (related links): the page's address.
+      icbcUrl: 'https://www.icbc.com/road-safety/safety-and-road-conditions/winter-driving',
+      // icbcWinter: "check drivebc.ca for road conditions".
+      driveBcLabel: 'DriveBC road conditions',
+      // icbcWinter: "check drivebc.ca".
+      driveBcUrl: 'https://www.drivebc.ca/',
+    },
   },
 } as const;

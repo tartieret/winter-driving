@@ -27,7 +27,9 @@
  *
  * Skid checks, per skid of the kind the check is about (full marks when there is none):
  *
- * - `easeOffInSkid` (every skid): the first reaction pressed no pedal harder, and each pedal in use
+ * - `easeOffInSkid` (every skid, except, in a drill that also scores `pressAndHoldWithAbs`, one
+ *   that starts under an ABS stop: ABS on and the brake at `brakeApplied` or more at onset, where
+ *   that drill's technique is press and hold): the first reaction pressed no pedal harder, and each pedal in use
  *   at onset was eased off during the skid. Pedals held but not pressed harder, or a wrong first
  *   move that the driver then put right (a correct reaction followed), earn `correctedCredit`.
  * - `noAddedLockInUndersteer` (front skids): the first reaction added no steering lock toward the
@@ -362,6 +364,8 @@ interface Run {
   c: ScoringCalibration;
   t: CoachEventThresholds;
   dt: number;
+  /** The drill scores `pressAndHoldWithAbs`: its technique under an ABS stop is press and hold. */
+  scoresPressAndHold: boolean;
 }
 
 /** First correct reaction of a skid (the first one when correct, else the later correct one). */
@@ -403,11 +407,23 @@ function perSkid(
   return list.reduce((sum, s) => sum + score(s), 0) / list.length;
 }
 
+/**
+ * A skid that starts under an ABS stop (ABS on, brake at `brakeApplied` or more) in a drill that
+ * scores `pressAndHoldWithAbs`: the technique the drill teaches there is press and hold, so
+ * `easeOffInSkid` does not judge it. In any other drill (a braked skid in a curve, say) ABS being
+ * on is no reason to keep the brake on, and the check still judges the skid.
+ */
+function underAbsStop(run: Run, skid: SkidSpan): boolean {
+  if (!run.scoresPressAndHold) return false;
+  const k = Math.max(1, Math.min(skid.onset.step, run.inputs.steps));
+  return run.inputs.abs[k] === 1 && inputAtOnset(run, skid).brake >= run.t.brakeApplied;
+}
+
 function easeOffInSkid(run: Run): number | null {
   const { c, t } = run;
   return perSkid(
     run,
-    () => true,
+    (skid) => !underAbsStop(run, skid),
     (skid) => {
       const first = firstReaction(skid);
       const wrongFirst =
@@ -827,6 +843,7 @@ export function scoreRun(
     c,
     t,
     dt: record.header.physicsStep,
+    scoresPressAndHold: hooks.techniqueChecks.includes('pressAndHoldWithAbs'),
   };
 
   const checks = hooks.techniqueChecks.map((id) => {
