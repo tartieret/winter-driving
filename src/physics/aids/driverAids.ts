@@ -28,6 +28,7 @@
 import type { AidsState } from '../types';
 import type { VehicleParams } from '../vehicles/params';
 import { Abs, NO_SLIP_LIMIT } from './abs';
+import { Esc } from './esc';
 import {
   clearAbsActivity,
   clearEscActivity,
@@ -204,6 +205,6 @@ export function createDriverAids(
 ): CompositeDriverAids {
   return new CompositeDriverAids(params, {
     tcs: slots.tcs ?? NO_BRAKE_AID,
-    esc: slots.esc ?? NO_BRAKE_AID,
+    esc: slots.esc ?? new Esc(params),
   });
 }
