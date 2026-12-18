@@ -292,8 +292,8 @@ sources"); the wording below is the lead's, pending owner review (`docs/owner-re
 
 - **Decided:** spec 11's V8 read "throttle lifted in 0.1 s or brake 0.3 applied: body slip angle
   exceeds 5° within 2 s", with thresholds derived, not sourced. With the sourced snow tire
-  (Shoop and Coutermarsh, SAE 2006-01-1627) the lift alone moves the body slip by tenths of a
-  degree and a brake application by 1 to 7°, not monotonic in the pedal. No published lift-off
+  (Shoop and Coutermarsh, SAE 2006-01-1627) the lift alone moves the body slip by about a
+  tenth of a degree and a brake application by 1 to 7°, not monotonic in the pedal. No published lift-off
   or brake-in-turn measurement on packed snow was found. V8 now asserts the direction ISO 9816
   defines and measures, not a magnitude:
   - **Lift alone** (ISO 9816 power-off in a turn, adapted to packed snow: the standard runs on a
@@ -308,7 +308,8 @@ sources"); the wording below is the lead's, pending owner review (`docs/owner-re
   - **Lift with brake 0.2 to 0.5** (ISO 7975 braking in a turn): the largest tail-out body slip
     over ISO's 2 s observation period is larger than with the lift alone.
   - Basis: engine braking on snow decelerates the car by about 0.05 g, so the load moved onto the
-    front axle (m·a·h/L) is small; braking moves more. ICBC (Learn to Drive Smart, chapter 8)
+    front axle (m·a·h/L) is small; braking moves more, and the rear brakes also use up the
+    rear tires' grip (combined slip). ICBC (Learn to Drive Smart, chapter 8)
     lists braking while steering and changing speed too suddenly among the causes of a skid.
 - **V9** keeps its figures (under 3°, outer front brake) on V8's braked run at 0.3.
 - **Drill 6 (#42):** a gentle lift on snow does not step the tail out with this tire. The drill
