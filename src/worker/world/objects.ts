@@ -22,7 +22,7 @@ import type { ScenarioObject } from '../../scenarios/types';
 export const CONE_SIZE = { height: 0.71, baseRadius: 0.18 } as const;
 
 /**
- * Mass of a highway cone, kg (estimate, calibration; owner-review R20): 28 in cones weigh about
+ * Mass of a highway cone, kg (estimate, calibration; owner-review R22): 28 in cones weigh about
  * 3 to 4.5 kg with their weighted base. A car knocks a cone away; it does not stop on one.
  */
 export const CONE_MASS = 4.5;
@@ -118,7 +118,7 @@ export function objectShapes(object: ScenarioObject, geometry: RoadGeometry): Ob
     case 'guardRail': {
       // Past the paved edge the rail stands on the road's plane extended, not on the terrain (the
       // snowbank rises there). The car's body meets it there too (#19); the renderer should draw
-      // it on the same plane (docs/owner-review.md, R13 and R20).
+      // it on the same plane (docs/owner-review.md, R13 and R22).
       const span = object.stationEnd - object.stationStart;
       const pieces = Math.max(1, Math.ceil(span / GUARD_RAIL_PIECE));
       const shapes: ObjectShape[] = [];

@@ -13,9 +13,11 @@
  * at `start` or `resume` is the simulation's time then, and time the clock drops while catching
  * up moves the mapping on). The same input samples then give the same steps whatever the frame
  * rate that delivered them and whatever the timer's rhythm, as long as each arrives before its
- * step runs. One that arrives later is applied from the next step, never retroactively, and
- * counted (`lateInputCount`, and a `lateInputs` run event at the end of the run). Without the main
- * thread's `timeOriginMs` (an older main thread), the latest input applies from the next step.
+ * step runs. An input is never due later than its arrival plus the latency, so a wrong time
+ * origin cannot freeze the controls. One that arrives later is applied from the next step, never
+ * retroactively, and counted (`lateInputCount`, and a `lateInputs` run event at the end of the
+ * run). Without the main thread's `timeOriginMs` (an older main thread), the latest input applies
+ * from the next step.
  *
  * Each step, in order:
  * 1. Take the queued inputs due at this step, and record the applied input (quantised as the
@@ -110,12 +112,13 @@ export function timeLimitMonitor(scenario: Scenario): RunMonitor {
 export const RECORD_LIMIT_REASON = 'recordLimit';
 
 /**
- * Fixed delay from an input's sampling to the simulation time it is applied at, ms (W16). It covers
- * the slowest frame rate the app supports (spec 10: 30 fps, a frame of 33.3 ms), because the main
- * thread posts the samples of a frame at the end of it, plus a few ms for the message's delivery
- * and frame jitter. An input that takes longer is applied late (see the module doc).
+ * Fixed delay from an input's sampling to the simulation time it is applied at, ms (W16). The app
+ * posts one sample per frame, in the same callback that takes it, so a sample only needs to cross
+ * to the worker and wait for its next timer tick: two worker timer periods (browsers clamp nested
+ * timers to about 4 ms). An input that takes longer is applied late (see the module doc). A
+ * sampler that batches the samples of a frame needs one frame more (V13 runs that case with 40 ms).
  */
-export const INPUT_LATENCY_MS = 40;
+export const INPUT_LATENCY_MS = 8;
 
 export interface PhysicsLoopOptions {
   /** Wall-clock time, ms (`performance.now` in the worker). */
@@ -416,7 +419,12 @@ export class PhysicsLoop {
       return;
     }
     const latency = this.options.inputLatencyMs ?? INPUT_LATENCY_MS;
-    const dueWallMs = sampledAtMs + this.mainToWorkerMs + latency;
+    // A genuine input is never due later than its arrival plus the latency: the bound keeps a wrong
+    // time origin (or a coarse, fingerprint-resistant clock) from holding the driver's inputs back.
+    const dueWallMs = Math.min(
+      sampledAtMs + this.mainToWorkerMs + latency,
+      this.options.now() + latency,
+    );
     // Keep the order of the due times; one due with a queued one comes after it and wins.
     let i = this.pending.length;
     while (i > 0 && ((this.pending[i - 1] as QueuedInput).dueWallMs ?? -Infinity) > dueWallMs) i--;

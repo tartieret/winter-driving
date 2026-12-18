@@ -177,10 +177,20 @@ describe('V13: the same input samples delivered at 30 fps and at 144 fps give th
   // the delivery differs)"); Product Rule 4; docs/decisions.md, W16. The driver's input is
   // continuous (`scriptedDrive`), sampled at 240 Hz on the main thread whatever the frame rate.
   // Each frame posts every sample taken since the last frame, each with its own `sampledAtMs`, and
-  // the worker applies each at that time plus `INPUT_LATENCY_MS`. The 30 fps run also has an
+  // the worker applies each at that time plus `V13_SAMPLER_LATENCY_MS`. The 30 fps run also has an
   // irregular worker timer with stalls of up to 33 ms; the 144 fps run a regular 4 ms timer.
+  // This tests the worker's delivery path. The app's own input layer still samples once per frame
+  // (with `INPUT_LATENCY_MS`), so V13 does not show that the input layer is frame-rate independent
+  // (W16, owner-review R25).
   const SECONDS = 30;
   const SAMPLE_HZ = 240;
+  /**
+   * Input latency for a sampler that batches a frame's samples, ms: the slowest frame rate the app
+   * supports (spec 10: 30 fps, 33.3 ms) plus delivery and jitter. The parameter for the future
+   * frame-rate-independent input sampler (W16); the app's default is `INPUT_LATENCY_MS`.
+   */
+  const V13_SAMPLER_LATENCY_MS = 40;
+  const sampler = { loop: { inputLatencyMs: V13_SAMPLER_LATENCY_MS } };
   const TOLERANCE = 0.01;
 
   let gap: ReturnType<typeof maxPositionDeviation>;
@@ -192,18 +202,20 @@ describe('V13: the same input samples delivered at 30 fps and at 144 fps give th
       fps: 30,
       sampleHz: SAMPLE_HZ,
       tickRhythm: IRREGULAR_TICKS,
+      ...sampler,
     });
     const at144 = await runThroughLoop({
       scenario: drivePadScenario(),
       seconds: SECONDS,
       fps: 144,
       sampleHz: SAMPLE_HZ,
+      ...sampler,
     });
     gap = maxPositionDeviation(at30.positions, at144.positions);
     late = { at30: at30.lateInputs, at144: at144.lateInputs };
     process.stdout.write(
       `V13: the same ${SAMPLE_HZ} Hz samples at 30 fps (irregular timer) and 144 fps, input ` +
-        `latency ${INPUT_LATENCY_MS} ms: largest gap ${(gap.max * 100).toFixed(1)} cm at ` +
+        `latency ${V13_SAMPLER_LATENCY_MS} ms: largest gap ${(gap.max * 100).toFixed(1)} cm at ` +
         `${(gap.atStep / 1000).toFixed(2)} s (target 1 cm), late inputs ${late.at30} and ` +
         `${late.at144}\n`,
     );
@@ -221,10 +233,11 @@ describe('V13: the same input samples delivered at 30 fps and at 144 fps give th
   });
 
   it('shows what V13 does not cover: other samples, a short latency, a time shift', async () => {
-    // Information, not targets (docs/owner-review.md, R22).
+    // Information, not targets (docs/owner-review.md, R25).
     const lines: string[] = [];
-    // 1. One sample per frame, at the frame's time (the app shell today): 30 fps takes other
-    //    samples than 144 fps, and the run differs. The loop applies each exactly at its time.
+    // 1. One sample per frame, at the frame's time, with the app's `INPUT_LATENCY_MS` (the app
+    //    shell today): 30 fps takes other samples than 144 fps, and the run differs. The loop
+    //    applies each exactly at its time.
     const single = new Map<number, Awaited<ReturnType<typeof runThroughLoop>>>();
     for (const fps of [30, 144]) {
       single.set(

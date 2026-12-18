@@ -820,10 +820,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants there; `src/physics/aids/esc.test.ts` and
   `tests/validation/stabilityControl.test.ts` check each behaviour.
 
-### R20. Collisions: the car's body box, bounce and friction, cones knocked away
+### R22. Collisions: the car's body box, bounce and friction, cones knocked away
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #19 ·
-**PR:** see the issue
+**PR:** #97
 
 - **Decided:**
   - **The car's body is one box** 4.70 m long, 1.80 m wide, from the sills 0.22 m above the road to
@@ -857,7 +857,109 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants there; `collision.test.ts` and `carCollisions.test.ts`
   check each behaviour.
 
-### R22. V13: the same input samples at 30 and 144 fps, inputs applied at their timestamp
+### R24. Braking validation: the sliding-tire blend, and no change to μ0 or the ABS
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #22 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Sliding-tire blend** (W15): the force direction turns from the normalised split to the slide
+    direction between s = 1 (the peak) and s = 2 (`FULL_SLIDE_SLIP_NORM`), linearly. A locked
+    wheel sits at s = 3.2 on snow and 5.6 on dry, so it is fully along its slide.
+  - **No calibration of μ0 or of the ABS.** With the tire change, V1 to V5 pass with the merged
+    values (`tests/validation/braking.test.ts`, at 1 ms): V1 dry 100 to 0 km/h 44.58 m (42 to 48;
+    Auto Bild 43.0 to 46.4); V2 snow 50 to 0 km/h 27.79 m (27 to 33); V3 ratio 2.34 (2 to 3.5);
+    V4 0.0° (under 3°); V5 35.4° and 5.7 m toward the steering (over 15°). The tire change moves
+    none of V1 to V3 (straight stops have no slip angle).
+  - **Stop measured from the pedal (R17 kept).** Auto Bild does not say where its measurement
+    starts, so no source moves the start point.
+- **Alternatives:**
+  - **Snow μ0 0.36 or 0.37** (the low end of Svendenius's 0.36 to 0.41), which puts V2 inside Auto
+    Bild's measured 29.1 to 30.9 m (29.30 m at 0.36, 28.62 m at 0.37). Not taken: V2's spec range
+    is met at 0.38, and the lower value breaks merged tests of other issues: at 0.36 the lift-off
+    run no longer wakes ESC (V8 and V9), a locked-wheel brake test and TCS's gentle launch fail;
+    at 0.37 ESC makes the lift-off slip larger, not smaller. That is a calibration of ESC (#17)
+    and TCS (#16) as much as of the tire, for the owner or a follow-up issue.
+  - **A less efficient ABS** to lengthen V2 (the ABS runs at about 92 % of the peak on snow): it
+    would make the model's ABS worse than a real one to hit a number, so no.
+- **Why:** the spec targets are met without tuning; a value is tuned only when a target needs it.
+- **Measured shifts in other tests** from the tire change: the lift-off run on snow (V8 and V9
+  manoeuvre, `stabilityControl.test.ts`) now reaches 6.10° of body slip with ESC off (was 4.44°;
+  V8 wants over 5°, so V8 is now met) and 5.93° with ESC on (was 3.92°; V9 wants under 3°, still
+  not asserted), with ESC braking the outer front wheel for 1.25 s (was 0.27 s). Sine with dwell:
+  the braking times move by up to 0.3 s, the criteria still hold. The ABS-off straight stops and
+  V10 do not move.
+- **Where:** `src/physics/tire.ts`, `tests/validation/braking.test.ts`, W15.
+- **To reverse:** set `FULL_SLIDE_SLIP_NORM` very large (the old split everywhere), or change it;
+  `tire.test.ts` and `braking.test.ts` (V4) show the effect.
+
+### R23. Coach events: thresholds and how the spec's definitions are read
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #45
+
+- **Decided:** the five events of spec 8.2 use the spec's figures (front axle friction use 0.95 and
+  a yaw rate 20 % short of the target; body slip 4° and growing; recovery under 2° with both axles
+  under 0.9; overcorrection within 3 s; pumping within 2 s), plus these values the spec does not
+  set:
+  - a front-wheel skid needs a yaw rate target of at least 0.05 rad/s (about 3°/s), so a
+    straight-line stop on locked wheels is not a skid; no skid starts under 3 m/s;
+  - the front axle also counts as saturated when a front wheel's normalised combined slip
+    (computed from its recorded slip ratio, slip angle and surface) is 1 or more: friction use
+    falls past the peak (about 0.91 for a locked wheel on dry asphalt, 0.95 on packed snow), so
+    0.95 alone misses a locked front on dry asphalt and only just catches one on snow;
+  - the yaw rate target is the coach's own linear bicycle model, r = Vx·δ / (L + K·Vx²), from the
+    recorded forward speed and road-wheel angle and the car's wheelbase and understeer gradient
+    (as in R15), without the cap at ESC's friction estimate that `VehicleState.yawRateTarget`
+    carries: with the cap, a front-wheel skid would only be found with ESC off;
+  - a rear-wheel skid needs the car moving forward ("growing" means larger than at the previous
+    60 Hz snapshot);
+  - a reaction is the first change after onset of more than 0.02 of steering travel (about 10° of
+    steering wheel) or 0.1 of a pedal, compared with the input held at onset; by default it is
+    correct when nothing moved the wrong way (no pedal pressed harder, no steering toward the
+    skid), and a drill may give its own rule (spec 8.4);
+  - an input already moving at onset (changed within the last 0.05 s: a keyboard ramp, a wheel
+    being turned) is not the reaction for up to 0.7 s after onset, a driver's reaction time:
+    within it, that channel is measured from the moment it stops (no change for 0.05 s) or
+    reverses (from its value before the reversal), so a ramp that ends within that time is
+    not "adding lock" and letting go of the turn key is the reaction. A motion still going the same
+    way at 0.7 s is measured from its value then, so going on turning into an understeer (a turn
+    key held to full lock, a wheel still being turned in) or pressing a pedal further reads as a
+    wrong reaction, as spec 8.4 ("no added lock in understeer") and ICBC Learn to Drive Smart
+    (straighten the wheels in a front-wheel skid) ask. 0.7 s is the brake reaction time of an
+    alert driver to an expected signal, about 0.5 s to notice plus 0.2 s to move (Green, "How long does it take
+    to stop?", Transportation Human Factors 2(3), 2000; about 1.25 s when unexpected, 1.5 s when
+    surprised), so the coach does not blame the fastest driver for a motion they could not yet
+    have stopped. The
+    price: a driver who needs longer to notice the skid is told they added lock;
+  - after a wrong first reaction the coach also reports the first correct one (spec 8.4, "skid
+    onset to first correct input"), with the baselines taken again the same way but without the
+    0.7 s limit (the rest of a wrong motion is measured from where it stops or reverses); a skid
+    has at most these two reaction events;
+  - not detected yet (follow-up): a front-wheel skid that turns into a rear-wheel skid on the
+    same side stays one front skid, and two front skids in opposite turns within 3 s (an evasive
+    lane change that understeers twice) count as an overcorrection;
+  - a skid that swings to the other side without passing the recovery thresholds (a fishtail)
+    counts as an overcorrection with 0 s since recovery;
+  - pumping is the brake released (pedal at or under 0.1) and reapplied (at or over 0.3) at least
+    twice within 2 s, with ABS switched on and active within the last 2 s, above 3 m/s; one event
+    per two reapplications. Pumping with ABS off is not flagged (it is the technique without ABS).
+- **Alternatives:** recovery required before any overcorrection, as the spec reads literally
+  (misses the most common overcorrection, the fishtail, where the axles stay saturated as the tail
+  swings across); a reaction threshold of 0.01 of steering (too close to keyboard ramp noise);
+  counting reapplications at any brake pressure (a driver modulating gently would read as pumping);
+  reading `VehicleState.yawRateTarget` (ties the coach to ESC's state); measuring every reaction
+  from the input held at onset (a keyboard ramp reads as a wrong reaction 15 ms after onset);
+  excusing a motion under way at onset for as long as it goes on (the coach then rewards a driver
+  who keeps turning into an understeer); a grace of 0.5 s (Green's noticing time alone: blames
+  the fastest driver for the 0.2 s it takes to move the hand); a grace of 1.25 s or 1.5 s (Green's
+  unexpected and surprise cases: lets most of a wrong turn-in go unscored).
+- **Why:** each value keeps a quiet drive, a straight ABS stop and a press-and-hold free of events,
+  and finds the model's own skids (tests in `tests/validation/coachEvents.test.ts`).
+- **Where:** `src/coach/events.ts` (`COACH_EVENT_THRESHOLDS`, `classifyReaction`).
+- **To reverse:** change the constants or the rule there; `src/coach/events.test.ts` checks each
+  threshold with a positive and a negative case.
+
+### R25. V13: the same input samples at 30 and 144 fps, inputs applied at their timestamp
 
 **Status:** Decided by the lead (option 1), pending owner review · **Date:** 2026-12-18 ·
 **Issue:** #25 · **PR:** #99
@@ -865,32 +967,34 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Decided (W16):** V13 (spec 11) compares runs fed the same input samples, delivered at 30 and at
   144 fps, within the unchanged 1 cm. The worker applies each input at its sampling time
   (`sampledAtMs`, converted with the main thread's time origin, a new optional field of `init`)
-  plus a fixed input latency of 40 ms, mapped onto simulation time. A late input applies from the
-  next step and is counted (a `lateInputs` run event). On the V13 drive, with the driver sampled at
-  240 Hz and each frame posting every sample taken since the last one, 30 fps with an irregular
-  worker timer (stalls up to 33 ms) and 144 fps give the same run bit for bit (gap 0.0 cm, no late
-  input). V11 still passes, through the loop and in re-simulation.
-- **Latency cost:** 40 ms more between the driver's input and the car, at every frame rate.
-  It is needed because a frame posts its samples at its end: at 30 fps a sample waits up to 33 ms.
-  With a 4 ms latency (the lead's first estimate, one worker timer period) 71 % of the 30 fps
-  samples are late and the runs differ by 45.7 cm. The latency would drop to about 4 ms if the
-  input layer sampled and posted on its own timer instead of in the frame loop.
-- **Not covered by V13 (printed by the test, as information):** one sample per frame, as the app
-  shell does today, still gives 30 fps other samples than 144 fps (69.3 cm apart); the same input
-  1 ms later moves the drive by 1.9 cm.
+  plus a fixed input latency, mapped onto simulation time, and never later than its arrival plus
+  that latency. A late input applies from the next step and is counted (a `lateInputs` run event).
+  On the V13 drive, with the driver sampled at 240 Hz and each frame posting every sample taken
+  since the last one (latency 40 ms for this batched case), 30 fps with an irregular worker timer
+  (stalls up to 33 ms) and 144 fps give the same run bit for bit (gap 0.0 cm, no late input). V11
+  still passes, through the loop and in re-simulation.
+- **Latency in the app:** 8 ms (`INPUT_LATENCY_MS`). The app posts one sample per frame in the
+  same callback that takes it, so the 40 ms of the batched case would add delay for nothing (about
+  half the input-to-photon time at 60 fps). The 40 ms stays as V13's parameter for a future
+  sampler that batches a frame's samples (`V13_SAMPLER_LATENCY_MS`).
+- **Not covered by V13 (printed by the test, as information):** V13 tests the worker's delivery
+  path, not the app's input layer, which still samples once per frame: 30 fps then takes other
+  samples than 144 fps (69.0 cm apart). The same input 1 ms later moves the drive by 1.9 cm. Input
+  sampling independent of the frame rate is a follow-up issue that the lead opens.
 - **Alternatives:** (2) sample the input at a fixed rate whatever the display rate (keyboard ramps
-  from the key events' timestamps, the gamepad polled on a timer), which would also allow the
-  4 ms latency; (3) compare paths rather than positions at the same time, which forgives a time
-  shift but not a later turn-in; (4) widen the 1 cm, which would need a source.
+  from the key events' timestamps or in the worker, the gamepad polled on a timer), the follow-up;
+  (3) compare paths rather than positions at the same time, which forgives a time shift but not a
+  later turn-in; (4) widen the 1 cm, which would need a source; (5) keep 40 ms in the app.
 - **Also decided:** the step-cost benchmark (spec 5) fails CI only above twice the 0.1 ms budget,
-  since the CI runner is not the reference laptop; it measured about 19 µs per step as the worker
-  runs it (model, aids, Rapier ground and collisions, recorder).
+  since the CI runner is not the reference laptop; it prints whether the figure is under the
+  0.1 ms target, so the lead reads the CI figure before merging. It measured about 19 µs per step
+  as the worker runs it (model, aids, Rapier ground and collisions, recorder).
 - **Where:** `src/worker/loop.ts` (`INPUT_LATENCY_MS`), `src/worker/protocol.ts`,
   `tests/validation/determinism.test.ts`, `tests/validation/physicsBudget.test.ts`,
   `tests/validation/harness/workerRun.ts`.
-- **To reverse:** change `INPUT_LATENCY_MS` (V13 at 30 fps needs it above one frame), or drop
-  `timeOriginMs` from `init` in `src/app/preview.ts` to apply inputs on arrival; for the benchmark,
-  change the factor in `physicsBudget.test.ts`.
+- **To reverse:** change `INPUT_LATENCY_MS`, or drop `timeOriginMs` from `init` in
+  `src/app/preview.ts` to apply inputs on arrival; for the benchmark, change the factor in
+  `physicsBudget.test.ts`.
 
 ## Blocked
 

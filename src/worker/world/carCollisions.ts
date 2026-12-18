@@ -51,7 +51,7 @@ export const CONTACT_MARGIN = 0.005;
 
 /**
  * Time without touching an object after which touching it again is a new collision, s
- * (calibration, owner-review R20): a body grinding along a guard rail leaves it and comes back
+ * (calibration, owner-review R22): a body grinding along a guard rail leaves it and comes back
  * many times, which is one collision.
  */
 export const COLLISION_RELEASE_TIME = 0.5;

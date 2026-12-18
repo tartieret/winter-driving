@@ -88,7 +88,7 @@ export const AIR_DENSITY = 1.225;
 
 /**
  * Starting value of ESC's friction estimate μ, dimensionless, before ESC has measured any
- * (calibration, owner-review R15; `ESC_FRICTION_ESTIMATE_MAX` of ./aids/esc, R20). It only caps `yawRateTarget`, at μ·g/|Vx|.
+ * (calibration, owner-review R15; `ESC_FRICTION_ESTIMATE_MAX` of ./aids/esc, R21). It only caps `yawRateTarget`, at μ·g/|Vx|.
  */
 export const INITIAL_FRICTION_ESTIMATE = 1;
 

@@ -18,14 +18,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 - **Input latency (#25, W16).** In the drivable preview (`/`), with the keyboard and, if available,
   a gamepad, at 60 fps and with the browser throttled to about 30 fps: steer into a bend, flick
-  the wheel for a lane change and brake hard. The car should respond without a lag you can feel
-  next to the HUD bars. Why: the worker now applies each input 40 ms after it was sampled, so the
-  frame rate cannot change the drive; whether 40 ms is felt needs a person (owner-review R22).
+  the wheel for a lane change, brake hard, and on packed snow catch a quick oversteer (lift off in
+  a bend with ESC off, then counter-steer and release). The car should respond without a lag you
+  can feel next to the HUD bars, and the catch should not lead to over-correction. Why: the worker
+  now applies each input 8 ms after it was sampled (owner-review R25); delay shows most in a
+  quick catch, and only a person can judge it.
 
 - **Physics step cost on the reference laptop (#25).** On the reference laptop, plugged in and on
   battery, run `npx vitest run tests/validation/physicsBudget.test.ts` and read the
   `physics budget:` line. It should stay under 100 µs per step (spec 5). Why: CI prints the figure
   on its own runner, which is faster than a five-year-old laptop.
+
+- **Locked wheels do not steer; slides (#22, once a drill with braking is wired in).** On packed
+  snow at 50 km/h with ABS off, brake fully, wait until the wheels lock, then steer hard: the car
+  should keep going straight. With ABS on, the same steering should turn it. Then provoke a slide
+  in a curve (lift off, or brake in the bend) with ESC off and catch it: the slide should build
+  and recover progressively, without a snap. Why: the tire force of a sliding tire now points
+  against its slide (W15), which changes how every skid develops; the tests check the numbers, not
+  how a slide feels to catch.
 
 - **Electronic stability control (#17).** In the drivable preview (`/`) on packed snow and on the
   dry road, with a keyboard and, if available, a gamepad: corner briskly at a steady speed and

@@ -14,9 +14,10 @@
  * Sequence: the main thread sends `init`; the worker answers `ready`. The main thread sends
  * `loadScenario`; the worker validates it, then posts one `snapshot` of the start state (or an
  * `error` with code `invalidScenario`). `start` runs the simulation; while it runs the main thread
- * sends `input` samples each animation frame (see `InputMessage` for when the worker applies them) and the worker posts a `snapshot` at 60 Hz, `runEvent`s,
- * `runningSlow` when its state changes, and `runEnd` when the run's end condition is met, then one
- * `replay` with the run's replay record. `reset` returns to the scenario's start state, waiting for
+ * sends `input` samples each animation frame (see `InputMessage` for when the worker applies
+ * them) and the worker posts a `snapshot` at 60 Hz, `runEvent`s, `runningSlow` when its state
+ * changes, and `runEnd` when the run's end condition is met, then one `replay` with the run's
+ * replay record. `reset` returns to the scenario's start state, waiting for
  * the next `start`, and posts one `snapshot` of it.
  *
  * Run ids: `loadScenario` and `reset` carry a `runId` chosen by the main thread (a counter it
@@ -100,11 +101,13 @@ export interface StartMessage extends Versioned {
  *
  * While a run goes, and when `init` carried `timeOriginMs`, the worker applies each input from the
  * first step whose simulation time is at or after `sampledAtMs` plus `INPUT_LATENCY_MS`
- * (`./loop.ts`), mapped onto simulation time, and holds it until the next one applies. An input
- * that arrives after that step has run is applied from the next step, never retroactively, and
- * counted (`runEvent` of kind `lateInputs` at the end of the run). Before `start` and while paused
- * the worker holds the latest input and applies it from the first step after `start` or `resume`.
- * Without `timeOriginMs`, the latest input applies from the next step after it arrives.
+ * (`./loop.ts`, 8 ms: the app posts each sample in the frame that takes it), mapped onto
+ * simulation time, but never later than its arrival plus that latency, and holds it until the
+ * next one applies. An input that arrives after that step has run is applied from the next step,
+ * never retroactively, and counted (`runEvent` of kind `lateInputs` at the end of the run). Before
+ * `start` and while paused the worker holds the latest input and applies it from the first step
+ * after `start` or `resume` (a pause collapses the queued samples to the latest one). Without
+ * `timeOriginMs`, the latest input applies from the next step after it arrives.
  */
 export interface InputMessage extends Versioned {
   type: 'input';

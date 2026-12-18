@@ -497,6 +497,7 @@ describe('PhysicsLoop: input timing (W16)', () => {
   it('converts the main thread clock with the two time origins', async () => {
     // The main thread's clock reads 300 ms more than the worker's at the same instant.
     const h = await timed({ inputLatencyMs: 10, timeOrigin: 1_000 }, { timeOriginMs: 700 });
+    h.run(25);
     await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 300 + 20 });
     h.run(300);
     const record = replayOf(h);
@@ -532,6 +533,19 @@ describe('PhysicsLoop: input timing (W16)', () => {
     }
     expect(records[1]?.inputs).toEqual(records[0]?.inputs);
     expect(records[1]?.end).toEqual(records[0]?.end);
+  });
+
+  it('never holds an input past its arrival plus the latency (a time origin 10 s off)', async () => {
+    // The main thread claims an origin 10 s later than its real one: every sample would look 10 s
+    // in the future and wait that long. The bound applies it at its arrival plus the latency.
+    const h = await timed({ inputLatencyMs: 10 }, { timeOriginMs: 10_000 });
+    h.run(12);
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 5 });
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 21)).toBe(0);
+    expect(steerAt(record, 22)).toBeCloseTo(0.5, 4);
+    expect(h.loop.lateInputCount).toBe(0);
   });
 
   it('applies a late input from the next step, counts it and reports it at the end', async () => {

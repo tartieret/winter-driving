@@ -5,8 +5,9 @@
  * Measures the average cost of one step as the worker runs it: the loop's tick with the vehicle
  * model, ABS, TCS and ESC, the wheels' Rapier ray casts, the body's collision sweep, the replay
  * recorder and the 60 Hz snapshots, on the scripted drive (./harness/workerRun.ts). The figure is
- * printed for the CI log. The machine running the tests is not the reference laptop, so the test
- * fails only when the cost is clearly over the budget (twice it), not on noise near it.
+ * printed for the CI log, with whether it is under the 0.1 ms target. The machine running the tests
+ * is not the reference laptop, so the test fails only when the cost is clearly over the budget
+ * (twice it), not on noise near it: a figure between the two is printed as over the target.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -26,10 +27,15 @@ describe('physics budget (spec 5)', () => {
     });
     const measured = result.measured as { wallMs: number; steps: number };
     const perStepMs = measured.wallMs / measured.steps;
+    const verdict =
+      perStepMs < STEP_BUDGET_MS
+        ? 'UNDER the 0.1 ms target'
+        : 'OVER the 0.1 ms target (the test still passes up to twice it: read this before merging)';
     process.stdout.write(
-      `physics budget: ${(perStepMs * 1000).toFixed(1)} µs per worker step on average over ` +
-        `${measured.steps} steps (model, aids, Rapier ground and collisions, recorder; budget ` +
-        `${STEP_BUDGET_MS * 1000} µs), ${(perStepMs * 100).toFixed(1)} % of a core at 1000 steps per second\n`,
+      `physics budget: ${(perStepMs * 1000).toFixed(1)} µs per worker step on average, ` +
+        `${verdict} (target ${STEP_BUDGET_MS * 1000} µs, spec 5), over ${measured.steps} steps ` +
+        `(model, aids, Rapier ground and collisions, recorder), ` +
+        `${(perStepMs * 100).toFixed(1)} % of a core at 1000 steps per second\n`,
     );
     expect(measured.steps).toBeGreaterThanOrEqual(30_000);
     expect(perStepMs).toBeLessThan(2 * STEP_BUDGET_MS);
