@@ -220,6 +220,21 @@ describe('CarAudio', () => {
     expect(g.click.gain.events).toHaveLength(before);
   });
 
+  it('keeps the clicks of snapshots that arrive in a burst, at one audio time', () => {
+    const { audio, contexts } = setup();
+    audio.unlock();
+    audio.setActive(true);
+    const g = gains(contexts[0] as FakeAudioContext);
+    const state = driving();
+    state.aids.abs.phase = ['release', 'off', 'off', 'off'];
+    audio.update(state);
+    state.aids.abs.phase = ['hold', 'off', 'off', 'off'];
+    audio.update(state);
+    state.aids.abs.phase = ['build', 'off', 'off', 'off'];
+    audio.update(state);
+    expect(g.click.gain.events.filter((e) => e === `ramp ${MIX.absClick}`)).toHaveLength(3);
+  });
+
   it('silences every voice and suspends the context when set inactive', () => {
     const { audio, contexts } = setup();
     audio.unlock();

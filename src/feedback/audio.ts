@@ -40,6 +40,11 @@ export const CLICK_GAP_S = 0.007;
  * runs into the next snapshot's.
  */
 export const MAX_CLICKS_PER_SNAPSHOT = 2;
+/**
+ * Clicks queue after the ones already scheduled (snapshots can arrive in a burst, at one audio
+ * time); a click that would start more than this after the current time is dropped, s.
+ */
+export const MAX_CLICK_BACKLOG_S = 0.05;
 /** Pump buzz fundamental, Hz. */
 export const ABS_BUZZ_HZ = 48;
 /** Length of the generated noise loop, s. */
@@ -157,6 +162,8 @@ export class CarAudio {
   private volume = 0;
   private muted = false;
   private lastPhase: PerWheel<AbsPhase> | null = null;
+  /** Audio time at which the next click may start (after those already scheduled), s. */
+  private nextClickS = 0;
 
   constructor(private readonly createContext: CreateAudioContext = browserAudioContext) {}
 
@@ -225,6 +232,7 @@ export class CarAudio {
         node.gain.setValueAtTime(0, now);
       }
       this.lastPhase = null;
+      this.nextClickS = 0;
     }
     if (suspend && g.ctx.state === 'running') void g.ctx.suspend().catch(() => undefined);
   }
@@ -260,16 +268,16 @@ export class CarAudio {
     target(g.buzzGain.gain, MIX.absBuzz * absBuzzLevel(phase));
     const clicks = absClicks(this.lastPhase, phase);
     this.lastPhase = [phase[0], phase[1], phase[2], phase[3]];
-    if (clicks > 0) {
-      const click = g.clickGain.gain;
-      click.cancelScheduledValues(now);
-      click.setValueAtTime(0, now);
-      for (let i = 0; i < Math.min(clicks, MAX_CLICKS_PER_SNAPSHOT); i++) {
-        const t = now + i * CLICK_GAP_S;
-        click.linearRampToValueAtTime(MIX.absClick, t + 0.001);
-        click.linearRampToValueAtTime(0, t + CLICK_S);
-      }
+    const click = g.clickGain.gain;
+    let t = Math.max(now, this.nextClickS);
+    for (let i = 0; i < Math.min(clicks, MAX_CLICKS_PER_SNAPSHOT); i++) {
+      if (t > now + MAX_CLICK_BACKLOG_S) break;
+      click.setValueAtTime(0, t);
+      click.linearRampToValueAtTime(MIX.absClick, t + 0.001);
+      click.linearRampToValueAtTime(0, t + CLICK_S);
+      t += CLICK_GAP_S;
     }
+    this.nextClickS = t;
   }
 
   private applyVolume(): void {
