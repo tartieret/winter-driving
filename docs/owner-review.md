@@ -2806,13 +2806,16 @@ R40, R43 and R44
     ground, about half the forest), subalpine fir (a narrow spire of short, flat sprays, about
     30 %) and lodgepole pine (a bare trunk to about 40 % of its height and a short crown of
     up-swept branches with tufts of long needles, about 20 %). Heights stay 7 to 17 m; each tree
-    gets its own width (plus or minus 18 %), turn, a lean of up to 3 degrees, tint and snow load.
-    No dead snags or bare aspens for now.
-  - **Near trees** (within 80 m at medium, 160 m at high): a trunk and branch cards, about 300 to
-    400 triangles per tree. Each branch is two crossed alpha-tested cards from the trunk out, in
+    gets its own width (from its species' usual width to half as wide again), turn, a lean of up to
+    3 degrees, tint and snow load. Real Engelmann spruce and subalpine fir are narrow, but trees
+    that grow at a road's edge in the open have fuller crowns, and the roadside stands should read
+    as full as the old cones: the crowns are wide at the base, with extra branches in the lowest
+    whorls. No dead snags or bare aspens for now.
+  - **Near trees** (within 80 m at medium, 160 m at high): a trunk and branch cards, about 250 to
+    480 triangles per tree. Each branch is two crossed alpha-tested cards from the trunk out, in
     whorls up the trunk, shorter toward the top: one seen from the side (the branch, its hanging
     branchlets and needles, snow resting on top) and one seen from above (a frond with snow clumps
-    on its upper face only). Two crossed core cards fill the crown, so the gaps between branches
+    on its upper face only). Three crossed core cards fill the crown, so the gaps between branches
     show dark needles rather than sky. The silhouette is ragged and see-through at the edges.
   - **Far trees:** one impostor per tree, turned toward the camera about the vertical, showing the
     same species model drawn from the side at load, so a far tree looks like the near one. Near
@@ -2820,10 +2823,14 @@ R40, R43 and R44
     impostors only.
   - **Snow:** on the upper side of every branch and in clumps on the branchlets, from 75 % to
     110 % of the textures' snow per tree. Trees in a shaded corner (spec 6.2) are darker and bluer
-    by the same factor as the ground there.
+    by the same factor as the ground there. The snow fades out of a tree's texture as it shrinks
+    into the smallest mipmaps (from about 150 m for the far versions), so distant trees read as dark
+    green-grey shapes softened by the fog rather than pale specks; the far versions also fill in
+    at a distance, so a far stand is a solid silhouette.
   - **Textures:** generated at load (W19), painted in a worker so the page does not stall while
     they are made (about 150 ms off the main thread); the trees are invisible for that moment
-    after the first load. No specular sheen on needles and snow, so cards seen edge-on do not
+    after the first load. If the worker has not answered within 4 s, the textures are painted on
+    the main thread instead, so the trees never stay invisible. No specular sheen on needles and snow, so cards seen edge-on do not
     catch the sky.
   - **Cost:** the trees are drawn in four draw calls whatever their number (one impostor mesh,
     one near mesh per species), against one per 200 m cell before.

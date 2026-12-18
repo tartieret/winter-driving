@@ -31,10 +31,13 @@ export type { TreeSpeciesId } from './materials/treeTextures';
 export { TREE_SPECIES } from './materials/treeTextures';
 
 /** Cards in the crown's core, evenly turned about the trunk. */
-const CORE_CARDS = 2;
+const CORE_CARDS = 3;
 
 /** Half-width of the core cards over the crown's base radius. */
-const CORE_WIDTH = 0.75;
+const CORE_WIDTH = 0.82;
+
+/** Share of the crown, from its base, over which the lower whorls carry extra branches. */
+const LOWER_CROWN = 0.4;
 
 /** Height of a side card over the tile's own aspect. */
 const CARD_STRETCH = 1.3;
@@ -52,6 +55,11 @@ export interface SpeciesShape {
   profile: (s: number) => number;
   whorls: number;
   branchesPerWhorl: number;
+  /**
+   * Extra branches in the lowest whorl, fewer up to `LOWER_CROWN` of the crown: the full, heavy
+   * lower skirt of a roadside conifer that grows in the open.
+   */
+  lowerExtra: number;
   /** Downward tilt of the branches at the crown's base and at its top, rad (negative: up). */
   droop: readonly [number, number];
   /** Trunk radius at the foot. */
@@ -65,10 +73,11 @@ export interface SpeciesShape {
 export const SPECIES_SHAPES: Readonly<Record<TreeSpeciesId, Readonly<SpeciesShape>>> = {
   spruce: {
     crownBase: 0.05,
-    radius: 0.23,
-    profile: (s) => Math.pow(1 - s, 0.95) * (0.82 + 0.18 * Math.min(s * 6, 1)),
+    radius: 0.245,
+    profile: (s) => Math.pow(1 - s, 0.88) * (0.93 + 0.07 * Math.min(s * 6, 1)),
     whorls: 16,
     branchesPerWhorl: 6,
+    lowerExtra: 3,
     droop: [0.42, 0.05],
     trunkRadius: 0.018,
     bark: [0.85, 0.75, 0.66],
@@ -76,10 +85,11 @@ export const SPECIES_SHAPES: Readonly<Record<TreeSpeciesId, Readonly<SpeciesShap
   },
   fir: {
     crownBase: 0.03,
-    radius: 0.16,
-    profile: (s) => Math.pow(1 - s, 0.8) * (0.85 + 0.15 * Math.min(s * 5, 1)),
+    radius: 0.2,
+    profile: (s) => Math.pow(1 - s, 0.8) * (0.92 + 0.08 * Math.min(s * 5, 1)),
     whorls: 18,
     branchesPerWhorl: 6,
+    lowerExtra: 2,
     droop: [0.12, -0.1],
     trunkRadius: 0.015,
     bark: [0.72, 0.72, 0.76],
@@ -87,11 +97,12 @@ export const SPECIES_SHAPES: Readonly<Record<TreeSpeciesId, Readonly<SpeciesShap
   },
   pine: {
     crownBase: 0.4,
-    radius: 0.13,
+    radius: 0.15,
     // A rounded crown, widest about a third of the way up.
     profile: (s) => Math.max(0.15, Math.sqrt(Math.max(0, 1 - ((s - 0.3) / 0.72) ** 2))),
     whorls: 11,
     branchesPerWhorl: 5,
+    lowerExtra: 1,
     droop: [0.15, -0.35],
     trunkRadius: 0.02,
     bark: [1.05, 0.72, 0.52],
@@ -247,7 +258,7 @@ export function treeModel(species: TreeSpeciesId, seed = 7): TreeModel {
     const y = shape.crownBase + s * (crownTop - 0.06 - shape.crownBase);
     const reach = shape.radius * shape.profile(s);
     const droop = shape.droop[0] + (shape.droop[1] - shape.droop[0]) * s;
-    const k = shape.branchesPerWhorl;
+    const k = branchesInWhorl(shape, s);
     for (let b = 0; b < k; b++) {
       const az = (2 * Math.PI * (b + 0.45 * (random() - 0.5))) / k + w * golden;
       // The card runs a little past the branch's tip (the tile's margin).
@@ -274,8 +285,8 @@ export function treeModel(species: TreeSpeciesId, seed = 7): TreeModel {
       );
     }
   }
-  // The crown's core: two crossed cards through the trunk, a dense dark cone from the crown's base to the
-  // top, narrower than the branches so their ragged tips stay the silhouette.
+  // The crown's core: crossed cards through the trunk, a dense dark cone from the crown's base to
+  // the top, narrower than the branches so their ragged tips stay the silhouette.
   for (let i = 0; i < CORE_CARDS; i++) {
     const az = 0.4 + (i * Math.PI) / CORE_CARDS;
     const half = shape.radius * shape.profile(0.1) * CORE_WIDTH;
@@ -309,6 +320,12 @@ export function treeModel(species: TreeSpeciesId, seed = 7): TreeModel {
   for (let i = 0; i < n; i++)
     out.quad(foot[i] as number, foot[i + 1] as number, head[i + 1] as number, head[i] as number);
   return out.build();
+}
+
+/** Branches in the whorl at `s` along the crown (0: its base, 1: its top). */
+export function branchesInWhorl(shape: Readonly<SpeciesShape>, s: number): number {
+  const lower = Math.max(0, 1 - s / LOWER_CROWN);
+  return shape.branchesPerWhorl + Math.round(shape.lowerExtra * lower);
 }
 
 /** Triangles in a model. */

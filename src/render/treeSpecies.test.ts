@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BARK_TILE, branchTile, CORE_TILE } from './materials/treeTextures';
 import {
+  branchesInWhorl,
   SPECIES_SHAPES,
   TREE_MAX_RADIUS,
   TREE_SPECIES,
@@ -79,8 +80,11 @@ describe('tree species models', () => {
         expect(ny).toBeGreaterThan(0);
         flat++;
       }
-      expect(flat).toBe(
-        2 * SPECIES_SHAPES[species].whorls * SPECIES_SHAPES[species].branchesPerWhorl,
+      // One flat card (two triangles) per branch, more branches in the lower whorls.
+      const shape = SPECIES_SHAPES[species];
+      expect(flat).toBeGreaterThan(2 * shape.whorls * shape.branchesPerWhorl);
+      expect(flat).toBeLessThanOrEqual(
+        2 * shape.whorls * (shape.branchesPerWhorl + shape.lowerExtra),
       );
     }
   });
@@ -91,5 +95,17 @@ describe('tree species models', () => {
     expect(SPECIES_SHAPES.fir.crownBase).toBeLessThan(0.1);
     // The fir is the narrowest spire.
     expect(SPECIES_SHAPES.fir.radius).toBeLessThan(SPECIES_SHAPES.spruce.radius);
+  });
+
+  it('give the lower whorls more branches than the upper ones, so the crowns read full', () => {
+    for (const species of TREE_SPECIES) {
+      const shape = SPECIES_SHAPES[species];
+      expect(branchesInWhorl(shape, 0)).toBe(shape.branchesPerWhorl + shape.lowerExtra);
+      expect(branchesInWhorl(shape, 0.5)).toBe(shape.branchesPerWhorl);
+      expect(branchesInWhorl(shape, 1)).toBe(shape.branchesPerWhorl);
+    }
+    // The spruce's crown base reaches at least a fifth of the tree's height from the trunk.
+    const spruce = SPECIES_SHAPES.spruce;
+    expect(spruce.radius * spruce.profile(0)).toBeGreaterThan(0.2);
   });
 });

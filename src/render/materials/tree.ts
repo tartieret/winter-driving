@@ -26,6 +26,7 @@ import {
   Vector2,
   type DataTexture,
   type Material,
+  type Object3D,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import type { TreeModel } from '../treeSpecies';
@@ -53,8 +54,6 @@ interface TreeAssets {
   branchSnow: DataTexture;
   impostorColour: DataTexture;
   impostorSnow: DataTexture;
-  /** Settles when the textures hold their images. */
-  ready: Promise<void>;
 }
 
 let assets: TreeAssets | null = null;
@@ -76,8 +75,8 @@ function fill(texture: DataTexture, bytes: Uint8Array): void {
 /**
  * The species models and the trees' textures, shared by every scenario. The textures start empty
  * and are painted by a worker (./treeTextures.worker.ts), so the main thread only uploads them;
- * where there is no worker (Vitest) or it fails, they are painted here, and the time counts in
- * `textureStats`.
+ * where there is no worker (Vitest), or it fails or does not answer in time
+ * (`requestTreeImages`), they are painted here, and the time counts in `textureStats`.
  */
 export function treeAssets(): TreeAssets {
   if (assets) return assets;
@@ -92,35 +91,59 @@ export function treeAssets(): TreeAssets {
     fill(impostorColour, images.impostors.colour);
     fill(impostorSnow, images.impostors.snow);
   };
-  const here = (): void => apply(timed(() => buildTreeImages(models)));
-  const ready = new Promise<void>((resolve) => {
-    if (typeof Worker === 'undefined') {
-      here();
-      resolve();
-      return;
-    }
-    try {
-      const worker = new Worker(new URL('./treeTextures.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-      worker.onmessage = (event: MessageEvent<TreeImages>) => {
-        apply(event.data);
-        worker.terminate();
-        resolve();
-      };
-      worker.onerror = () => {
-        worker.terminate();
-        here();
-        resolve();
-      };
-      worker.postMessage(null);
-    } catch {
-      here();
-      resolve();
-    }
-  });
-  assets = { models, branchColour, branchSnow, impostorColour, impostorSnow, ready };
+  const paintHere = (): TreeImages => timed(() => buildTreeImages(models));
+  if (typeof Worker === 'undefined') apply(paintHere());
+  else
+    requestTreeImages(
+      () => new Worker(new URL('./treeTextures.worker.ts', import.meta.url), { type: 'module' }),
+      paintHere,
+      apply,
+    );
+  assets = { models, branchColour, branchSnow, impostorColour, impostorSnow };
   return assets;
+}
+
+/**
+ * How long the worker may take to answer before the textures are painted on the main thread
+ * instead, ms. A worker that loads but never answers (a stalled module fetch, a broken extension)
+ * would otherwise leave the trees transparent for the whole session. Painting takes well under a
+ * second even on a weak laptop, so a few seconds only ever fire when something is wrong.
+ */
+export const TREE_WORKER_TIMEOUT_MS = 4000;
+
+/** The part of a worker `requestTreeImages` uses (a fake one in the tests). */
+export type TreeWorker = Pick<Worker, 'postMessage' | 'terminate' | 'onmessage' | 'onerror'>;
+
+/**
+ * Gets the trees' images to `apply`, once: from the worker that `start` makes, or, where there is
+ * no worker, it fails, throws or does not answer within `timeoutMs`, from `paintHere` on the main
+ * thread. A late answer after the fallback is ignored.
+ */
+export function requestTreeImages(
+  start: () => TreeWorker,
+  paintHere: () => TreeImages,
+  apply: (images: TreeImages) => void,
+  timeoutMs: number = TREE_WORKER_TIMEOUT_MS,
+): void {
+  let settled = false;
+  let worker: TreeWorker | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settle = (images: TreeImages | null): void => {
+    if (settled) return;
+    settled = true;
+    if (timer !== undefined) clearTimeout(timer);
+    worker?.terminate();
+    apply(images ?? paintHere());
+  };
+  try {
+    worker = start();
+    worker.onmessage = (event: MessageEvent<TreeImages>) => settle(event.data);
+    worker.onerror = () => settle(null);
+    timer = setTimeout(() => settle(null), timeoutMs);
+    worker.postMessage(null);
+  } catch {
+    settle(null);
+  }
 }
 
 /** The uniforms every tree material shares: the level-of-detail distance and fade band, m. */
@@ -153,7 +176,13 @@ float treeAlpha = treeTex.a;
 // Alpha-tested edges thin out in the smaller mipmaps: raise the alpha with the mip level.
 vec2 treeTexel = vMapUv * vec2( textureSize( map, 0 ) );
 float treeMip = max( 0.0, 0.5 * log2( max( dot( dFdx( treeTexel ), dFdx( treeTexel ) ), dot( dFdy( treeTexel ), dFdy( treeTexel ) ) ) ) );
-treeAlpha *= 1.0 + 0.25 * treeMip;
+// The impostors more so: a far stand reads as a solid silhouette, and the low sun's disc does not
+// glint through the gaps between its needles.
+treeAlpha *= 1.0 + TREE_ALPHA_PER_MIP * treeMip;
+// In the smallest mipmaps the averaged snow would win over the needles and a far tree would turn
+// into a pale speck in the fog: fade the snow out with the mip level, so distant trees read as
+// dark green-grey shapes that the fog softens (the snow clumps are too small to see there anyway).
+treeSnowMix *= 1.0 - smoothstep( TREE_SNOW_MIP_FADE, TREE_SNOW_MIP_GONE, treeMip );
 // Screen-door cross-fade: the near tree keeps the pixels under its fade, the impostor the rest.
 float treeDither = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 #ifdef TREE_IMPOSTOR
@@ -238,6 +267,32 @@ const IMPOSTOR_UV_VERTEX = /* glsl */ `
 vMapUv = vec2( ( aTree.x + clamp( uv.x, 0.004, 0.996 ) ) * 0.25, uv.y );
 `;
 
+/**
+ * Mip levels over which the snow fades out (from the first to the second; see `MAP_FRAGMENT`).
+ * The impostors' tiles are small (128 x 256 texels a tree), so their snow starts fading at about
+ * 150 m for a 12 m tree; the near trees' branch cards keep theirs out to the detail distance.
+ */
+export const TREE_SNOW_MIP = {
+  near: [4, 6.5],
+  impostor: [2.5, 5],
+} as const satisfies Record<'near' | 'impostor', readonly [number, number]>;
+
+/**
+ * Alpha boost per mip level (see `MAP_FRAGMENT`): the near cards keep their see-through edges,
+ * the impostors fill in, as a far stand of conifers is a solid silhouette.
+ */
+export const TREE_ALPHA_PER_MIP = { near: 0.25, impostor: 0.6 } as const;
+
+function mipDefines(kind: 'near' | 'impostor'): string {
+  const [fade, gone] = TREE_SNOW_MIP[kind];
+  return [
+    `#define TREE_SNOW_MIP_FADE ${fade.toFixed(2)}`,
+    `#define TREE_SNOW_MIP_GONE ${gone.toFixed(2)}`,
+    `#define TREE_ALPHA_PER_MIP ${TREE_ALPHA_PER_MIP[kind].toFixed(2)}`,
+    '',
+  ].join('\n');
+}
+
 function patch(
   material: Material,
   kind: 'near' | 'impostor',
@@ -275,11 +330,29 @@ function patch(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n${kind === 'impostor' ? '#define TREE_IMPOSTOR\n' : ''}${SHARED_FRAGMENT}`,
+        `#include <common>\n${kind === 'impostor' ? '#define TREE_IMPOSTOR\n' : ''}${mipDefines(kind)}${SHARED_FRAGMENT}`,
       )
       .replace('#include <map_fragment>', MAP_FRAGMENT)
       .replace('#include <normal_fragment_begin>', NORMAL_FRAGMENT)
       .replace('#include <lights_physical_fragment>', NO_SPECULAR);
+  };
+}
+
+/**
+ * Draws `object` (a tree mesh) without writing the canvas's alpha channel. Alpha to coverage
+ * writes each fragment's alpha into the samples it covers, and the canvas is composited with its
+ * alpha (three.js always asks the browser for one, and clears it to 1), so the soft edge of a
+ * branch and the thin far impostors would let the page behind the canvas show through as pale
+ * specks. With the alpha masked, the coverage still comes from the alpha and the canvas stays
+ * opaque. Three.js's own colour-mask cache is set first, so that it does not undo the mask.
+ */
+export function keepCanvasOpaque(object: Object3D): void {
+  object.onBeforeRender = (renderer) => {
+    renderer.state.buffers.color.setMask(true);
+    renderer.getContext().colorMask(true, true, true, false);
+  };
+  object.onAfterRender = (renderer) => {
+    renderer.getContext().colorMask(true, true, true, true);
   };
 }
 

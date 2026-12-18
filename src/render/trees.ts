@@ -45,7 +45,7 @@ import {
 } from '../scenarios/geometry';
 import { BRIDGE_RAMP, valueNoise, type TerrainMesh } from '../scenarios/terrain';
 import type { Scenario } from '../scenarios/types';
-import { treeAssets, treeMaterials } from './materials/tree';
+import { keepCanvasOpaque, treeAssets, treeMaterials } from './materials/tree';
 import { IMPOSTOR_OUTLINE } from './materials/treeTextures';
 import { disposeTiered, useTieredMaterial } from './materials/tier';
 import { SHADE_COLOUR, shadeAmount } from './shade';
@@ -205,8 +205,12 @@ export function treePlacements(
 
 /** Share of each species in the forest (spruce, fir, pine), before the stands' noise. */
 const SPECIES_SHARE = [0.5, 0.3, 0.2] as const;
-/** Width of a tree over its species' usual width: range of the per-tree variation. */
-const WIDTH_VARIATION = [0.82, 1.18] as const;
+/**
+ * Width of a tree over its species' usual width: range of the per-tree variation. Wide on the
+ * whole: roadside conifers grow in the open, with fuller crowns than the narrow spires inside a
+ * stand, and the forest should read as full as a wall of cones from the road.
+ */
+export const WIDTH_VARIATION = [0.98, 1.52] as const;
 /** Largest lean of a trunk from the vertical, rad. */
 const MAX_LEAN = 0.05;
 /** How far a tree's foot sinks below the ground, in tree heights (the trunk starts below it). */
@@ -378,18 +382,21 @@ export function createTrees(
     const mesh = new InstancedMesh(geometry, materials.near.pbr, capacity);
     mesh.name = `trees-${kind}`;
     useTieredMaterial(mesh, materials.near);
-    mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(3 * capacity), 3);
+    const colour = new InstancedBufferAttribute(new Float32Array(3 * capacity), 3);
+    mesh.instanceColor = colour;
     const load = new InstancedBufferAttribute(new Float32Array(capacity), 1);
     geometry.setAttribute('aTreeSnow', load);
     // Visible (to be compiled with the scene) even when empty; `setDetailDistance(0)` hides them.
     mesh.count = 0;
     mesh.frustumCulled = false;
     group.add(mesh);
-    return { mesh, geometry, load };
+    const uploads = [uploaded(mesh.instanceMatrix), uploaded(colour), uploaded(load)];
+    return { mesh, geometry, colour, load, uploads };
   });
   for (const object of group.children) {
     object.castShadow = false;
     object.receiveShadow = false;
+    keepCanvasOpaque(object);
   }
 
   // The near trees' lookup: tree indices (in rank order) per cell.
@@ -408,12 +415,13 @@ export function createTrees(
   let density = 1;
   let detail = 0;
   const last = { x: Number.NaN, z: Number.NaN };
-  const eye = new Vector3();
+  // Reused by every gather, so that a gather allocates nothing.
+  const counts = near.map(() => 0);
   const gather = (x: number, z: number): void => {
     last.x = x;
     last.z = z;
     const reach = detail + GATHER_MARGIN;
-    const counts = near.map(() => 0);
+    counts.fill(0);
     if (detail > 0) {
       const i0 = Math.floor((x - reach) / TREE_CELL);
       const i1 = Math.floor((x + reach) / TREE_CELL);
@@ -423,7 +431,8 @@ export function createTrees(
         for (let j = j0; j <= j1; j++) {
           const list = cells.get(cellKey(i, j));
           if (!list) continue;
-          for (const k of list) {
+          for (let l = 0; l < list.length; l++) {
+            const k = list[l] as number;
             if (k >= drawn) continue;
             const dx = (feet[2 * k] as number) - x;
             const dz = (feet[2 * k + 1] as number) - z;
@@ -431,31 +440,24 @@ export function createTrees(
             const s = species[k] as number;
             const target = near[s] as (typeof near)[number];
             const n = counts[s] as number;
-            (target.mesh.instanceMatrix.array as Float32Array).set(
-              matrices.subarray(16 * k, 16 * k + 16),
-              16 * n,
-            );
-            (target.mesh.instanceColor?.array as Float32Array).set(
-              colours.subarray(3 * k, 3 * k + 3),
-              3 * n,
-            );
+            // Copied value by value: a typed-array view per tree would allocate.
+            const matrixOut = target.mesh.instanceMatrix.array as Float32Array;
+            for (let e = 0; e < 16; e++) matrixOut[16 * n + e] = matrices[16 * k + e] as number;
+            const colourOut = target.colour.array as Float32Array;
+            for (let e = 0; e < 3; e++) colourOut[3 * n + e] = colours[3 * k + e] as number;
             (target.load.array as Float32Array)[n] = snow[k] as number;
             counts[s] = n + 1;
           }
         }
     }
-    near.forEach(({ mesh, load }, s) => {
+    for (let s = 0; s < near.length; s++) {
+      const { mesh, uploads } = near[s] as (typeof near)[number];
       const n = counts[s] as number;
       mesh.count = n;
       mesh.visible = detail > 0;
-      if (n === 0) return;
-      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor, load]) {
-        if (!attribute) continue;
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0, n * attribute.itemSize);
-        attribute.needsUpdate = true;
-      }
-    });
+      if (n === 0) continue;
+      for (let u = 0; u < uploads.length; u++) markRange(uploads[u] as Uploaded, n);
+    }
   };
 
   return {
@@ -478,11 +480,12 @@ export function createTrees(
       last.x = Number.NaN;
     },
     update(camera: Camera): void {
-      camera.updateMatrixWorld();
-      eye.setFromMatrixPosition(camera.matrixWorld);
-      const moved = Math.hypot(eye.x - last.x, eye.z - last.z);
+      // The cameras stand at the scene's top level (./cameras.ts), so their position is in the
+      // world frame: no need to update the matrices the renderer updates anyway.
+      const { x, z } = camera.position;
+      const moved = Math.hypot(x - last.x, z - last.z);
       if (moved < GATHER_STEP) return;
-      gather(eye.x, eye.z);
+      gather(x, z);
     },
     nearCount(): number {
       return near.reduce((sum, { mesh }) => sum + mesh.count, 0);
@@ -495,6 +498,28 @@ export function createTrees(
   };
 }
 
+/** An instance attribute and the one update range it is uploaded by, kept to be reused. */
+interface Uploaded {
+  attribute: InstancedBufferAttribute;
+  range: { start: number; count: number };
+}
+
+function uploaded(attribute: InstancedBufferAttribute): Uploaded {
+  return { attribute, range: { start: 0, count: 0 } };
+}
+
+/**
+ * Marks the first `n` items of an instance attribute for upload. The renderer empties
+ * `updateRanges` once it has uploaded them; the same range object goes back in each time, so a
+ * gather allocates nothing.
+ */
+function markRange({ attribute, range }: Uploaded, n: number): void {
+  range.count = n * attribute.itemSize;
+  attribute.updateRanges.length = 0;
+  attribute.updateRanges.push(range);
+  attribute.needsUpdate = true;
+}
+
 /** A scenario's trees (`createTrees`). */
 export interface ScenarioTrees {
   group: Group;
@@ -504,7 +529,10 @@ export interface ScenarioTrees {
   setDensity(density: number): number;
   /** Distance up to which trees are drawn in full (branch cards), m; 0 draws impostors only. */
   setDetailDistance(distance: number): void;
-  /** Gathers the near trees around `camera` (call before each frame is drawn; cheap when still). */
+  /**
+   * Gathers the near trees around `camera` (call before each frame is drawn; cheap when still).
+   * The camera must stand at the scene's top level: its position is read as a world position.
+   */
   update(camera: Camera): void;
   /** Trees currently in the near meshes. */
   nearCount(): number;
