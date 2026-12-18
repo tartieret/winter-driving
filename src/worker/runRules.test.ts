@@ -204,8 +204,31 @@ describe('ScenarioRunMonitor: end conditions', () => {
     const halfTrack = SEDAN.trackFront / 2;
     // Centre of gravity just past the edge: the inner wheels are still on the road.
     expect(m.check(stateAt(1, 50, -half - halfTrack + 0.05))).toBeNull();
-    // Every wheel past the right edge.
-    expect(m.check(stateAt(2, 50, -half - halfTrack - 0.05))).toBe('leftRoad');
+    // Every wheel past the right edge: once the centre of gravity is off the paving the rule waits
+    // for the next search of the whole road (at most 20 steps).
+    let ended: number | null = null;
+    for (let k = 2; k <= 21 && ended === null; k++) {
+      if (m.check(stateAt(k, 50, -half - halfTrack - 0.05)) === 'leftRoad') ended = k;
+    }
+    expect(ended).toBe(21);
+  });
+
+  it('leftRoad: follows a car that slides across from one leg of a hairpin to the other', () => {
+    // Out 50 m along world -Z, a 10 m radius half-turn to the left, 50 m back: two legs 20 m apart
+    // whose 18 m wide pavings leave a 2 m gap, narrower than the car's wheelbase.
+    const scenario = straightScenario([{ kind: 'leftRoad', outcome: 'failed' }]);
+    (scenario.roads[0] as Road).segments = [
+      { kind: 'straight', length: 50, grade: 0, bank: 0, width: 18 },
+      { kind: 'arc', length: Math.PI * 10, grade: 0, bank: 0, width: 18, radius: 10 },
+      { kind: 'straight', length: 50, grade: 0, bank: 0, width: 18 },
+    ];
+    scenario.markers = [];
+    const m = monitorFor(scenario);
+    // At station 25 of the first leg, facing across toward the second leg, moving 5 cm a step.
+    for (let k = 1; k <= 400; k++) {
+      const state = stateAt(k, 25, 0.05 * k, 1, Math.PI / 2);
+      expect(m.check(state)).toBeNull();
+    }
   });
 
   it('leftRoad: a car across the edge keeps a wheel on the road; beyond the end is off the road', () => {

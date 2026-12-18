@@ -1204,9 +1204,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     past a road's end. A wheel is its centre seen from above (the car's wheelbase, load share and
     tracks), placed in the road frame at the centre of gravity: off by under 12 cm on the tightest
     curve the format allows (10 m radius), about 1 cm on a 100 m curve. A car across the edge with
-    one wheel still on the paving is still on the road. Where the nearest road point jumps (the car
-    far from the road, inside a hairpin), the rule waits up to 20 ms for a search of the whole road
-    rather than end the run on a guess.
+    one wheel still on the paving is still on the road. Once the car's centre is off a road's
+    paving, the whole road is searched every 20 ms (another leg of a hairpin may be the nearer
+    road), so "left the road" is decided up to 20 ms late rather than on a guess.
   - **Collision:** the body starts touching any object (a cone as well as a stopped car or a rail,
     R22): the run ends on that step.
   - **Run events** (posted, and recorded in the replay): each marker crossing, each object hit, and

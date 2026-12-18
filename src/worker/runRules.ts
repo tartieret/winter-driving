@@ -22,8 +22,9 @@
  * monitor follows the same trajectory as one without it, step for step).
  *
  * Where the car is: the centre of gravity is located on each road once per step (`stationAt`, with
- * last step's station as a hint, so the search stays local; a whole-road search at most every
- * `FULL_SEARCH_INTERVAL` steps when the car is lost). The wheel contact points (the wheel
+ * last step's station as a hint, so the search stays local). Off a road's paving the whole road is
+ * searched every `FULL_SEARCH_INTERVAL` steps instead (a switchback's other leg may be nearer), and
+ * `leftRoad` is decided on those steps. The wheel contact points (the wheel
  * centres in plan, from the wheelbase, load share and tracks) are placed in that road frame by
  * their offset from the centre of gravity, a flat approximation that is off by d^2/(2R) laterally
  * (under 0.12 m for the 1.5 m from the centre of gravity to a wheel on the tightest 10 m radius,
@@ -39,7 +40,6 @@ import {
   stationAt,
   type CentrelineSample,
   type RoadGeometry,
-  type RoadLocation,
 } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
 import type { EndCondition, Marker, Scenario } from '../scenarios/types';
@@ -69,8 +69,8 @@ export const TRACK_SEARCH_RADIUS = 10;
 export const MAX_CROSSING_JUMP = 1;
 
 /**
- * Fewest steps between two searches of a whole road while the car is lost on it (20 ms: 1.2 m at
- * 60 m/s), so a long road is not scanned every step while the car is far from it.
+ * Steps between two searches of the whole roads while the car is off a road's paving or lost on it
+ * (20 ms: 1.2 m at 60 m/s), so a long road is not scanned every step while the car is off it.
  */
 export const FULL_SEARCH_INTERVAL = 20;
 
@@ -116,53 +116,56 @@ class RoadTrack {
   previousStation = Number.NaN;
   /** `offset` of the step before. */
   previousOffset = 0;
-  /** Calls to `locate` since the last search of the whole road. */
-  private sinceFullSearch = FULL_SEARCH_INTERVAL;
-
   constructor(geometry: RoadGeometry) {
     this.geometry = geometry;
     this.sample = sampleRoad(geometry, 0);
   }
 
   /**
-   * Locates the point: near last step's station when the nearest centreline point is still there.
-   * Otherwise (the first call, or the car far enough from the road for the nearest point to jump)
-   * the whole road is searched, at most once every `FULL_SEARCH_INTERVAL` calls; in between the car
-   * is lost on this road (`station` NaN): no crossing, and `leftRoad` waits.
+   * Locates the point. Near last step's station first: that answer stands when the point is on the
+   * road's paving there. Otherwise (the first call, the nearest point beyond the search window, or
+   * the point off the paving, where another part of the road may be nearer: a switchback) the
+   * whole road is searched when `mayFullSearch`; when not, the car is lost on this road until the
+   * next search (`station` NaN): no crossing, and `leftRoad` waits.
    */
-  locate(x: number, z: number): void {
+  locate(x: number, z: number, mayFullSearch: boolean): void {
     this.previousStation = this.station;
     this.previousOffset = this.offset;
-    this.sinceFullSearch += 1;
     const length = this.geometry.length;
     const point = { x, z };
-    let location: RoadLocation | null = null;
     if (Number.isFinite(this.station)) {
       const hint = Math.min(Math.max(this.station, 0), length);
       const local = stationAt(this.geometry, point, hint, TRACK_SEARCH_RADIUS);
-      // At the edge of the search window the nearest point may lie beyond it.
       const atWindowEdge =
         Math.abs(local.station - hint) > TRACK_SEARCH_RADIUS - 1 &&
         local.station > 0 &&
         local.station < length;
-      if (!atWindowEdge) location = local;
+      if (!atWindowEdge) {
+        this.place(x, z, local.station);
+        const onPaving =
+          this.station >= 0 &&
+          this.station <= length &&
+          Math.abs(this.offset) <= this.sample.width / 2;
+        if (onPaving) return;
+      }
     }
-    if (location === null && this.sinceFullSearch >= FULL_SEARCH_INTERVAL) {
-      location = stationAt(this.geometry, point);
-      this.sinceFullSearch = 0;
-    }
-    if (location === null) {
-      this.station = Number.NaN;
-      this.offset = 0;
+    if (mayFullSearch) {
+      this.place(x, z, stationAt(this.geometry, point).station);
       return;
     }
-    const s = sampleRoad(this.geometry, location.station, this.sample);
+    this.station = Number.NaN;
+    this.offset = 0;
+  }
+
+  /** Sets `station`, `offset` and `sample` from the nearest centreline station found. */
+  private place(x: number, z: number, nearest: number): void {
+    const s = sampleRoad(this.geometry, nearest, this.sample);
     const dx = x - s.position.x;
     const dz = z - s.position.z;
     // forward = (-sin ψ, -cos ψ), left = (-cos ψ, sin ψ) in (x, z), as src/scenarios/geometry.ts.
     const along = -Math.sin(s.heading) * dx - Math.cos(s.heading) * dz;
     this.offset = -Math.cos(s.heading) * dx + Math.sin(s.heading) * dz;
-    this.station = location.station + along;
+    this.station = nearest + along;
   }
 }
 
@@ -189,6 +192,8 @@ export class ScenarioRunMonitor {
   private hits = 0;
   /** True until the first `check`: the step from the placed start state. */
   private firstCheck = true;
+  /** Checks since the roads were last searched whole (see `RoadTrack.locate`). */
+  private checksSinceSearch = FULL_SEARCH_INTERVAL - 1;
 
   constructor(scenario: Readonly<Scenario>, context: RunRulesContext) {
     this.scenario = scenario;
@@ -217,7 +222,8 @@ export class ScenarioRunMonitor {
       });
       const start = context.start;
       if (start !== undefined) {
-        for (const track of this.tracks) track.locate(start.position.x, start.position.z);
+        for (const track of this.tracks) track.locate(start.position.x, start.position.z, true);
+        this.checksSinceSearch = 0;
       }
     }
   }
@@ -284,8 +290,12 @@ export class ScenarioRunMonitor {
   /** Locates the car on each road; returns the ids of the markers crossed this step. */
   private locate(state: Readonly<VehicleState>): Set<string> {
     const crossed = new Set<string>();
+    // Every road may be searched whole on the same steps, so on those steps no road is lost.
+    this.checksSinceSearch += 1;
+    const search = this.checksSinceSearch >= FULL_SEARCH_INTERVAL;
+    if (search) this.checksSinceSearch = 0;
     for (const track of this.tracks) {
-      track.locate(state.position.x, state.position.z);
+      track.locate(state.position.x, state.position.z, search);
       const from = track.previousStation;
       const to = track.station;
       const fromStart = this.firstCheck;
