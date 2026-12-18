@@ -8,6 +8,8 @@
  * - **freeDrive**: road choice (`./freeDrive.ts`), Start, the key list;
  * - **settings**: quality preset, field of view per camera, speed unit, sound and rumble (issue
  *   #34), stored through `src/ui/storage.ts` and applied at once;
+ * - **controls** (from settings): mouse steering and the key bindings (issue #27, owner review
+ *   R37), stored and applied the same way;
  * - **driving** (and **ended**, after the recording limit): the road, the HUD;
  * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu;
  * - **about**: the disclaimer (spec 13; issue #32, owner review R35), shown first on a first launch
@@ -25,8 +27,10 @@
 
 import { browserIsTouchOnly } from '../ui/device';
 import { createAppStorage, defaultSettings, type AppStorage, type Settings } from '../ui/storage';
+import { DEFAULT_BINDINGS, cloneBindings } from '../input/bindings';
 import {
   buildAbout,
+  buildControls,
   buildDesktopOnly,
   buildDrills,
   buildFreeDrive,
@@ -52,6 +56,7 @@ const FIRST_BUTTON = 'button:not([disabled])';
 const FIRST_CONTROL: Partial<Record<MenuId, string>> = {
   // The checked quality preset (the first field), not Back at the bottom.
   settings: 'input[type="radio"]:checked, input:not([type="radio"]), select',
+  controls: 'input',
 };
 
 export interface AppOptions {
@@ -114,11 +119,23 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     sound: (change) => updateSettings({ ...settings, ...change }),
     clearData: clearMyData,
   });
+  const controlsScreen = buildControls({
+    bindings: (bindings) => updateSettings({ ...settings, bindings }),
+    mouseSteering: (mouseSteering) => updateSettings({ ...settings, mouseSteering }),
+    reset: () =>
+      updateSettings({
+        ...settings,
+        bindings: cloneBindings(DEFAULT_BINDINGS),
+        mouseSteering: false,
+      }),
+  });
+  freeDrive.setKeys(settings.bindings, settings.mouseSteering);
   const menus: Record<MenuId, HTMLElement> = {
     home: home.root,
     drills: drillScreen.root,
     freeDrive: freeDrive.root,
     settings: settingsScreen.root,
+    controls: controlsScreen.root,
     pause: pause.root,
     about: about.root,
   };
@@ -173,6 +190,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   function updateSettings(next: Settings): void {
     settings = next;
     session?.applySettings(settings);
+    freeDrive.setKeys(settings.bindings, settings.mouseSteering);
     const saved = storage.saveSettings(settings);
     if (!saved.ok && saved.reason !== 'unavailable')
       settingsScreen.setNote(STRINGS.settings.saveFailed);
@@ -185,6 +203,18 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   drillScreen.back.addEventListener('click', () => show('home'));
   freeDrive.back.addEventListener('click', () => show('home'));
   settingsScreen.back.addEventListener('click', () => show(settingsReturn));
+  settingsScreen.controls.addEventListener('click', () => {
+    controlsScreen.show(settings);
+    show('controls');
+  });
+  controlsScreen.back.addEventListener('click', backToSettings);
+
+  /** From the controls screen back to settings, with the focus on its Controls button. */
+  function backToSettings(): void {
+    settingsScreen.show(settings);
+    show('settings');
+    settingsScreen.controls.focus();
+  }
 
   /** Opens the disclaimer; on first launch it stays until acknowledged. */
   function openAbout(): void {
@@ -206,6 +236,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     const result = await storage.clearMyData();
     settings = defaultSettings();
     session?.applySettings(settings);
+    freeDrive.setKeys(settings.bindings, settings.mouseSteering);
     settingsScreen.show(settings);
     settingsScreen.setNote(
       storage.status().settingsAndScores === 'session' ? STRINGS.settings.sessionOnly : null,
@@ -274,6 +305,8 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     } else if (event.code === 'Escape') {
       if (s === 'pause') resume();
       else if (s === 'settings') show(settingsReturn);
+      // A key button waiting for a key takes Esc itself (cancel), before this listener.
+      else if (s === 'controls' && !controlsScreen.capturing()) backToSettings();
       else if (s === 'drills' || s === 'freeDrive') show('home');
       // The first-launch disclaimer stays until "I understand".
       else if (s === 'about' && settings.disclaimerAcknowledged) show('home');
