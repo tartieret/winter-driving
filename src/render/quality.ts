@@ -1,6 +1,7 @@
 /**
  * Quality presets (docs/spec.md, section 9): they change shadows, draw distance, pixel ratio and
- * how detailed the lighting, the ground, the car and the roadside objects are, never the physics,
+ * how detailed the lighting, the ground, the sky, the distance, the car and the roadside objects are,
+ * and the post-processing at high, never the physics,
  * the camera's field of view or where anything is drawn. Every cost of the look sits behind an
  * explicit field here (#108): low stays light, medium has the main look, high adds the extras.
  */
@@ -49,6 +50,20 @@ export interface QualityPreset {
   snowSparkle: boolean;
   /** Anisotropic filtering of the generated textures (samples); the GPU's maximum caps it. */
   textureAnisotropy: number;
+  /** Soft, slowly drifting clouds in the sky (./sky.ts); a plain gradient sky when false. */
+  skyClouds: boolean;
+  /** Snow-capped mountain ranges around the horizon (./mountains.ts): one draw call. */
+  distantMountains: boolean;
+  /**
+   * Post-processing (./post.ts): a soft glow (bloom) around what is far brighter than white, the
+   * sun's disc and the brightest glints. Draws the scene into an off-screen buffer first.
+   */
+  bloom: boolean;
+  /**
+   * Anti-aliasing after the scene is drawn (./post.ts): 'smaa' also smooths the shimmer of thin
+   * lines and glints inside surfaces, which the hardware's multisampling of edges does not.
+   */
+  postAntialias: 'none' | 'smaa';
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
@@ -66,6 +81,10 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     environmentLighting: false,
     snowSparkle: false,
     textureAnisotropy: 4,
+    skyClouds: false,
+    distantMountains: true,
+    bloom: false,
+    postAntialias: 'none',
   },
   medium: {
     shadows: true,
@@ -81,6 +100,10 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     environmentLighting: true,
     snowSparkle: false,
     textureAnisotropy: 8,
+    skyClouds: true,
+    distantMountains: true,
+    bloom: false,
+    postAntialias: 'none',
   },
   high: {
     shadows: true,
@@ -96,6 +119,10 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     environmentLighting: true,
     snowSparkle: true,
     textureAnisotropy: 16,
+    skyClouds: true,
+    distantMountains: true,
+    bloom: true,
+    postAntialias: 'smaa',
   },
 };
 
@@ -131,6 +158,10 @@ export interface RenderSettings {
   environmentLighting: boolean;
   snowSparkle: boolean;
   textureAnisotropy: number;
+  skyClouds: boolean;
+  distantMountains: boolean;
+  bloom: boolean;
+  postAntialias: 'none' | 'smaa';
 }
 
 /** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
@@ -163,5 +194,9 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     environmentLighting: preset.environmentLighting,
     snowSparkle: preset.physicalMaterials && preset.snowSparkle,
     textureAnisotropy: preset.textureAnisotropy,
+    skyClouds: preset.skyClouds,
+    distantMountains: preset.distantMountains,
+    bloom: preset.bloom,
+    postAntialias: preset.postAntialias,
   };
 }

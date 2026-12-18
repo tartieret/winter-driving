@@ -2795,6 +2795,58 @@ R40, R43 and R44
 - **To reverse:** set the preset fields back (`materialTier: 'basic'` everywhere gives the old
   cost), or revert the PR.
 
+### R54. Graphics upgrade, sky, distance and image quality: clouds, sun disc, mountains, bloom and anti-aliasing
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** see the pull request that adds this entry
+
+- **Decided:**
+  - **Sky:** a deeper winter blue toward the zenith, still exactly the fog's colour at the
+    horizon. Soft fair-weather clouds (about two fifths of the sky) on a flat layer overhead,
+    thinning toward the horizon and drifting slowly; drawn in the sky's own shader, so they cost
+    no draw call. The sun is a small bright disc (about 0.9 degrees across, a little larger than
+    the real sun so it reads on a screen) with a tight warm glow and a wider haze; a cloud
+    passing in front dims it. The sky's environment light on the ground has no clouds and no
+    disc, as before.
+  - **Distant mountains:** three snow-capped ranges in a ring around the horizon, 6.5 to 24 km
+    out, at most about 7 degrees above the horizon (a skyline, well below the 21-degree sun).
+    Low-poly and flat-shaded like the trees: snow on the high, gentle faces, dark rock on cliffs,
+    forest low down, lit by the same sun. Aerial perspective: the farther the range, the bluer
+    and paler, and every range fades into exactly the fog's colour at its foot, where it meets
+    the fogged terrain. They are scenery drawn like the sky (centred on the camera), so they
+    never come closer than any draw distance, have no collider and cast no shadow. Seeded, so
+    they are the same on every load. One draw call, about 35,000 triangles.
+  - **Quality presets** (spec 9) gain four explicit fields: `skyClouds` (medium and high),
+    `distantMountains` (every preset: one draw call), `bloom` and `postAntialias` (high only).
+    Low keeps a plain gradient sky with the sun disc and the mountains.
+  - **Post-processing, high only:** the frame is drawn off-screen with high dynamic range and 4x
+    multisampling (the edge smoothing the canvas gives at medium and low), then a subtle bloom
+    (strength 0.35, a tight radius, and a threshold far above white, so only the sun's disc and
+    the sun's reflection on glossy paint glow; sunlit snow does not), the same ACES tone curve,
+    and SMAA anti-aliasing (three.js examples), which also smooths the shimmer of thin lines and
+    glints. Medium and low draw straight to the screen as before: FXAA at medium was left out,
+    since the canvas already smooths edges and FXAA would soften the snow's texture.
+  - **Start of a run:** the warm-up before a run (R53) draws one frame through the
+    post-processing chain, so its programs are compiled before the clock starts.
+- **Alternatives:** (1) clouds as a textured dome or billboards (a texture to generate or
+  download, and a draw call); (2) mountains as a painted panorama texture (a large generated
+  texture, blurry up close at high); (3) mountains as real terrain beyond the scenario's (would
+  need the far plane pushed out to kilometres, costing depth precision for the road); (4) FXAA
+  instead of SMAA at high (cheaper, blurrier); (5) bloom at medium (two to three extra
+  full-screen passes on the reference laptop for a glow few drivers notice); (6) a stronger,
+  wider bloom (it washed the hood's sun glint over the dashboard in the driver's view).
+- **Why:** #108: the sky was pale and plain, the distance an empty white, and the sun never seen
+  in the usual views. A blue sky with clouds, a sun with a glow, and mountains on the horizon
+  are what a person notices at once, and they cost little: the clouds are in a shader that
+  already runs, the mountains are one draw call. Product rule 1: all of it is drawn only; the
+  render reads the physics state and never writes it.
+- **Where:** `src/render/sky.ts`, `src/render/mountains.ts`, `src/render/post.ts`,
+  `src/render/scene.ts`, `src/render/quality.ts`; the drive session and the development views
+  draw through `FrameRenderer` (`src/render/post.ts`).
+- **To reverse:** set `skyClouds`, `distantMountains`, `bloom` to false and `postAntialias` to
+  `'none'` in every preset; the colours, the sun disc, the bloom and the mountains' shapes are
+  constants at the top of their modules.
+
 ## Blocked
 
 ### B1. Hosting for the public site

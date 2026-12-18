@@ -334,8 +334,10 @@ the car straightens). See the Sources list of the concept. All strings sit in on
   top-down for replay. Field of view adjustable.
 - **Quality presets** (low, medium, high) change shadows, draw distance, pixel ratio, and the
   detail of materials and lighting (#108: physically based ground and sky light at medium and
-  high, snow sparkle at high, colour-only ground at low; owner review R52), and the cost of the
-  car's and the roadside objects' materials and meshes (#108, owner review R53), never the physics.
+  high, snow sparkle at high, colour-only ground at low; owner review R52), the cost of the
+  car's and the roadside objects' materials and meshes (#108, owner review R53), and the sky and
+  image quality (#108, owner review R54: clouds at medium and high, distant mountains on every
+  preset, bloom and SMAA anti-aliasing at high), never the physics.
 - **Audio** (Web Audio): tire scrub driven by friction use, ABS chatter driven by ABS phase, engine
   note from rpm. Assets ship in the build.
 - **Rumble** (Gamepad API `vibrationActuator`, where the browser supports it) on ABS activity and

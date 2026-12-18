@@ -106,6 +106,7 @@ import {
   DEFAULT_MATERIAL_TIER,
   type MaterialTier,
 } from '../render/materials/tier';
+import { FrameRenderer } from '../render/post';
 import { createScenarioTrees, type ScenarioTrees } from '../render/trees';
 import {
   applyRendererSettings,
@@ -208,6 +209,8 @@ export class DriveSession {
   private readonly cameraLabel: HTMLElement;
   private readonly notice: HTMLElement;
   private readonly renderer: WebGLRenderer;
+  /** Draws each frame, through the post-processing chain when the preset has one. */
+  private readonly frameRenderer: FrameRenderer;
   private readonly winter: WinterScene;
   private readonly car: SedanModel;
   private readonly rig: CameraRig;
@@ -328,6 +331,7 @@ export class DriveSession {
       throw new NoWebglError('WebGL unavailable');
     }
     this.winter = createWinterScene();
+    this.frameRenderer = new FrameRenderer(this.renderer, this.winter);
     const dims = GENERIC_SEDAN_DIMENSIONS;
     this.car = new SedanModel(dims);
     this.winter.scene.add(this.car.root, this.car.contactShadow);
@@ -411,6 +415,7 @@ export class DriveSession {
     this.renderSettings = render;
     applySceneSettings(this.winter, render, this.renderer);
     applyRendererSettings(this.renderer, render);
+    this.frameRenderer.apply(render);
     this.world?.applySettings(render);
     this.car.setContactShadow(render.contactShadow);
     this.car.applyQuality(render);
@@ -606,7 +611,8 @@ export class DriveSession {
           if (value instanceof Texture) this.renderer.initTexture(value);
       }
     });
-    this.renderer.render(scene, camera);
+    // Through the post-processing chain, when there is one, so its programs compile here too.
+    this.frameRenderer.render();
     // The GPU may still be compiling and drawing that frame: two animation frames later it is done.
     await nextFrame();
     await nextFrame();
@@ -913,7 +919,7 @@ export class DriveSession {
   private readonly resize = (): void => {
     const width = this.view.clientWidth || window.innerWidth;
     const height = this.view.clientHeight || window.innerHeight;
-    this.renderer.setSize(width, height, false);
+    this.frameRenderer.setSize(width, height);
     // A replay frames the road above its panel (`frameAbovePanel`); the live view uses it all.
     frameAbovePanel(this.winter.camera, width, height, this.replayFramer.coveredPx);
   };
@@ -944,7 +950,7 @@ export class DriveSession {
       this.hud.update(state, this.inputDisplay);
       this.prompts.update(state.time);
       const renderBegan = this.perf ? performance.now() : 0;
-      this.renderer.render(this.winter.scene, this.winter.camera);
+      this.frameRenderer.render();
       if (this.perf) this.recordFrameCost(this.perf, dtS, began, renderBegan);
       this.watchStart();
     }
@@ -1011,7 +1017,7 @@ export class DriveSession {
     const frame = driver.tick(dtS);
     if (frame === null || !this.world) return;
     this.replayFramer.apply(this.replayScene, frame, dtS);
-    this.renderer.render(this.winter.scene, this.winter.camera);
+    this.frameRenderer.render();
   }
 }
 

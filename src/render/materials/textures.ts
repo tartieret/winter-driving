@@ -15,7 +15,10 @@ import {
   type Wrapping,
 } from 'three';
 
-/** Time spent generating ground texture bytes since the page loaded, ms (`?scene` readout). */
+/**
+ * Time spent generating ground texture bytes (and the distant mountains' triangles, ../mountains.ts)
+ * since the page loaded, ms (`?scene` readout).
+ */
 export const textureStats = { generationMs: 0 };
 
 /** Runs `build`, adding its duration to `textureStats.generationMs`. */

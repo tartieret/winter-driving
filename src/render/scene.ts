@@ -1,7 +1,7 @@
 /**
  * The winter scene (docs/spec.md, section 9; #108): a clear winter sky with a low sun (./sky.ts),
- * fog of the horizon's colour, sky and sun lights, and a snow-covered ground plane under the
- * scenario's terrain. The renderer maps the scene's light to the screen with a filmic tone curve,
+ * fog of the horizon's colour, snow-capped mountains beyond it (./mountains.ts), sky and sun
+ * lights, and a snow-covered ground plane under the scenario's terrain. The renderer maps the scene's light to the screen with a filmic tone curve,
  * so sunlit snow is bright without clipping to flat white.
  */
 import {
@@ -23,6 +23,7 @@ import {
   type Vector3Like,
 } from 'three';
 import type { RenderSettings } from './quality';
+import { createMountains } from './mountains';
 import { createSky, createSkyEnvironment, type Sky } from './sky';
 
 /** Scene colours (look and feel: docs/owner-review.md). */
@@ -45,6 +46,8 @@ export const LIGHT_INTENSITY = {
   hemisphere: 1.6,
   hemisphereWithEnvironment: 0.6,
   environment: 0.45,
+  /** The sky light on the distant mountains' shaded faces (./mountains.ts). */
+  mountainSky: 0.5,
 } as const;
 
 /** Exposure of the tone mapping: sunlit snow sits just under white. */
@@ -81,6 +84,8 @@ export interface WinterScene {
   hemisphere: HemisphereLight;
   ground: Mesh;
   sky: Sky;
+  /** Distant mountain ranges around the horizon (./mountains.ts), drawn like the sky. */
+  mountains: Mesh;
   /** The sky's environment map, built the first time a preset asks for it (needs WebGL). */
   environment: Texture | null;
 }
@@ -94,6 +99,16 @@ export function createWinterScene(): WinterScene {
   scene.fog = new Fog(new Color().copy(sky.horizon), 90, 600);
 
   const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 600);
+
+  const mountains = createMountains({
+    sunDirection: SUN_DIRECTION,
+    sunColour: SCENE_COLOURS.sun,
+    sunIntensity: LIGHT_INTENSITY.sun,
+    skyColour: SCENE_COLOURS.hemisphereSky,
+    skyIntensity: LIGHT_INTENSITY.mountainSky,
+    horizon: sky.horizon,
+  });
+  scene.add(mountains);
 
   const hemisphere = new HemisphereLight(
     SCENE_COLOURS.hemisphereSky,
@@ -123,7 +138,16 @@ export function createWinterScene(): WinterScene {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const winter: WinterScene = { scene, camera, sun, hemisphere, ground, sky, environment: null };
+  const winter: WinterScene = {
+    scene,
+    camera,
+    sun,
+    hemisphere,
+    ground,
+    sky,
+    mountains,
+    environment: null,
+  };
   focusSunOn(winter, { x: 0, y: 0, z: 0 });
   return winter;
 }
@@ -159,8 +183,8 @@ export function focusSunOn(winter: WinterScene, point: Vector3Like): void {
 }
 
 /**
- * Applies the scene side of a quality preset: fog, far plane, the sun's shadows, and the sky's
- * environment light. The environment map needs `renderer`; without one (tests) it stays off.
+ * Applies the scene side of a quality preset: fog, far plane, the sun's shadows, the clouds, the
+ * distant mountains, and the sky's environment light. The environment map needs `renderer`; without one (tests) it stays off.
  */
 export function applySceneSettings(
   winter: WinterScene,
@@ -175,6 +199,8 @@ export function applySceneSettings(
   winter.camera.far = settings.cameraFar;
   winter.camera.updateProjectionMatrix();
   winter.sun.castShadow = settings.shadows;
+  winter.sky.setClouds(settings.skyClouds);
+  winter.mountains.visible = settings.distantMountains;
   winter.sun.shadow.radius = settings.shadowSoftness;
   if (settings.environmentLighting && renderer && !winter.environment)
     winter.environment = createSkyEnvironment(renderer, SUN_DIRECTION);
