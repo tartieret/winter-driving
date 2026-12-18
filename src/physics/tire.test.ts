@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { SURFACES, magicFormula } from './surfaces';
 import {
+  FULL_SLIDE_SLIP_NORM,
   MU_FLOOR_FRACTION,
   computeTireForces,
   createTireForces,
   frictionCoefficient,
+  slideWeight,
 } from './tire';
 import { SURFACE_IDS } from './types';
 
@@ -178,6 +180,66 @@ describe('computeTireForces', () => {
         expect(combined).toBeGreaterThan(0);
       });
 
+      it('pushes a locked wheel against its slide velocity, whatever the slip angle (spec 4.2)', () => {
+        // Pacejka, chapter 3: a fully sliding patch pushes against its slide velocity, which is
+        // -|Vx|·(κ, α) in the wheel frame. So F is parallel to (κ, α): a locked, steered front
+        // wheel gives no extra force toward the steer.
+        const out = createTireForces();
+        for (const alpha of [0.02, 0.05, 0.1, -0.1, 0.3]) {
+          computeTireForces(surface, FZ0, FZ0, -1, alpha, out);
+          expect(out.slipNorm).toBeGreaterThan(FULL_SLIDE_SLIP_NORM);
+          expect(out.fy / out.fx).toBeCloseTo(alpha / -1, 12);
+          expect(Math.sign(out.fy)).toBe(Math.sign(alpha));
+        }
+      });
+
+      it('keeps the force magnitude of the split, and the split itself up to the peak', () => {
+        const out = createTireForces();
+        const kp = surface.longitudinalPeakSlip;
+        const ap = surface.lateralPeakSlipAngle;
+        for (const [a, b] of [
+          [0.3, 0.4],
+          [0.6, 0.8],
+          [-1.2, 0.9],
+          [2.5, -1],
+          [-3, 0.5],
+        ] as const) {
+          const kappa = a * kp;
+          const alpha = b * ap;
+          const s = Math.hypot(a, b);
+          const D = frictionCoefficient(surface, FZ0, FZ0) * FZ0;
+          const fx0 = (magicFormula(s * kp, lon.B, lon.C, D, lon.E) * a) / s;
+          const fy0 = (magicFormula(s * ap, lat.B, lat.C, D, lat.E) * b) / s;
+          computeTireForces(surface, FZ0, FZ0, kappa, alpha, out);
+          expect(Math.hypot(out.fx, out.fy)).toBeCloseTo(Math.hypot(fx0, fy0), 6);
+          if (s <= 1) {
+            expect(out.fx).toBeCloseTo(fx0, 9);
+            expect(out.fy).toBeCloseTo(fy0, 9);
+          }
+        }
+      });
+
+      it('turns the force direction smoothly from the split to the slide past the peak', () => {
+        const out = createTireForces();
+        const kp = surface.longitudinalPeakSlip;
+        const ap = surface.lateralPeakSlipAngle;
+        // Equal normalised shares: the split points at 45° in (sx, sy), the slide along (κ, α).
+        const angle = (k: number) => {
+          computeTireForces(surface, FZ0, FZ0, -k * kp, k * ap, out);
+          return Math.atan2(out.fy, -out.fx);
+        };
+        const slideAngle = Math.atan2(ap, kp);
+        let previous = angle(1 / Math.SQRT2);
+        for (let i = 1; i <= 40; i++) {
+          const s = 1 + (i / 40) * 1.5;
+          const current = angle(s / Math.SQRT2);
+          // Continuous: no jump between neighbouring slips.
+          expect(Math.abs(current - previous)).toBeLessThan(0.05);
+          previous = current;
+        }
+        expect(angle(FULL_SLIDE_SLIP_NORM / Math.SQRT2)).toBeCloseTo(slideAngle, 9);
+      });
+
       it('stays finite and inside μ(Fz)·Fz over a grid of slip and load', () => {
         const out = createTireForces();
         let checked = 0;
@@ -243,5 +305,15 @@ describe('computeTireForces', () => {
     const dry = computeTireForces(SURFACES.dryAsphalt, FZ0, FZ0, -1, 0, createTireForces());
     const snow = computeTireForces(SURFACES.packedSnow, FZ0, FZ0, -1, 0, createTireForces());
     expect(Math.abs(snow.fx)).toBeLessThan(Math.abs(dry.fx));
+  });
+});
+
+describe('slideWeight', () => {
+  it('is 0 up to the peak, rises linearly, and is 1 from FULL_SLIDE_SLIP_NORM on', () => {
+    expect(slideWeight(0)).toBe(0);
+    expect(slideWeight(1)).toBe(0);
+    expect(slideWeight(1.5)).toBeCloseTo(0.5, 12);
+    expect(slideWeight(FULL_SLIDE_SLIP_NORM)).toBe(1);
+    expect(slideWeight(10)).toBe(1);
   });
 });

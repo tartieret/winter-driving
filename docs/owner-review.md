@@ -857,6 +857,42 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants there; `collision.test.ts` and `carCollisions.test.ts`
   check each behaviour.
 
+### R24. Braking validation: the sliding-tire blend, and no change to μ0 or the ABS
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #22 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Sliding-tire blend** (W15): the force direction turns from the normalised split to the slide
+    direction between s = 1 (the peak) and s = 2 (`FULL_SLIDE_SLIP_NORM`), linearly. A locked
+    wheel sits at s = 3.2 on snow and 5.6 on dry, so it is fully along its slide.
+  - **No calibration of μ0 or of the ABS.** With the tire change, V1 to V5 pass with the merged
+    values (`tests/validation/braking.test.ts`, at 1 ms): V1 dry 100 to 0 km/h 44.58 m (42 to 48;
+    Auto Bild 43.0 to 46.4); V2 snow 50 to 0 km/h 27.79 m (27 to 33); V3 ratio 2.34 (2 to 3.5);
+    V4 0.0° (under 3°); V5 35.4° and 5.7 m toward the steering (over 15°). The tire change moves
+    none of V1 to V3 (straight stops have no slip angle).
+  - **Stop measured from the pedal (R17 kept).** Auto Bild does not say where its measurement
+    starts, so no source moves the start point.
+- **Alternatives:**
+  - **Snow μ0 0.36 or 0.37** (the low end of Svendenius's 0.36 to 0.41), which puts V2 inside Auto
+    Bild's measured 29.1 to 30.9 m (29.30 m at 0.36, 28.62 m at 0.37). Not taken: V2's spec range
+    is met at 0.38, and the lower value breaks merged tests of other issues: at 0.36 the lift-off
+    run no longer wakes ESC (V8 and V9), a locked-wheel brake test and TCS's gentle launch fail;
+    at 0.37 ESC makes the lift-off slip larger, not smaller. That is a calibration of ESC (#17)
+    and TCS (#16) as much as of the tire, for the owner or a follow-up issue.
+  - **A less efficient ABS** to lengthen V2 (the ABS runs at about 92 % of the peak on snow): it
+    would make the model's ABS worse than a real one to hit a number, so no.
+- **Why:** the spec targets are met without tuning; a value is tuned only when a target needs it.
+- **Measured shifts in other tests** from the tire change: the lift-off run on snow (V8 and V9
+  manoeuvre, `stabilityControl.test.ts`) now reaches 6.10° of body slip with ESC off (was 4.44°;
+  V8 wants over 5°, so V8 is now met) and 5.93° with ESC on (was 3.92°; V9 wants under 3°, still
+  not asserted), with ESC braking the outer front wheel for 1.25 s (was 0.27 s). Sine with dwell:
+  the braking times move by up to 0.3 s, the criteria still hold. The ABS-off straight stops and
+  V10 do not move.
+- **Where:** `src/physics/tire.ts`, `tests/validation/braking.test.ts`, W15.
+- **To reverse:** set `FULL_SLIDE_SLIP_NORM` very large (the old split everywhere), or change it;
+  `tire.test.ts` and `braking.test.ts` (V4) show the effect.
+
 ## Blocked
 
 ### B1. Hosting for the public site
