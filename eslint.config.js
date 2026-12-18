@@ -3,6 +3,14 @@ import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+// The app runs without cross-origin isolation: no shared memory between threads (W8). The bare
+// identifier is a restricted global; these catch it read through a global object.
+const sharedMemoryProperties = ['globalThis', 'self', 'window'].map((object) => ({
+  object,
+  property: 'SharedArrayBuffer',
+  message: 'No shared memory between threads (W8): transfer an ArrayBuffer instead.',
+}));
+
 export default tseslint.config(
   { ignores: ['dist/', 'coverage/', 'playwright-report/', 'test-results/', '.claude/'] },
   js.configs.recommended,
@@ -14,6 +22,9 @@ export default tseslint.config(
     rules: {
       eqeqeq: ['error', 'always'],
       '@typescript-eslint/consistent-type-imports': 'error',
+      // The app runs without cross-origin isolation: no shared memory between threads (W8).
+      'no-restricted-globals': ['error', 'SharedArrayBuffer'],
+      'no-restricted-properties': ['error', ...sharedMemoryProperties],
     },
   },
   {
@@ -43,9 +54,11 @@ export default tseslint.config(
         'setInterval',
         'requestAnimationFrame',
         'postMessage',
+        'SharedArrayBuffer',
       ],
       'no-restricted-properties': [
         'error',
+        ...sharedMemoryProperties,
         {
           object: 'Math',
           property: 'random',

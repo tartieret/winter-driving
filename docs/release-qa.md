@@ -16,4 +16,93 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-None yet.
+- **Drivable preview (#91).** On a laptop in Chrome, Firefox and Safari, open `/`
+  (on a build: `npm run build && npm run preview`), press Start on packed snow, then on a dry road.
+  Drive a full lap with the keyboard and, if available, a gamepad: the car should accelerate,
+  brake, steer and follow the bends without stutter; the HUD bars should move smoothly, with the
+  line (requested) leading the bar (smoothed) on the keyboard. Check R returns the car to the start
+  at rest with the camera behind it, C cycles chase, top-down and driver, Esc shows the overlay and
+  Start begins a fresh run, and switching tabs while driving pauses the car. Why: the Playwright
+  test only checks that the speed rises; how it drives and looks needs a person. Also brake hard
+  on packed snow from 50 km/h: the ABS light should come on and the car should still steer.
+
+- **Physics worker rate (#20).** On the reference laptop in Chrome, Firefox and Safari, open
+  `/?worker&seconds=30` (on a build: `npm run build && npm run preview`) and wait for the result
+  line. It should read 990 to 1010 steps per second, with no running-slow report. Repeat with
+  another heavy tab open. Why: CI measures the rate on a fast runner only; the 1000 Hz budget
+  (spec 5 and 10) must hold on a weak laptop.
+
+- **Keyboard and gamepad feel** (#76, once the HUD and a drill are wired in). On the
+  keyboard: tap and hold left and right at low speed and at 100 km/h; the steering should ramp
+  smoothly to full lock (low speed) or a quarter of lock (100 km/h) and return to centre without a
+  snap; the HUD should show the requested and the actual steering and pedals; Shift should hold the
+  pedals at half. Switch to another window while holding a key: the car must not keep steering or
+  accelerating, with the keys or the pad. Typing in a text field and browser shortcuts (Ctrl, Cmd,
+  Alt) must work as usual; on macOS, pressing Cmd releases the driving keys. With a pad connected
+  and left untouched, the keyboard must still drive. With a real Xbox and a PlayStation pad: the
+  car should not drift with the stick released (dead zone), small stick and trigger movements
+  should give fine control, a slow squeeze of a trigger after using the keyboard should drive the
+  car, and a full flick of the stick should turn the wheel visibly but not instantly (720°/s).
+  Why: smoothing rates and the curve are calibration values (owner review R4) that only a driver
+  can judge.
+
+- **Road and terrain (#29, PR #81).** Open `/?scene`, `/?scene&station=60` and `/?scene&station=150` in
+  Chrome, Firefox and Safari on a laptop with integrated graphics. Check the road meets the snow
+  along both edges with no gap or flicker, the yellow centre dashes show only in patches on the
+  snowy part and clearly on the dry start, the snowbanks read as low ridges beside the road, and the
+  road surface does not shimmer badly at a distance. Why: headless tests use software WebGL and
+  cannot judge texture filtering or the look on real GPUs.
+- **Scene and sedan (#28, PR #77).** Open `/?scene`, then `/?scene&quality=low` and
+  `/?scene&quality=high`, on a laptop with integrated graphics in Chrome, Firefox and Safari. Check
+  the car sits on the snow with all four tires touching, the front wheels steer and all four turn,
+  shadows appear at medium and high only, and the view stays smooth. Why: headless tests use
+  software WebGL and cannot judge the look or the frame rate on real GPUs.
+- **Cameras and smooth motion (#30).** Open `/?scene` on a laptop and on a 120 Hz or 144 Hz screen
+  if one is available, in Chrome, Firefox and Safari. Press C to cycle driver, chase and top-down,
+  and [ and ] to change the field of view. Check for each camera: the car and the road edges
+  move without stutter or judder; the driver view sits in the left seat, the horizon stays level
+  and the hood stays still; the chase view follows without lag that feels sluggish or sway that
+  feels queasy; five minutes in the driver and chase views cause no discomfort or motion
+  sickness, at the default field of view and at the narrowest and widest. In the driver view at
+  1280x800, the red hood fills roughly the bottom 30 % of the screen (eye 1.2 m high, belt line
+  0.9 to 0.95 m): check the road ahead stays readable; if not, raise the eye (`DRIVER_EYE_HEIGHT`
+  in `src/render/cameras.ts`, R10) or lower the cowl in `src/render/sedan.ts`. Why: tests check
+  the interpolation and camera placement, not how the motion feels on real displays.
+
+- **ABS stops (#15, once a drill with braking is wired in).** On snow and on dry asphalt, brake
+  fully from 50 and 100 km/h with ABS on, then off, on the keyboard and with a pad. With ABS on,
+  check the HUD's ABS light and per-wheel activity flicker while the wheels cycle and stop below
+  walking pace, the car keeps turning when you steer during the stop, and any rumble or sound
+  pulses rather than buzzing constantly; with ABS off, check the wheels lock and the car barely
+  turns. Why: the tests check cycle rates, lock times and stopping distances, not whether the
+  pulsing reads as ABS to a driver.
+
+- **Pulling away and gear changes (#13, once the vehicle model and a drill are wired in).** On dry
+  asphalt and on snow, pull away gently and at full throttle, on the flat and up the 8 % grade at
+  light throttle (spec 11 V10), climb a 7 % grade at a steady pedal, cruise at 50 and 90 km/h,
+  then brake to a stop. Check the engine sound or rev display rises smoothly while the clutch takes
+  up, the shifts come at sensible moments, the car never shifts back and forth at a steady speed or
+  on the climb, and the engine settles at idle when stopped. With ABS off on snow, brake hard
+  enough to lock the wheels from 50 and 90 km/h and release: the car steers again at once, there
+  is no jolt as the clutch takes up again, and the rev display never passes the limiter. Repeat
+  with locks of 2 to 4 s from 90 and 130 km/h: on release with no throttle the revs stay under
+  about 3000 rpm (no flare to the limiter, R15). Why: the shift schedule, launch clutch and
+  rev-match are calibration values (owner review R12) that only a driver can judge.
+- **The assembled car (#14, once the worker and a drill are wired in).** On dry asphalt and on
+  snow, with the keyboard and a gamepad: turn in gently at 50 and 90 km/h and hold the turn, then
+  push until the car runs wide. Check the car answers the wheel at once and in the right
+  direction, leans out of the turn a little, and on snow the front gives up first (the car runs
+  wide rather than spinning) when the throttle is held. Stop hard with ABS off and check the small
+  rock back at the end is a settle, not a lurch. Park on the 8 % snow grade with the brake held:
+  the car must not creep. Why: the model's understeer in the linear range is small (R15) and only
+  a driver can say whether the car feels too neutral or too nervous.
+
+- **Stored progress and clear my data (#50, once the menus use it).** In Chrome, Firefox and
+  Safari: change a setting, finish a drill, reload, and check the setting, the best score and the
+  last replay are still there; press "clear my data", reload, and check all three are gone (DevTools,
+  Application or Storage tab: no `winter-driving:` key in Local Storage, no `winter-driving`
+  database in IndexedDB). Repeat in a private window: the app must work and keep progress until the
+  window closes. With the app open in two tabs, clear the data in one: the other must keep working and show
+  the defaults and no best score; a lower score finished in one tab must not replace a higher best
+  set in the other.
+  Why: the tests use in-memory stand-ins for `localStorage` and IndexedDB, not real browsers.

@@ -45,6 +45,12 @@ technical spec is `docs/spec.md`.
 - **Why:** full control of the tire model; 1 ms keeps the wheel spin and slip states stable at low
   speed with margin.
 - **Where:** `docs/spec.md`, sections 4 and 5.
+- **Note (2026-12-17):** the transient tire slip states do not use semi-implicit Euler: they use
+  the exact exponential solution of their linear equations over the step, with the step's
+  velocities and spin held (unconditionally stable however short the relaxation length, exact for
+  a step change in slip; owner-review R11, PR #85). The body and the wheel spin stay on
+  semi-implicit Euler, with the low-speed tire damping on the wheel spin taken implicitly so the
+  2 ms fallback step does not chatter (owner-review R15, issue #14).
 
 ## W4. Rapier for contacts only
 

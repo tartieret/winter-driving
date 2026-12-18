@@ -83,6 +83,19 @@ export const SCENARIO_LIMITS = {
 
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
+/**
+ * Whether a value is a valid scenario, road or drill identifier: a letter, then letters, digits,
+ * "_" or "-", at most `SCENARIO_LIMITS.maxIdLength` characters. Storage uses it to check the drill
+ * ids it reads back (`src/ui/storage.ts`).
+ */
+export function isScenarioId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= SCENARIO_LIMITS.maxIdLength &&
+    ID_PATTERN.test(value)
+  );
+}
+
 type Data = Record<string, unknown>;
 
 class Checker {
@@ -186,11 +199,7 @@ class Checker {
   }
 
   id(value: unknown, path: string): string {
-    if (
-      typeof value !== 'string' ||
-      value.length > SCENARIO_LIMITS.maxIdLength ||
-      !ID_PATTERN.test(value)
-    ) {
+    if (!isScenarioId(value)) {
       this.fail(
         path,
         `must be an identifier (a letter, then letters, digits, "_" or "-", at most ${SCENARIO_LIMITS.maxIdLength} characters)`,
@@ -269,10 +278,11 @@ function readSegment(c: Checker, value: unknown, path: string): RoadSegment | nu
         );
         radius = Number.NaN;
       }
+      checkHalfWidth(c, base.width, Math.abs(radius), join(path, 'width'), 'the arc radius');
       return { kind, ...base, radius };
     }
-    case 'clothoid':
-      return {
+    case 'clothoid': {
+      const segment = {
         kind,
         ...base,
         curvatureStart: c.number(
@@ -290,6 +300,39 @@ function readSegment(c: Checker, value: unknown, path: string): RoadSegment | nu
           ' 1/m',
         ),
       };
+      const sharpest = Math.max(Math.abs(segment.curvatureStart), Math.abs(segment.curvatureEnd));
+      if (sharpest > 0) {
+        checkHalfWidth(
+          c,
+          base.width,
+          1 / sharpest,
+          join(path, 'width'),
+          'the smallest radius of the clothoid (1 / its largest end curvature)',
+        );
+      }
+      return segment;
+    }
+  }
+}
+
+/**
+ * A road whose half-width reaches the centre of its curve folds over itself (the inner edge runs
+ * backwards and its triangles face down), so the half-width must stay under the smallest radius.
+ * Skipped when the width or radius is already invalid (reported elsewhere).
+ */
+function checkHalfWidth(
+  c: Checker,
+  width: number,
+  radius: number,
+  path: string,
+  what: string,
+): void {
+  if (!Number.isFinite(width) || !Number.isFinite(radius)) return;
+  if (width / 2 >= radius) {
+    c.fail(
+      path,
+      `half-width must be less than ${what} (${+radius.toFixed(3)} m; got width ${width} m)`,
+    );
   }
 }
 

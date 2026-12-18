@@ -105,7 +105,11 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
   - lateral: `σy · dα'/dt + |Vx| · α' = -Vy`
 
   where `Vx` and `Vy` are the wheel centre velocity in the wheel frame, `ω` the spin rate and `R`
-  the rolling radius. Below 0.5 m/s a damping term keeps the car still on a slope with the brake
+  the rolling radius. The relaxation length is the slip curve's local slope over the tire's
+  carcass stiffness (Pacejka, chapter 7), so it depends on the surface, the load and the slip, and
+  falls to a small floor at the peak; when a slide ends, the carcass unloads elastically from the
+  force it held, so the stored deflection never exceeds the one at the friction limit
+  (owner-review R11). Below 0.5 m/s a damping term keeps the car still on a slope with the brake
   held (V12).
 - **Pure slip forces:** the Magic Formula, `F = D·sin(C·atan(B·x - E·(B·x - atan(B·x))))`, with
   one set of `B, C, E` per surface for longitudinal and one for lateral force.
@@ -173,8 +177,9 @@ its activity in the vehicle state for the HUD lights and telemetry.
 
 ## 5. Simulation loop
 
-- **Fixed step of 1 ms (1000 Hz)**, semi-implicit Euler for the body, the wheel spin and the
-  transient slip states (W3). The concept's floor of 500 Hz is kept as a margin: if the reference
+- **Fixed step of 1 ms (1000 Hz)**, semi-implicit Euler for the body and the wheel spin (W3). The
+  transient slip states use the exact solution of their linear equations over the step, with the
+  step's velocities and spin held (unconditionally stable, exact for a step change in slip). The concept's floor of 500 Hz is kept as a margin: if the reference
   laptop cannot hold 1000 Hz, the step may move to 2 ms by a decision log entry, after V11 to V13
   pass at that step.
 - **Budget:** one step costs under 0.1 ms on average on the reference laptop (section 10), so the
