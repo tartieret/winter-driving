@@ -66,13 +66,23 @@ export const ABS_OFF_PEDAL_CYCLE_ALLOWANCE = 25;
 export const ABS_OFF_FAILED_TOTAL_CAP = 50;
 
 /**
+ * The failed-run cap applies only to a run whose technique component is below this fraction
+ * (`ScoreOptions.failedTotalCapTechniqueBelow`, owner-review R40). Threshold braking that starts
+ * a little late and clips the cones keeps its total, so it still ranks above a locked stop that
+ * stops short: the official technique outranks the classic mistake whatever the outcome (W12).
+ * A locked stop's technique is near 0, a threshold stop's above 0.85 on the model.
+ */
+export const ABS_OFF_CAP_TECHNIQUE_BELOW = 0.8;
+
+/**
  * Drill 3's scoring options for `scoreRun` (src/coach/score.ts): the default weights (W12), the
  * two technique checks weighted equally, the threshold and pedal-cycle calibration, and the cap
- * on a failed run. No reference stopping distance: on packed snow a locked stop is about as short
+ * on a failed run with poor technique. No reference stopping distance: on packed snow a locked stop is about as short
  * as a threshold stop, and the drill teaches steering control, not distance.
  */
 export const ABS_OFF_SCORE_OPTIONS: Readonly<ScoreOptions> = Object.freeze({
   failedTotalCap: ABS_OFF_FAILED_TOTAL_CAP,
+  failedTotalCapTechniqueBelow: ABS_OFF_CAP_TECHNIQUE_BELOW,
   calibration: Object.freeze({
     thresholdBrakingUse: ABS_OFF_THRESHOLD_USE,
     pedalCycleAllowance: ABS_OFF_PEDAL_CYCLE_ALLOWANCE,

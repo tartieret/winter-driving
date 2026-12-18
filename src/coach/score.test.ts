@@ -549,6 +549,35 @@ describe('action technique checks', () => {
     );
   });
 
+  it('failedTotalCapTechniqueBelow caps only a failed run whose technique was poor, and says so', () => {
+    const s = drill(['progressiveBraking']);
+    // Rolling at the threshold (technique 1) and locked (technique 0), both failed.
+    const good = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3, frontUse: 0.9 }));
+    const poor = synth(3, (t) => ({ brake: t < 1 ? 0 : 1, frontUse: 1, frontSlip: -1 }));
+    const options = {
+      events: [],
+      calibration: { thresholdBrakingUse: 0.8 },
+      failedTotalCap: 50,
+      failedTotalCapTechniqueBelow: 0.8,
+    };
+    const goodRun = scoreRun(s, good, 'failed', options);
+    const poorRun = scoreRun(s, poor, 'failed', options);
+    const sum = (b: typeof goodRun) => b?.components.reduce((a, c) => a + c.points, 0) ?? NaN;
+    expect(goodRun?.components.find((c) => c.id === 'technique')?.fraction).toBe(1);
+    expect(goodRun?.total).toBeGreaterThan(50);
+    expect(goodRun?.total).toBe(sum(goodRun));
+    expect(goodRun?.failedTotalCap).toBeNull();
+    expect(poorRun?.components.find((c) => c.id === 'technique')?.fraction).toBe(0);
+    expect(sum(poorRun)).toBeGreaterThan(50);
+    expect(poorRun?.total).toBe(50);
+    expect(poorRun?.failedTotalCap).toEqual({ cap: 50, uncappedTotal: sum(poorRun) });
+    // A completed run is never capped.
+    expect(scoreRun(s, poor, 'completed', options)?.failedTotalCap).toBeNull();
+    expect(() =>
+      scoreRun(s, poor, 'failed', { ...options, failedTotalCapTechniqueBelow: 1.5 }),
+    ).toThrow(RangeError);
+  });
+
   it('gentle throttle: wheel spin costs marks, distance or climb time earns none (W17)', () => {
     const s = drill(['gentleThrottle']);
     const gentle = synth(3, () => ({ throttle: 0.3, wheelSlip: 0.1, speed: 3 }));

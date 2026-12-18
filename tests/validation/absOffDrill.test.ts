@@ -153,7 +153,8 @@ describe('drill 3: below the lock, or after easing off, the car steers', () => {
 });
 
 /** A time-based driver for the worker loop: the approach, then the pedal and steering given. */
-function driver(brake: number, steer: number, easeTo: number | null = null) {
+function driver(brake: number, steer: number, easeTo: number | null = null, late = 0) {
+  const brakeAt = BRAKE_AT + late;
   const ramp = (t: number, t0: number, over: number, from: number, to: number) =>
     t <= t0 ? from : t >= t0 + over ? to : from + ((to - from) * (t - t0)) / over;
   return (t: number, out: DriverInput): DriverInput => {
@@ -161,11 +162,11 @@ function driver(brake: number, steer: number, easeTo: number | null = null) {
     out.aids.tcs = AIDS.tcs;
     out.aids.esc = AIDS.esc;
     out.handbrake = false;
-    out.throttle = t < BRAKE_AT ? CRUISE : 0;
-    out.brake = ramp(t, BRAKE_AT, PRESS, 0, brake);
+    out.throttle = t < brakeAt ? CRUISE : 0;
+    out.brake = ramp(t, brakeAt, PRESS, 0, brake);
     // A locked pedal eased off 0.6 s after the press (the driver feels the car go straight).
-    if (easeTo !== null) out.brake = ramp(t, BRAKE_AT + 0.6, 0.2, out.brake, easeTo);
-    out.steer = ramp(t, BRAKE_AT + 0.6, 0.3, 0, steer);
+    if (easeTo !== null) out.brake = ramp(t, brakeAt + 0.6, 0.2, out.brake, easeTo);
+    out.steer = ramp(t, brakeAt + 0.6, 0.3, 0, steer);
     return out;
   };
 }
@@ -269,6 +270,8 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
       expect(r.result.reason).toBe('collision');
       expect(r.result.outcome).toBe('failed');
       expect(keys(r)).toContain('components.failed');
+      // A light pedal is not the technique: the cap applies.
+      expect(r.score.failedTotalCap?.cap).toBe(ABS_OFF_SCORE_OPTIONS.failedTotalCap);
       expect(total(r)).toBeLessThanOrEqual(ABS_OFF_SCORE_OPTIONS.failedTotalCap as number);
     }
     const worstCorrect = Math.min(...correct.map(total));
@@ -278,6 +281,30 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
     expect(worstCorrect).toBeGreaterThan(bestFailed + 10);
     // A failed run stays under every completed locked stop.
     expect(bestFailed).toBeLessThan(Math.min(...locked.map(total)));
+  }, 240_000);
+
+  it('braking late, threshold braking ranks above a stamp and hold whatever the outcome', async () => {
+    // The same late start for both (0.3 s and 0.5 s after the line, 4 m and 7 m at 50 km/h): the
+    // threshold stop may clip the cones where the locked stop, a little shorter on packed snow,
+    // does not. The failed-run cap only applies to poor technique (owner-review R40), so the
+    // official technique still ranks first (W12).
+    for (const late of [0.3, 0.5]) {
+      const threshold = await report(driver(0.28, 0.05, null, late));
+      print(`late ${late} s, threshold 0.28, steer 0.05`, threshold);
+      expect(component(threshold, 'technique')).toBeGreaterThanOrEqual(
+        ABS_OFF_SCORE_OPTIONS.failedTotalCapTechniqueBelow as number,
+      );
+      expect(threshold.score.failedTotalCap).toBeNull();
+      for (const steer of [0, 0.05]) {
+        const stamped = await report(driver(1, steer, null, late));
+        print(`late ${late} s, stamp and hold, steer ${steer.toFixed(2)}`, stamped);
+        expect(total(threshold)).toBeGreaterThan(total(stamped) + 10);
+        // A failed stamp and hold is capped, and the breakdown says so.
+        if (stamped.result.outcome === 'failed') {
+          expect(stamped.score.failedTotalCap?.cap).toBe(ABS_OFF_SCORE_OPTIONS.failedTotalCap);
+        }
+      }
+    }
   }, 240_000);
 
   it('a pedal of 0.3 with a quarter turn of steering is past the threshold: the fronts lock', async () => {

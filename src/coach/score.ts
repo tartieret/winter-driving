@@ -24,7 +24,10 @@
  * the driver prevented the skid, which is the first thing the official technique asks.
  *
  * A drill may cap the total of a failed run (`ScoreOptions.failedTotalCap`), when its set-up lets a
- * failed run collect most of the other components for free (drill 3, owner-review R40).
+ * failed run collect most of the other components for free (drill 3, owner-review R40). The cap
+ * may apply only when the run's technique was poor (`failedTotalCapTechniqueBelow`), so a run with
+ * the official technique that fails narrowly is not ranked below the classic mistake that
+ * completes; `ScoreBreakdown.failedTotalCap` says when the cap lowered the total.
  *
  * ## Technique checks (owner-review R2)
  *
@@ -232,9 +235,14 @@ export interface ScoreComponent {
 export interface ScoreBreakdown {
   /**
    * 0..100, the sum of the components' points, unrounded; for a failed run, at most the drill's
-   * `failedTotalCap` when it gives one.
+   * `failedTotalCap` when it gives one and the cap applies (`failedTotalCapTechniqueBelow`).
    */
   total: number;
+  /**
+   * The cap that lowered this run's total, with the total before it, for the post-run screen to
+   * say so; null when no cap lowered the total.
+   */
+  failedTotalCap: { cap: number; uncappedTotal: number } | null;
   components: ScoreComponent[];
   techniqueChecks: TechniqueCheckResult[];
   /** Per skid: its kind and the time to the first correct input (null: none came). */
@@ -291,6 +299,12 @@ export interface ScoreOptions {
    * would otherwise outscore a completed one (drill 3, owner-review R40).
    */
   failedTotalCap?: number;
+  /**
+   * With `failedTotalCap`: the cap applies only when the run's technique component fraction is
+   * below this value, 0..1, so a failed run with good technique keeps its total (drill 3,
+   * owner-review R40). Without it the cap applies to every failed run.
+   */
+  failedTotalCapTechniqueBelow?: number;
   /** Overrides of the default calibration. */
   calibration?: Partial<ScoringCalibration>;
   /** The coach events of the run; found from the record with `coach` when omitted. */
@@ -1019,8 +1033,18 @@ export function scoreRun(
   if (cap !== undefined && !(cap >= 0 && cap <= 100)) {
     throw new RangeError(`Failed run total cap ${cap}`);
   }
+  const capBelow = options.failedTotalCapTechniqueBelow;
+  if (capBelow !== undefined && !(capBelow >= 0 && capBelow <= 1)) {
+    throw new RangeError(`Failed run cap technique bound ${capBelow}`);
+  }
+  const capped =
+    outcome === 'failed' &&
+    cap !== undefined &&
+    sum > cap &&
+    (capBelow === undefined || technique < capBelow);
   return {
-    total: outcome === 'failed' && cap !== undefined ? Math.min(sum, cap) : sum,
+    total: capped ? cap : sum,
+    failedTotalCap: capped ? { cap, uncappedTotal: sum } : null,
     components,
     techniqueChecks: checks,
     skids: run.skids.map((s, i) => ({

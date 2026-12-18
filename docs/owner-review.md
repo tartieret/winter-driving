@@ -1898,8 +1898,15 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     **50** (a new scoring option, `failedTotalCap`, none by default). Without a skid event a run
     collects prevention, reaction time, smoothness and overcorrection (65 points) whatever its
     outcome, so a light pedal that drives into the cones scored 80, above every locked stop. With
-    the cap it scores 50, under the lowest completed locked stop (55). This bends W12 ("technique
-    outranks survival") for this drill only: here the failed run also lacks the technique.
+    the cap it scores 50, under the lowest completed locked stop (55). **The cap applies only when
+    the run's technique was poor:** a technique component under **0.8**
+    (`failedTotalCapTechniqueBelow`). Threshold braking that starts 0.3 s or 0.5 s after the line
+    and clips the cones keeps its total (94), above a stamp and hold from the same late start (70
+    completed, 50 failed and capped); with a cap on every failed run it scored 50, under the
+    classic mistake. So W12 holds whatever the outcome: the cap only stops a run that has neither
+    the technique nor the outcome from collecting the points a run without a skid gets for free.
+    When the cap lowers a total, the breakdown says so (`ScoreBreakdown.failedTotalCap`: the cap
+    and the total before it), for the post-run screen (#48) to show.
   - **Pedal-cycle allowance 25** (default 1): on the keyboard the brake reaches full in 0.5 s and
     the wheels lock past about 0.35, so a keyboard driver brakes at the threshold by pulsing the
     key, which ICBC describes (Learn to Drive Smart p. 116: "Quickly release the brake and press
@@ -1909,8 +1916,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     threshold braking 82 to 100 (above), locked then eased off to 0.25 about 92, keyboard pulsing
     92 to 93; the brake stamped down and held 70 without steering and 55 with steering (the
     steering shows the front skid the driver did not answer), at pedals 0.6 and 1; a light pedal
-    into the cones 50 (capped). The test asserts every completed threshold stop scores more than
-    10 points above every locked stop and every failed run.
+    into the cones 50 (capped). Braking 0.3 s and 0.5 s late: threshold braking 94 (the cones
+    clipped, not capped), stamp and hold 70 (completed) or 50 (failed, capped). The test asserts
+    every completed threshold stop scores more than 10 points above every locked stop and every
+    failed run with poor technique, and threshold braking more than 10 points above a stamp and
+    hold from the same late start, whatever either outcome.
   - **App shell:** the shared drill-end notice and per-run report of drill 2 (R39,
     `drillRunReport`); drill 3's scoring options travel with its registry entry
     (`absOffDrillSource`).
@@ -1928,10 +1938,12 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   survival, and must not outscore a locked stop that stops short.
 - **Where:** `src/scenarios/absOffDrill.ts` (`ABS_OFF_SAFE_SPEED`, `ABS_OFF_TIME_LIMIT`,
   `ABS_OFF_THRESHOLD_USE`, `ABS_OFF_PEDAL_CYCLE_ALLOWANCE`, `ABS_OFF_FAILED_TOTAL_CAP`,
-  `ABS_OFF_SCORE_OPTIONS`), `src/coach/score.ts` (`thresholdBrakingUse`, `failedTotalCap`).
+  `ABS_OFF_CAP_TECHNIQUE_BELOW`, `ABS_OFF_SCORE_OPTIONS`), `src/coach/score.ts`
+  (`thresholdBrakingUse`, `failedTotalCap`, `failedTotalCapTechniqueBelow`,
+  `ScoreBreakdown.failedTotalCap`).
 - **To reverse:** change the constants in `src/scenarios/absOffDrill.ts`; set
   `ABS_OFF_THRESHOLD_USE` to 0 for the plain "no wheel locked" measure; drop `failedTotalCap` from
-  the options to remove the cap.
+  the options to remove the cap; drop `failedTotalCapTechniqueBelow` to cap every failed run.
 
 ### R41. Drill 4, gentle start on a hill: start, end of the run, scoring and TCS in the gentle-throttle check
 

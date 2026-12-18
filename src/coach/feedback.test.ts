@@ -51,6 +51,7 @@ function breakdown(
   const ids = Object.keys(checks) as TechniqueCheckId[];
   return {
     total: 0,
+    failedTotalCap: null,
     components: SCORE_COMPONENT_IDS.map((id) => {
       const fraction = fractions[id] ?? 1;
       return { id, weight: SCORE_WEIGHTS[id], fraction, points: fraction * SCORE_WEIGHTS[id] };
