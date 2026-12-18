@@ -131,13 +131,50 @@ test('pause: restart is instant, resume and back to the menu work', async ({ pag
   await page.waitForTimeout(500);
   expect(await speed(page)).toBe(pausedSpeed);
 
-  // Restart from the pause menu: back on the road at rest in under 1 s.
-  const restart = page.getByRole('button', { name: 'Restart' });
-  const t0 = Date.now();
-  await restart.click();
-  await expect(app).toHaveAttribute('data-screen', 'driving', { timeout: 1000 });
-  await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 1000 });
-  expect(Date.now() - t0).toBeLessThan(1000);
+  // Restart from the pause menu: back on the road at rest in under 1 s, from the click to the
+  // driving screen with the speed at 0, timed in the page (Playwright's own round trips, slow
+  // under load, do not count), as the drill 2 Retry test does.
+  await page.evaluate(() => {
+    const w = window as unknown as { restartMs?: number };
+    const host = document.getElementById('app');
+    const speedNode = document.querySelector('[data-testid="speed"]');
+    const restartButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent?.trim() === 'Restart' && b.offsetParent !== null,
+    );
+    restartButton?.addEventListener(
+      'click',
+      () => {
+        const t0 = performance.now();
+        const done = (): boolean =>
+          host?.dataset['screen'] === 'driving' && speedNode?.textContent === '0';
+        const observer = new MutationObserver(() => {
+          if (!done()) return;
+          w.restartMs = performance.now() - t0;
+          observer.disconnect();
+        });
+        if (host)
+          observer.observe(host, {
+            attributes: true,
+            childList: true,
+            characterData: true,
+            subtree: true,
+          });
+      },
+      { once: true },
+    );
+  });
+  await page.getByRole('button', { name: 'Restart' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(page.locator('[data-testid="speed"]')).toHaveText('0');
+  const restartMs = await page
+    .waitForFunction(() => (window as unknown as { restartMs?: number }).restartMs, undefined, {
+      timeout: 5000,
+    })
+    .then((h) => h.jsonValue() as Promise<number>);
+  process.stdout.write(
+    `pause restart: driving at rest ${restartMs.toFixed(0)} ms after the click\n`,
+  );
+  expect(restartMs).toBeLessThan(1000);
 
   // Esc then Resume drives on; Esc then Back to the menu shows home.
   await page.keyboard.press('Escape');

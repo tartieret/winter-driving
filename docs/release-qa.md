@@ -16,6 +16,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
+  browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
+  the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the
+  disclaimer, drill 2 to the post-run screen with a score, the physics worker rate). Then open the
+  production build (`npm run build && npm run preview`) in desktop Firefox and Safari, run one
+  drill to the post-run screen, and check the browser console shows no error. Why: CI runs the
+  smoke tests on Chromium only; Firefox and WebKit, and real Safari, were not run by the change.
+
 - **Replay viewer and telemetry strip (issue #49, PR #141, R47).** On `/`, Drills, at 1280x800 and
   1920x1080, in Chrome and Firefox on a laptop with integrated graphics: run drills 1, 2, 5, 6 and
   7 (once well, once badly), press Replay (or P) on the post-run screen. Check that the replay
