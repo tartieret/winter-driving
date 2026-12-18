@@ -16,6 +16,112 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Input sampled independently of the frame rate (#100, R45).** On the reference laptop, in
+  Chrome, Firefox and Safari, drive free drive on packed snow with the keyboard, then a gamepad,
+  then mouse steering, at the high quality preset and again at the low one (or with Chrome's
+  DevTools CPU throttling at 4x to drop the frame rate toward 30 fps). Check that a key press, a
+  trigger squeeze and a stick move take effect without a felt delay and feel the same at both
+  frame rates; that the keyboard steering still narrows with speed and comes back to centre
+  smoothly; that the HUD's request line (the thin mark on each bar) follows the keys and the pad;
+  and that after Esc and Resume the car starts from centred steering and released pedals. Why: the
+  tests check that the same key presses give the same run at 30 and 144 fps; they cannot judge
+  the felt latency (8 ms plus the display), whether a busy main thread on a weak laptop delays key
+  events past that latency, or how the 4 ms gamepad timer behaves in each browser.
+
+- **Mouse steering and key bindings (PR #122, R37).** On `/`, open Settings, Controls, tick "Steer
+  with the mouse", then drive free drive on packed snow with a real mouse and with a laptop
+  trackpad, in Chrome, Firefox and Safari. Check that the centre mark at the bottom of the screen
+  is easy to see on the snow and on the road; that the pointer over the mark drives straight; that
+  steering feels proportional and reaches full lock near the end marks without having to leave the
+  window; that holding a lane at 60 to 80 km/h is possible (mouse steering is linear, with no
+  speed-sensitive range, so small hand moves matter at speed); that the pedal keys and Shift work
+  alongside it; that an arrow key takes the steering back and a mouse move takes it again; and
+  that after Esc and Resume, or switching to another window and back, the car does not swerve
+  toward where the pointer was left. Then remap a key or two (including one taken from another
+  action), reload, drive with the new keys, and use "Reset to defaults"; with an arrow key moved
+  to another action, check that Tab, Enter, Space and the arrows still work every menu. Why: the tests check the
+  mapping, the take-over rules and that bindings are stored; they cannot judge how mouse steering
+  feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
+  visible on every surface and camera.
+
+- **Drill 2, ABS emergency stop (#38, R39).** On `/`, Drills, start "ABS emergency stop" with the
+  keyboard, then with a gamepad. Brake hard at the painted line and hold it: the ABS light, the
+  pedal pulse (rumble) and the ABS sound should be clear, and steering into the left lane while
+  holding the brake should take the car past the cones. Then pump the brake on purpose. Check that
+  the braking line comes early enough to react but late enough to feel like an emergency, that the
+  run ends soon after the car stops, and that R starts it again at once. Why: the tests script the
+  inputs; they cannot judge whether the timing feels like an emergency or whether a keyboard
+  driver can hold the brake and steer at once.
+
+- **Training area (#36, R31).** On `/`, open Free drive, choose "Training area" and drive one
+  lap with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the
+  dry strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad
+  (the road texture is stretched across it, so the lane markings and wheel tracks look wide); that
+  the curves and the hill feel drivable at moderate speed; that a cone you hit disappears and
+  comes back after R; and that the loop's seam near the start is smooth. Also drive off the inside
+  of the loop on purpose: the ground ends about 60 m from the road, and the middle of the infield
+  (about 55 m wide beside the pad) has no ground, so a car that gets there falls until R. Note
+  whether a driver reaches it in ordinary practice. Why: the tests check the geometry, the starts
+  and that a scripted driver can lap it; they cannot judge what the area looks like, whether a
+  driver can find their way, or how often the infield gap is met.
+
+- **Disclaimer, desktop-only notice and clear my data (#32, R35).** In a fresh browser profile,
+  open the site: the disclaimer should show first; open each of its three links and check each
+  lands on the intended official page (ICBC winter driving, DriveBC, ICBC driving schools) and that
+  none is broken or redirected elsewhere. Press "I understand", reload: home shows directly, and
+  "About and safety" opens the disclaimer again. On a real phone and on a tablet (iOS and Android)
+  the desktop-only notice should show; on a touch-screen laptop it should not. In Settings, clear
+  my data after a drive, then check in the browser's developer tools (Application tab) that no
+  `winter-driving:` key and no `winter-driving` database remain. Why: the tests emulate a phone in
+  Chromium and cannot follow external links or judge real devices.
+
+- **HUD readable during a slide (#33, R33).** On `/`, free drive on packed snow, at 1280x800 and
+  at 1920x1080 on a laptop screen: drive at 50 km/h, then steer hard into a bend and lift off or
+  brake so the car slides, with ESC on and then off (once a drill allows it). Without pausing,
+  read the grip bars (which tires are at their limit), the ABS, TCS and ESC lights, the steering
+  wheel angle and the heading-against-travel inset. Each should read at a glance, from the bar
+  lengths alone (try it in a greyscale display mode), without the eyes leaving the road for long;
+  the lights should not flicker too fast to read during ABS braking. With ABS off (once a drill
+  allows it), lock the wheels: their bars should go full and red, not amber. Drive a wheel up a
+  snowbank until it lifts: its cell should show dashed and empty, with "off the ground" in its
+  tooltip. On a weak laptop at a low frame rate, short ABS or ESC interventions should still light. Lower the graphics quality on
+  a weak laptop and check that the low-frame-rate warning appears only when the picture really
+  stutters, and goes again. Why: the tests check that the gauges move and what they cost, not
+  whether a driver can read them in the middle of a slide.
+- **App shell menus with the keyboard and a gamepad (#31, R28).** On `/`: wait for "Ready to
+  drive", then go through Free drive, Drills and Settings with the mouse and with Tab, Enter and
+  Esc only. In Settings, move each field-of-view slider and switch quality and the speed unit:
+  the change should show at once in the drive and be kept after a reload. While driving, press
+  Esc, then Restart: the car should be back at the start at once; Resume should drive on without
+  a jolt from keys held before the pause. Switch to another tab while driving: the pause menu
+  should be showing on return. Why: the Playwright tests check the screens and the timings, not
+  how the menus feel or how they read on a small laptop screen.
+
+- **Mountain highway: frame rate on the reference laptop, and how it drives (PR #117, R32).** In
+  free drive, choose "Mountain highway" and drive its full length on the reference laptop at the
+  medium preset, with the keyboard and with a gamepad. Check that it holds 60 fps, in particular
+  at the bridge and the shaded corners (the frame cost was only measured in headless Chromium
+  with software rendering, which says nothing about a laptop GPU; #53 owns the performance work).
+  `/?scene&scenario=highway&quality=medium` also shows the road and puts the frame cost on the
+  page (`data-frame-ms`, `data-fps` on `#app`). Also check: the grades and curves feel like an
+  ordinary mountain highway at everyday speeds, the shaded corners read as shade and not as a
+  different surface, the rails and the bridge look solid; sliding off the road and into a rail
+  each put the car back in its lane a little behind, after a short pause with a line saying why,
+  and the pause feels neither too short nor too long; crossing the end puts the car back at the
+  start; Esc during that pause, then Resume, drives on from the reset point; a car nosed into a
+  snowbank can be steered out (or R). Drive more than 10 minutes without leaving the road (the
+  loop is easiest): the drive must go on. Why: the tests check the geometry, the colliders, the
+  reset rules and one scripted reset; they cannot judge the frame rate on real hardware or how
+  the road and the resets feel.
+
+- **Run score feels fair (#46, R30).** Once the drills and the post-run screen show the score,
+  run each drill three ways with the keyboard and with a gamepad: calmly with the correct
+  technique, with a panic reaction (brake hard, steer into the skid, saw at the wheel), and
+  doing nothing. The calm run should score clearly highest even when it ends off the road; note
+  any part of the breakdown that looks unfair. In particular, tap the arrow keys to steer (as many
+  keyboard drivers do) and check that smoothness does not drop for ordinary tapping. Why: the
+  tests check the ranking on scripted runs; they cannot tell whether the numbers make sense to a
+  driver or whether keyboard tapping counts as sawing at the wheel.
 - **Handling on snow: understeer at the limit, lift-off, and ESC catching it (PR #102, R27).** In
   the drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend
   faster and faster with ESC off; the front should wash wide first, progressively. Then, in the
@@ -168,3 +274,19 @@ the checks under `Unreleased`, then rename that heading to the release version.
   the defaults and no best score; a lower score finished in one tab must not replace a higher best
   set in the other.
   Why: the tests use in-memory stand-ins for `localStorage` and IndexedDB, not real browsers.
+
+- **Sound and rumble (#34, R36).** With headphones and with laptop speakers, in Chrome, Firefox
+  and Safari: nothing plays on the home screen; pressing Start in free drive starts the engine
+  note, which rises with speed and drops on each upshift. On packed snow, brake hard from about
+  60 km/h with ABS: the clicks and buzz should be clearly audible and stop when the car stops.
+  Take a curve too fast: the tire scrub should rise as the HUD grip bars go amber and red, and
+  sound like a squeal on the dry strip of the training area and a hiss on snow. Esc must silence
+  everything at once, Resume must bring it back (check Safari especially: resuming from the pause
+  menu with the Esc key may stay silent until the next key press, which should bring it back), and Mute and the volume slider in Settings
+  must take effect while paused and after a reload. With an Xbox and a PlayStation pad in Chrome
+  and Edge: the pad rumbles under ABS braking (strongest on each pedal pulse) and with wheelspin
+  when accelerating hard from rest on packed snow (brief while TCS works), stops at once on Esc or
+  when the car stops, and never rumbles with "Gamepad rumble" off. Note whether the mix (engine
+  under scrub and ABS) and the loudness feel right. Why: the tests check the mappings, that no
+  audio starts before a gesture and that settings persist; they cannot hear the sound or feel a
+  pad.

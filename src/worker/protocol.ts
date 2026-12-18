@@ -14,11 +14,12 @@
  * Sequence: the main thread sends `init`; the worker answers `ready`. The main thread sends
  * `loadScenario`; the worker validates it, then posts one `snapshot` of the start state (or an
  * `error` with code `invalidScenario`). `start` runs the simulation; while it runs the main thread
- * sends `input` samples each animation frame (see `InputMessage` for when the worker applies
- * them) and the worker posts a `snapshot` at 60 Hz, `runEvent`s, `runningSlow` when its state
+ * sends the driver's devices as `deviceInput` messages (each key event, and the gamepad and mouse
+ * every 4 ms: src/input/sampler.ts), or already smoothed `input` samples (see `InputMessage` and
+ * `DeviceInputMessage` for when the worker applies them), and the worker posts a `snapshot` at 60 Hz, `runEvent`s, `runningSlow` when its state
  * changes, and `runEnd` when the run's end condition is met, then one `replay` with the run's
- * replay record. `reset` returns to the scenario's start state, waiting for
- * the next `start`, and posts one `snapshot` of it.
+ * replay record. `reset` returns to the scenario's start state (or the start state it carries),
+ * waiting for the next `start`, and posts one `snapshot` of it.
  *
  * Run ids: `loadScenario` and `reset` carry a `runId` chosen by the main thread (a counter it
  * increments for each of these messages); the worker takes the id of every one that passes its
@@ -35,14 +36,14 @@
  *
  * - Before `init` and until `ready`, only `init` is accepted. Before the first `loadScenario`,
  *   `start` and `reset` get an `error` with code `notReady`.
- * - Waiting (after `loadScenario` or `reset`): `start` starts the run. `input` is held for the
- *   start.
+ * - Waiting (after `loadScenario` or `reset`): `start` starts the run. `input` and `deviceInput`
+ *   are held for the start.
  * - Running: `start` gets an `error` with code `notReady` and changes nothing (send `reset`
  *   first). `pause` stops the clock.
- * - Paused: `resume` restarts the clock; `start` gets `notReady` as while running. `input` is held
- *   and used from the next step after `resume`.
- * - Ended (after `runEnd`): the worker stops stepping and posts the `replay`; `input`, `pause` and
- *   `resume` are ignored and `start` gets `notReady`. Only `reset` or `loadScenario` leave this
+ * - Paused: `resume` restarts the clock; `start` gets `notReady` as while running. `input` and
+ *   `deviceInput` are held and used from the next step after `resume`.
+ * - Ended (after `runEnd`): the worker stops stepping and posts the `replay`; `input`, `deviceInput`,
+ *   `pause` and `resume` are ignored and `start` gets `notReady`. Only `reset` or `loadScenario` leave this
  *   state.
  * - `pause` and `resume` get no reply, and are ignored outside the running and paused states. The
  *   main thread freezes its own interpolation when it sends `pause`, without waiting for the
@@ -51,7 +52,8 @@
  *   (no `runEnd` and no `replay` for it).
  */
 
-import type { DriverInput } from '../physics/types';
+import type { GamepadFrame, InputDisplay, KeyboardFrame, MouseFrame } from '../input/mapping';
+import type { AidSwitches, DriverInput } from '../physics/types';
 import { STATE_SNAPSHOT_BYTES } from './stateCodec';
 
 /** Version of this protocol, carried by every message as `v`. */
@@ -88,7 +90,18 @@ export interface LoadScenarioMessage extends Versioned {
   scenario: unknown;
   /** The run id the worker echoes from now on (see the header). */
   runId: number;
+  /**
+   * What a run of this scenario does at the recording cap (`MAX_RECORDED_STEPS`,
+   * src/worker/recorder.ts). `'end'` (the default): the run ends with `runEnd` reason
+   * `recordLimit`, then its `replay`. `'continue'` (free drive): the worker stops recording and the
+   * run goes on; if it ends later, no `replay` follows its `runEnd`.
+   */
+  recordLimit?: RecordLimitMode;
 }
+
+/** What a run does at the recording cap (`LoadScenarioMessage.recordLimit`). */
+export const RECORD_LIMIT_MODES = ['end', 'continue'] as const;
+export type RecordLimitMode = (typeof RECORD_LIMIT_MODES)[number];
 
 /** Start running the loaded scenario from its current state. */
 export interface StartMessage extends Versioned {
@@ -119,11 +132,58 @@ export interface InputMessage extends Versioned {
   sampledAtMs: number;
 }
 
-/** Return to the loaded scenario's start state, waiting for the next `start`. */
+/**
+ * The driver's devices, raw, as the main thread sampled them at `sampledAtMs` (spec 2 and 7;
+ * owner review R45): the app's input path. Added without a version bump; `input` stays valid.
+ *
+ * The worker runs the input smoothing (`InputSmoother`, src/input/smoother.ts) itself, once per
+ * physics step on simulation time and with the simulated speed, from the latest device state due
+ * at that step, so the keyboard ramps and the speed-sensitive steering range do not depend on the
+ * frame rate. Each message updates the parts it carries: `keys` (sent on every key event, stamped
+ * with the event's time) and `devices` (the gamepad and mouse, sampled every 4 ms whatever the
+ * frame rate, stamped with the sampling time). A part a message leaves out keeps its last value,
+ * so a key event and a timer sample never undo each other. Timing as for `InputMessage`: due at
+ * `sampledAtMs` plus `INPUT_LATENCY_MS` on simulation time, never later than arrival plus the
+ * latency, late ones applied from the next step and counted; held before `start` and over a
+ * pause. The worker uses this path from the first `deviceInput` it gets until the next `input`.
+ * The smoothing restarts from centre and released pedals at each run's start and at `resume`, as
+ * the input layer always did.
+ */
+export interface DeviceInputMessage extends Versioned {
+  type: 'deviceInput';
+  /** When the main thread sampled it, ms, on the main thread's `performance.now()` clock. */
+  sampledAtMs: number;
+  /** The bound driving actions held from `sampledAtMs` on. */
+  keys?: KeyboardFrame;
+  /** The gamepad and the mouse, and whether the page is visible and focused. */
+  devices?: DeviceSample;
+  /** The aid switches the driver selected (the scenario's when the drill fixes them). */
+  aids: AidSwitches;
+}
+
+/** The pointing devices in a `DeviceInputMessage`. */
+export interface DeviceSample {
+  /** The gamepad's bound axes, raw, null without a supported pad. */
+  gamepad: GamepadFrame | null;
+  /** The mouse pointer, null while mouse steering is off or no pointer was seen. */
+  mouse: MouseFrame | null;
+  /** Whether the page is visible and focused (`browserPageActive`, src/input/sampler.ts). */
+  pageActive: boolean;
+}
+
+/**
+ * Return to the loaded scenario's start state, waiting for the next `start`. With `start`, the new
+ * run starts from that start state instead (a safe reset point in free drive: src/scenarios/
+ * safeReset.ts). It is untyped here, like `LoadScenarioMessage.scenario`: the worker validates it
+ * as the loaded scenario's start (`validateScenario`); one that fails gets an `error` with code
+ * `invalidScenario`, and the car stays where it is, as after the last run.
+ */
 export interface ResetMessage extends Versioned {
   type: 'reset';
   /** The run id the worker echoes from now on (see the header). */
   runId: number;
+  /** A `StartState` (src/scenarios/types.ts) for this run instead of the scenario's own. */
+  start?: unknown;
 }
 
 /** Stop the simulation clock (menu open, tab hidden). */
@@ -141,6 +201,7 @@ export type MainToWorkerMessage =
   | LoadScenarioMessage
   | StartMessage
   | InputMessage
+  | DeviceInputMessage
   | ResetMessage
   | PauseMessage
   | ResumeMessage;
@@ -175,11 +236,19 @@ export interface SnapshotMessage extends RunScoped {
   step: number;
   /** The encoded `VehicleState`. */
   state: ArrayBuffer;
+  /**
+   * What the input smoothing showed at this step (the driver's request before smoothing, the
+   * device that drives, the keyboard range), while the worker smooths the input itself
+   * (`DeviceInputMessage`). Optional, added without a version bump. The smoothed input itself is
+   * the encoded state's `input`.
+   */
+  inputDisplay?: InputDisplay;
 }
 
 /**
  * Something that happened during the run, for the HUD, telemetry markers and the coach. Loosely
- * typed for now: the coach (#45) refines the kinds (skid onset, recovery, ABS stop, ...).
+ * typed: the scenario runtime's kinds (`runStart`, `markerCrossed`, `collision`, `endCondition`)
+ * and their values are `RUN_EVENT` in src/scenarios/run.ts; the loop adds `lateInputs`.
  */
 export interface RunEventMessage extends RunScoped {
   type: 'runEvent';
@@ -192,12 +261,13 @@ export interface RunEventMessage extends RunScoped {
 }
 
 /**
- * The run reached one of its end conditions (spec 6.1). Loosely typed for now: the scenario format
- * (#6) defines the end conditions and the coach (#45) the scoring.
+ * The run reached one of its end conditions (spec 6.1). The result of the run (outcome, end
+ * condition, markers crossed, objects hit) is built from the `replay` that follows, with
+ * `runResult` (src/scenarios/run.ts).
  */
 export interface RunEndMessage extends RunScoped {
   type: 'runEnd';
-  /** The end condition met, a short identifier such as `stopped` or `timeLimit`. */
+  /** Why the run ended, one of `RUN_END_REASONS` (src/scenarios/run.ts), such as `stopped`. */
   reason: string;
   /** Simulation time at the end, s. */
   time: number;
@@ -310,15 +380,67 @@ export const isLoadScenarioMessage = (x: unknown): x is LoadScenarioMessage =>
   isHeader(x, 'loadScenario') &&
   'scenario' in x &&
   x['scenario'] !== undefined &&
-  isRunId(x['runId']);
+  isRunId(x['runId']) &&
+  (x['recordLimit'] === undefined ||
+    (RECORD_LIMIT_MODES as readonly unknown[]).includes(x['recordLimit']));
 
 export const isStartMessage = (x: unknown): x is StartMessage => isHeader(x, 'start');
 
 export const isInputMessage = (x: unknown): x is InputMessage =>
   isHeader(x, 'input') && isDriverInput(x['input']) && inRange(x['sampledAtMs'], 0, Infinity);
 
+const isKeyboardFrame = (x: unknown): x is KeyboardFrame =>
+  isRecord(x) &&
+  isBoolean(x['steerLeft']) &&
+  isBoolean(x['steerRight']) &&
+  isBoolean(x['throttle']) &&
+  isBoolean(x['brake']) &&
+  isBoolean(x['halfPedal']);
+
+const isAidSwitches = (x: unknown): x is AidSwitches =>
+  isRecord(x) && isBoolean(x['abs']) && isBoolean(x['tcs']) && isBoolean(x['esc']);
+
+/** Raw device values: finite numbers (the input layer clamps them to their ranges). */
+const isDeviceSample = (x: unknown): x is DeviceSample => {
+  if (!isRecord(x) || !isBoolean(x['pageActive'])) return false;
+  const pad = x['gamepad'];
+  const mouse = x['mouse'];
+  return (
+    (pad === null ||
+      (isRecord(pad) &&
+        isFiniteNumber(pad['steerAxis']) &&
+        isFiniteNumber(pad['throttle']) &&
+        isFiniteNumber(pad['brake']))) &&
+    (mouse === null || (isRecord(mouse) && isFiniteNumber(mouse['x'])))
+  );
+};
+
+export const isDeviceInputMessage = (x: unknown): x is DeviceInputMessage =>
+  isHeader(x, 'deviceInput') &&
+  inRange(x['sampledAtMs'], 0, Infinity) &&
+  isAidSwitches(x['aids']) &&
+  (x['keys'] !== undefined || x['devices'] !== undefined) &&
+  (x['keys'] === undefined || isKeyboardFrame(x['keys'])) &&
+  (x['devices'] === undefined || isDeviceSample(x['devices']));
+
+const INPUT_SOURCES: readonly unknown[] = ['keyboard', 'gamepad', 'mouse'];
+
+const isPedalsAndSteer = (x: unknown): boolean =>
+  isRecord(x) &&
+  isFiniteNumber(x['steer']) &&
+  isFiniteNumber(x['throttle']) &&
+  isFiniteNumber(x['brake']);
+
+const isInputDisplay = (x: unknown): x is InputDisplay =>
+  isRecord(x) &&
+  INPUT_SOURCES.includes(x['source']) &&
+  isPedalsAndSteer(x['raw']) &&
+  isPedalsAndSteer(x['smoothed']) &&
+  isFiniteNumber(x['keyboardSteerRange']) &&
+  isBoolean(x['halfPedal']);
+
 export const isResetMessage = (x: unknown): x is ResetMessage =>
-  isHeader(x, 'reset') && isRunId(x['runId']);
+  isHeader(x, 'reset') && isRunId(x['runId']) && (x['start'] === undefined || isRecord(x['start']));
 export const isPauseMessage = (x: unknown): x is PauseMessage => isHeader(x, 'pause');
 export const isResumeMessage = (x: unknown): x is ResumeMessage => isHeader(x, 'resume');
 
@@ -331,7 +453,8 @@ export const isSnapshotMessage = (x: unknown): x is SnapshotMessage =>
   x['time'] >= 0 &&
   isStepCount(x['step']) &&
   x['state'] instanceof ArrayBuffer &&
-  x['state'].byteLength === STATE_SNAPSHOT_BYTES;
+  x['state'].byteLength === STATE_SNAPSHOT_BYTES &&
+  (x['inputDisplay'] === undefined || isInputDisplay(x['inputDisplay']));
 
 export const isRunEventMessage = (x: unknown): x is RunEventMessage =>
   isHeader(x, 'runEvent') &&
@@ -370,6 +493,7 @@ const MAIN_TO_WORKER_GUARDS: {
   loadScenario: isLoadScenarioMessage,
   start: isStartMessage,
   input: isInputMessage,
+  deviceInput: isDeviceInputMessage,
   reset: isResetMessage,
   pause: isPauseMessage,
   resume: isResumeMessage,

@@ -19,6 +19,14 @@
  * run). Without the main thread's `timeOriginMs` (an older main thread), the latest input applies
  * from the next step.
  *
+ * Device input (owner review R45). The app posts the driver's devices raw (`deviceInput`: key
+ * events, and the gamepad and mouse every 4 ms), queued the same way. Each step then runs the
+ * input smoothing (`InputSmoother`, src/input/smoother.ts) for one step on simulation time, with
+ * the speed of the state it steps from, on the device state due at that step: the keyboard ramps
+ * and the speed-sensitive steering range no longer depend on the frame rate. The smoother
+ * restarts at each run's start and at `resume`. The snapshot carries what the smoothing showed
+ * (`inputDisplay`) for the HUD.
+ *
  * Each step, in order:
  * 1. Take the queued inputs due at this step, and record the applied input (quantised as the
  *    replay stores it, so the recorded input is exactly the one the physics used:
@@ -27,11 +35,15 @@
  *    with the scenario's objects (`BodyCollisions`, ./world/carCollisions.ts: impulses in the
  *    vehicle model, spec 6.3). Each object the body starts touching goes to the run monitor as a
  *    `CollisionEvent`.
- * 3. Ask the run monitor whether the run is over (time limit for now; the scenario runtime, #35,
- *    adds the other end conditions), and end it at `MAX_RECORDED_STEPS`.
+ * 3. Ask the run monitor whether the run is over (the scenario's run rules, `ScenarioRunMonitor`
+ *    in ./runRules.ts), and end it at `MAX_RECORDED_STEPS` (or, with `recordLimit` 'continue',
+ *    stop recording there and drive on: free drive). Post and record the run events the
+ *    monitor reports (marker crossings, collisions, the end condition met: src/scenarios/run.ts).
  * 4. On a snapshot step (60 Hz of simulation time, and the last step): encode the state, check
  *    every value is finite, record it and post it as a `snapshot`.
  * 5. At the end: `runEnd`, then the encoded `replay`, both transferred buffers, never shared (W8).
+ *
+ * `start` posts a `runStart` run event (time 0) before the first step.
  *
  * Aid switches: when the scenario does not let the driver change the aids
  * (`StartState.driverMayChangeAids` false), the applied input carries the scenario's switches
@@ -39,23 +51,28 @@
  * touched (Product Rule 2).
  */
 
+import { INPUT_TUNING, type InputTuning } from '../input/tuning';
+import type { InputDisplay } from '../input/mapping';
+import { InputSmoother, NEUTRAL_DEVICE_FRAME, type DeviceFrame } from '../input/smoother';
 import type { DriverAids } from '../physics/aids/hook';
 import type { GroundQuery } from '../physics/ground';
-import type { DriverInput, VehicleState } from '../physics/types';
+import type { AidSwitches, DriverInput, VehicleState } from '../physics/types';
 import { stepVehicle, VEHICLE_STEP, type Vehicle } from '../physics/vehicle';
 import type { VehicleParams } from '../physics/vehicles/params';
 import { createDriverAids as createAidsComposite } from '../physics/aids/driverAids';
 import { SEDAN } from '../physics/vehicles/sedan';
 import { quantiseInput, type SnapshotPrecision } from '../coach/replay';
 import type { RoadGeometry } from '../scenarios/geometry';
-import type { Scenario } from '../scenarios/types';
+import type { Scenario, StartState } from '../scenarios/types';
 import { formatScenarioErrors, validateScenario } from '../scenarios/validate';
 import { placeVehicle } from './placement';
 import {
   isMainToWorkerMessage,
   isVersionMismatch,
   PROTOCOL_VERSION,
+  type DeviceInputMessage,
   type LoadScenarioMessage,
+  type RecordLimitMode,
   type WorkerErrorCode,
   type WorkerToMainMessage,
 } from './protocol';
@@ -70,6 +87,9 @@ import { STATE_SLOT_COUNT } from './stateCodec';
 import { STEP_MS, StepClock } from './stepClock';
 import type { BodyCollisions, CollisionEvent } from './world/carCollisions';
 import { createRapierWorld, loadRapier } from './world/rapierWorld';
+import { ScenarioRunMonitor, type RunRulesContext } from './runRules';
+import { RUN_EVENT } from '../scenarios/run';
+import type { ReplayEvent } from '../coach/replay';
 
 /**
  * The car's driver aids: the composite of ABS, TCS and ESC (`src/physics/aids/driverAids.ts`).
@@ -91,15 +111,24 @@ export interface RunMonitor {
   check(state: Readonly<VehicleState>): string | null;
   /**
    * The car's body started touching an object during the step about to be checked (spec 6.3). The
-   * scenario runtime (#35) ends a drill on it; `state.collision` tells the same per step.
+   * scenario runtime ends a drill on it; `state.collision` tells the same per step.
    */
   collision?(event: CollisionEvent): void;
+  /**
+   * The run events since the last call, in order; called after every `check`. The loop posts each
+   * as a `runEvent` and records it in the replay.
+   */
+  takeEvents?(): ReplayEvent[];
 }
 
+/** The scenario runtime's run rules (./runRules.ts): the loop's default run monitor. */
+export const scenarioRunMonitor = (scenario: Scenario, context: RunRulesContext): RunMonitor =>
+  new ScenarioRunMonitor(scenario, context);
+
 /**
- * The time limit of the scenario's run rules (spec 6.1), reason `timeLimit`. The other end
- * conditions come with the scenario runtime (#35). Counted in steps, so it does not depend on how
- * the simulation time sums.
+ * The time limit of the scenario's run rules alone (spec 6.1), reason `timeLimit`, for tests that
+ * need no other end condition. Counted in steps, so it does not depend on how the simulation time
+ * sums.
  */
 export function timeLimitMonitor(scenario: Scenario): RunMonitor {
   const limit = scenario.run.timeLimit;
@@ -112,11 +141,13 @@ export function timeLimitMonitor(scenario: Scenario): RunMonitor {
 export const RECORD_LIMIT_REASON = 'recordLimit';
 
 /**
- * Fixed delay from an input's sampling to the simulation time it is applied at, ms (W16). The app
- * posts one sample per frame, in the same callback that takes it, so a sample only needs to cross
- * to the worker and wait for its next timer tick: two worker timer periods (browsers clamp nested
- * timers to about 4 ms). An input that takes longer is applied late (see the module doc). A
- * sampler that batches the samples of a frame needs one frame more (V13 runs that case with 40 ms).
+ * Fixed delay from an input's sampling to the simulation time it is applied at, ms (W16, owner
+ * review R45). The app posts each sample as it takes it (a key event in its handler, the gamepad
+ * and mouse in their 4 ms timer callback), never batched per frame, so a sample only needs to
+ * cross to the worker and wait for its next timer tick: two worker timer periods (browsers clamp
+ * nested timers to about 4 ms). An input that takes longer (a key event whose dispatch waited for
+ * a long frame on the main thread) is applied late (see the module doc). A sampler that batches
+ * the samples of a frame would need one frame more (V13 runs that case with 40 ms).
  */
 export const INPUT_LATENCY_MS = 8;
 
@@ -130,6 +161,8 @@ export interface PhysicsLoopOptions {
   timeOrigin?: number;
   /** Input latency, ms (default `INPUT_LATENCY_MS`). */
   inputLatencyMs?: number;
+  /** The input smoothing's calibration for `deviceInput` (default `INPUT_TUNING`). */
+  inputTuning?: InputTuning;
   /** Sends a message to the main thread, with the buffers to transfer. */
   post: (message: WorkerToMainMessage, transfer: Transferable[]) => void;
   /** Sets up the engine before `ready` (default: compile Rapier). */
@@ -138,8 +171,8 @@ export interface PhysicsLoopOptions {
   createWorld?: (scenario: Scenario) => Promise<LoopWorld>;
   /** The car's aids (default: `createDriverAids`). */
   createAids?: () => DriverAids;
-  /** The end conditions of a run (default: `timeLimitMonitor`). */
-  createRunMonitor?: (scenario: Scenario) => RunMonitor;
+  /** The end conditions of a run, built for each run (default: `scenarioRunMonitor`). */
+  createRunMonitor?: (scenario: Scenario, context: RunRulesContext) => RunMonitor;
   /** The car (default: the sedan). */
   vehicle?: Readonly<VehicleParams>;
   /** Most steps a run records before it ends with `recordLimit` (default `MAX_RECORDED_STEPS`). */
@@ -162,9 +195,14 @@ interface QueuedInput {
    * steps reach it, so time dropped by the catch-up cap moves every queued input alike.
    */
   dueWallMs: number | null;
-  /** The input as applied (quantised, aid switches per the scenario). */
-  input: DriverInput;
+  /** An `input` message: the input as applied (quantised, aid switches per the scenario). */
+  input?: DriverInput;
+  /** A `deviceInput` message: the parts it updates. */
+  device?: DeviceUpdate;
 }
+
+/** What a `deviceInput` message changes of the device state. */
+type DeviceUpdate = Pick<DeviceInputMessage, 'keys' | 'devices' | 'aids'>;
 
 /** Slack when rounding a due time up to a step, ms: absorbs float error at a step boundary. */
 const DUE_EPSILON_MS = 1e-6;
@@ -180,6 +218,10 @@ export class PhysicsLoop {
   private vehicle: Vehicle | null = null;
   private monitor: RunMonitor | null = null;
   private recorder: ReplayRecorder | null = null;
+  /** The start state of the current run: the scenario's, or the one its `reset` carried. */
+  private runStart: StartState | null = null;
+  /** What the loaded scenario's runs do at the recording cap (`LoadScenarioMessage.recordLimit`). */
+  private recordLimit: RecordLimitMode = 'end';
   /** The latest input from the main thread, as sent, or null before the first one. */
   private latest: DriverInput | null = null;
   /** The input the next steps apply (quantised, aid switches per the scenario). */
@@ -189,6 +231,15 @@ export class PhysicsLoop {
   });
   /** Inputs waiting for their step while running, in step order. */
   private pending: QueuedInput[] = [];
+  /** Whether the input comes as `deviceInput` (smoothed here) rather than `input`. */
+  private deviceMode = false;
+  /** The device state the steps smooth (`deviceInput`), the latest one due. */
+  private devices: DeviceFrame = NEUTRAL_DEVICE_FRAME;
+  /** The aid switches of the latest `deviceInput` due. */
+  private deviceAids: AidSwitches = { abs: true, tcs: true, esc: true };
+  private readonly smoother: InputSmoother;
+  /** What the smoothing showed at the last step (`deviceInput`), for the snapshots. */
+  private display: InputDisplay | null = null;
   /**
    * What to add to a main-thread `performance.now()` time to get the worker's `now()` time of the
    * same instant, ms, or null without the main thread's `timeOriginMs` (inputs then apply from the
@@ -207,6 +258,7 @@ export class PhysicsLoop {
 
   constructor(options: PhysicsLoopOptions) {
     this.options = options;
+    this.smoother = new InputSmoother(options.inputTuning ?? INPUT_TUNING);
   }
 
   /** Inputs of the current run applied later than due (see the module doc). */
@@ -278,8 +330,13 @@ export class PhysicsLoop {
       if (this.phaseValue === 'uninitialised') {
         // Inputs are held and `pause` and `resume` get no reply (./protocol.ts); the rest is
         // refused until `ready`.
-        if (data.type === 'input') this.latest = data.input;
-        else if (data.type !== 'pause' && data.type !== 'resume') {
+        if (data.type === 'input') {
+          this.latest = data.input;
+          this.deviceMode = false;
+        } else if (data.type === 'deviceInput') {
+          this.deviceMode = true;
+          this.applyDevice(data);
+        } else if (data.type !== 'pause' && data.type !== 'resume') {
           this.postError('notReady', `"${data.type}" before init`);
         }
         return;
@@ -294,21 +351,43 @@ export class PhysicsLoop {
             this.postError('notReady', 'reset before a scenario is loaded');
             return;
           }
-          this.prepareRun();
+          if (data.start !== undefined) {
+            const checked = validateScenario({ ...this.scenario, start: data.start });
+            if (!checked.ok) {
+              this.postError('invalidScenario', formatScenarioErrors(checked.errors));
+              return;
+            }
+            this.prepareRun(checked.scenario.start);
+          } else {
+            this.prepareRun(this.scenario.start);
+          }
           return;
         case 'start':
           this.start();
           return;
         case 'input':
           this.latest = data.input;
-          if (this.phaseValue === 'running') this.enqueue(data.sampledAtMs);
-          else this.updateApplied();
+          this.deviceMode = false;
+          if (this.phaseValue === 'running') {
+            this.enqueue(data.sampledAtMs, { input: this.prepare(data.input) });
+          } else this.updateApplied();
           return;
+        case 'deviceInput': {
+          this.deviceMode = true;
+          const device: DeviceUpdate = { aids: data.aids };
+          if (data.keys !== undefined) device.keys = data.keys;
+          if (data.devices !== undefined) device.devices = data.devices;
+          if (this.phaseValue === 'running') this.enqueue(data.sampledAtMs, { device });
+          else this.applyDevice(device);
+          return;
+        }
         case 'pause':
           if (this.phaseValue === 'running') {
             this.phaseValue = 'paused';
             this.clock.stop();
-            // Held inputs apply from the first step after `resume` (./protocol.ts).
+            // Held inputs apply from the first step after `resume` (./protocol.ts): the device
+            // updates in order, so the latest of each part holds.
+            for (const queued of this.pending) if (queued.device) this.applyDevice(queued.device);
             this.pending = [];
             this.updateApplied();
           }
@@ -316,6 +395,8 @@ export class PhysicsLoop {
         case 'resume':
           if (this.phaseValue === 'paused') {
             this.phaseValue = 'running';
+            // The smoothing starts again from centre and released pedals, as at a run's start.
+            this.smoother.reset();
             this.startClock();
           }
           return;
@@ -339,8 +420,9 @@ export class PhysicsLoop {
     try {
       this.world = await (this.options.createWorld ?? createRapierWorld)(scenario);
       this.scenario = scenario;
+      this.recordLimit = message.recordLimit ?? 'end';
       this.updateApplied();
-      this.prepareRun();
+      this.prepareRun(scenario.start);
     } catch (error) {
       this.dropScenario();
       this.phaseValue = 'idle';
@@ -358,25 +440,32 @@ export class PhysicsLoop {
     this.world = null;
   }
 
-  /** Places the car at the start state and waits for `start` (after `loadScenario` or `reset`). */
-  private prepareRun(): void {
+  /** Places the car at `start` and waits for `start` (after `loadScenario` or `reset`). */
+  private prepareRun(start: StartState): void {
     const scenario = this.scenario as Scenario;
     const world = this.world as LoopWorld;
     this.phaseValue = 'loading';
     this.recorder = null;
     this.pending = [];
+    this.smoother.reset();
+    this.display = null;
     this.clock.reset();
     // The runId just changed: tell the new run the warning is down.
     if (this.reportedSlow) this.reportSlow();
     this.vehicle = placeVehicle(
       this.options.vehicle ?? SEDAN,
-      scenario.start,
+      start,
       world.geometries,
       world.ground,
       (this.options.createAids ?? createDriverAids)(),
     );
+    this.runStart = start;
     world.collisions?.reset(this.vehicle);
-    this.monitor = (this.options.createRunMonitor ?? timeLimitMonitor)(scenario);
+    this.monitor = (this.options.createRunMonitor ?? scenarioRunMonitor)(scenario, {
+      geometries: world.geometries,
+      vehicle: this.options.vehicle ?? SEDAN,
+      start: this.vehicle.state,
+    });
     this.phaseValue = 'waiting';
     this.postSnapshot(this.encodeState(this.vehicle.state));
   }
@@ -393,12 +482,19 @@ export class PhysicsLoop {
         scenarioId: scenario.id,
         scenarioFormatVersion: scenario.formatVersion,
         physicsStep: VEHICLE_STEP,
-        start: scenario.start,
+        start: this.runStart ?? scenario.start,
       },
       this.options.replayPrecision ?? 4,
     );
     this.recorder.recordSnapshot(this.encodeState(vehicle.state));
     this.late = 0;
+    this.post({
+      type: 'runEvent',
+      v: PROTOCOL_VERSION,
+      runId: this.runId,
+      kind: RUN_EVENT.runStart,
+      time: vehicle.state.time,
+    });
     this.phaseValue = 'running';
     this.startClock();
   }
@@ -411,11 +507,10 @@ export class PhysicsLoop {
     this.wallAtSimZero = now - (this.vehicle as Vehicle).state.step * STEP_MS;
   }
 
-  /** Queues the latest input until it is due (see the module doc). */
-  private enqueue(sampledAtMs: number): void {
-    const input = this.prepare(this.latest as DriverInput);
+  /** Queues an input or a device update until it is due (see the module doc). */
+  private enqueue(sampledAtMs: number, entry: Omit<QueuedInput, 'dueWallMs'>): void {
     if (this.mainToWorkerMs === null) {
-      this.pending.push({ dueWallMs: null, input });
+      this.pending.push({ dueWallMs: null, ...entry });
       return;
     }
     const latency = this.options.inputLatencyMs ?? INPUT_LATENCY_MS;
@@ -428,7 +523,19 @@ export class PhysicsLoop {
     // Keep the order of the due times; one due with a queued one comes after it and wins.
     let i = this.pending.length;
     while (i > 0 && ((this.pending[i - 1] as QueuedInput).dueWallMs ?? -Infinity) > dueWallMs) i--;
-    this.pending.splice(i, 0, { dueWallMs, input });
+    this.pending.splice(i, 0, { dueWallMs, ...entry });
+  }
+
+  /** Updates the device state with the parts a `deviceInput` carries. */
+  private applyDevice(update: DeviceUpdate): void {
+    this.deviceAids = update.aids;
+    if (update.keys === undefined && update.devices === undefined) return;
+    this.devices = {
+      keyboard: update.keys ?? this.devices.keyboard,
+      gamepad: update.devices ? update.devices.gamepad : this.devices.gamepad,
+      mouse: update.devices ? update.devices.mouse : this.devices.mouse,
+      pageActive: update.devices ? update.devices.pageActive : this.devices.pageActive,
+    };
   }
 
   /**
@@ -446,7 +553,8 @@ export class PhysicsLoop {
         if (dueStep > step) return;
         if (dueStep < step) this.late += 1;
       }
-      this.applied = head.input;
+      if (head.input) this.applied = head.input;
+      if (head.device) this.applyDevice(head.device);
       pending.shift();
     }
   }
@@ -470,35 +578,51 @@ export class PhysicsLoop {
 
   private step(): void {
     const vehicle = this.vehicle as Vehicle;
-    const recorder = this.recorder as ReplayRecorder;
     this.takeDueInputs(vehicle.state.step);
+    if (this.deviceMode) {
+      // One step of the input smoothing, on simulation time, with the speed it steps from.
+      const out = this.smoother.step(this.devices, vehicle.state.speed, VEHICLE_STEP);
+      this.display = out.display;
+      this.applied = this.prepare({
+        ...out.smoothed,
+        handbrake: false,
+        aids: { ...this.deviceAids },
+      });
+    }
     const input = this.applied;
-    recorder.recordInput(input);
+    this.recorder?.recordInput(input);
     const world = this.world as LoopWorld;
     const state = stepVehicle(vehicle, input, VEHICLE_STEP, world.ground);
     world.collisions?.resolve(vehicle, this.onCollision);
-    const reason =
-      (this.monitor as RunMonitor).check(state) ??
-      (state.step >= (this.options.maxRecordedSteps ?? MAX_RECORDED_STEPS)
-        ? RECORD_LIMIT_REASON
-        : null);
+    const monitor = this.monitor as RunMonitor;
+    let reason = monitor.check(state);
+    if (reason === null && state.step >= (this.options.maxRecordedSteps ?? MAX_RECORDED_STEPS)) {
+      // At the cap: end the run, or (free drive) stop recording and drive on.
+      if (this.recordLimit === 'end') reason = RECORD_LIMIT_REASON;
+      else this.recorder = null;
+    }
+    for (const event of monitor.takeEvents?.() ?? []) {
+      this.recorder?.recordEvent(event);
+      this.post({ type: 'runEvent', v: PROTOCOL_VERSION, runId: this.runId, ...event });
+    }
     if (reason !== null || isSnapshotStep(state.step)) {
       const slots = this.encodeState(state);
-      recorder.recordSnapshot(slots);
+      this.recorder?.recordSnapshot(slots);
       this.postSnapshot(slots);
     }
     if (reason !== null) this.end(reason, state);
   }
 
   private end(reason: string, state: Readonly<VehicleState>): void {
-    const recorder = this.recorder as ReplayRecorder;
+    // Null once a run past the cap stopped recording (`recordLimit` 'continue'): no replay then.
+    const recorder = this.recorder;
     this.phaseValue = 'ended';
     this.clock.stop();
     this.recorder = null;
     this.pending = [];
     if (this.late > 0) {
       const event = { kind: 'lateInputs', time: state.time, value: this.late };
-      recorder.recordEvent(event);
+      recorder?.recordEvent(event);
       this.post({ type: 'runEvent', v: PROTOCOL_VERSION, runId: this.runId, ...event });
     }
     this.post({
@@ -509,6 +633,7 @@ export class PhysicsLoop {
       time: state.time,
       step: state.step,
     });
+    if (recorder === null) return;
     const record = recorder.finish(reason, state.time);
     this.post({ type: 'replay', v: PROTOCOL_VERSION, runId: this.runId, record }, [record]);
   }
@@ -540,6 +665,7 @@ export class PhysicsLoop {
         time: slots[0] as number,
         step: slots[1] as number,
         state,
+        ...(this.deviceMode && this.display !== null ? { inputDisplay: this.display } : {}),
       },
       [state],
     );

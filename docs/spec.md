@@ -55,11 +55,14 @@ A static single-page app. Two threads:
   needs cross-origin isolation headers (COOP and COEP); Netlify could set them (W13), but nothing
   needs shared memory at the snapshot rate (W8).
 - **Input is sampled on the main thread** (the Gamepad API is not available in workers) and posted
-  with a timestamp, once per animation frame or as every sample taken since the last frame. The
-  worker applies each input at its timestamp plus a fixed input latency (8 ms, two worker timer
-  periods, since the app posts each sample in the frame that takes it; never later than its arrival
-  plus the latency), mapped onto simulation time, and holds it until the next one; an input that
-  arrives after its step has run applies from the next step and is counted (W16).
+  raw with a timestamp, independently of the frame rate: each key event as it is dispatched,
+  stamped with the event's time, and the gamepad and mouse every 4 ms (owner review R45). The
+  worker applies each sample at its timestamp plus a fixed input latency (8 ms, two worker timer
+  periods, since the app posts each sample as it takes it; never later than its arrival plus the
+  latency), mapped onto simulation time, and holds it until the next one; an input that arrives
+  after its step has run applies from the next step and is counted (W16). The input smoothing of
+  section 7 (`src/input/`) runs in the worker, once per physics step, with the simulated speed;
+  the snapshots carry what it shows to the HUD.
 - **The worker loop** runs on a short timer, advances as many 1 ms steps as wall-clock time
   requires, and caps the catch-up at 100 ms. If it falls behind for more than a second, the
   simulation slows down rather than skipping steps, and the HUD shows a "running slow" warning.
@@ -313,6 +316,9 @@ the car straightens). See the Sources list of the concept. All strings sit in on
 - **Three.js with the WebGL renderer** (W2). WebGPU is not used in the MVP.
 - Low-poly style, snow-covered terrain, partly covered road markings, distance fog. Visual quality
   is secondary to frame-rate stability.
+- **Later: photorealistic graphics** (#108, owner request). The MVP keeps the light look, but its
+  rendering must not block the upgrade: materials are built in one module per object type, surfaces
+  keep their type from scenario data to the mesh, and cost stays behind the quality presets.
 - **Cameras:** driver (default, since the technique is "look where you want to go"), chase,
   top-down for replay. Field of view adjustable.
 - **Quality presets** (low, medium, high) change shadows, draw distance and pixel ratio only, never
@@ -348,8 +354,8 @@ comment. A range is never widened without a source and a decision log entry.
 | V5  | Same as V4 with ABS on, the steering applied at the same time after the pedal as in V4 | Heading change over 15°, and the car's path bends toward the steering | Combined slip; Canada Safety Council (ABS keeps steering) |
 | V6  | Steady state on a 100 m radius, speed raised slowly, ESC off | Max lateral acceleration 0.30 to 0.40 g on snow, 0.80 to 0.95 g on dry | Derived from μ of section 4.3 and V1 |
 | V7  | Same as V6 on snow                                           | Front axle saturates first: understeer gradient positive, front friction use reaches 1 before rear | FWD sedan with 61 % front load (Milliken, *Race Car Vehicle Dynamics*); concept drill 5 |
-| V8  | Snow, 100 m radius at 0.25 g, ESC off, throttle lifted in 0.1 s or brake 0.3 applied | Body slip angle exceeds 5° within 2 s (lift-off oversteer) | Weight transfer; ICBC rear-wheel skid; thresholds derived |
-| V9  | Same as V8 with ESC on                                       | Body slip angle stays under 3°; ESC braking on the outer front wheel | Transport Canada, Electronic Stability Control |
+| V8  | Snow, 100 m radius, steady at 0.25 g, ESC off, steering held still, throttle lifted in 0.1 s (ISO 9816 power-off in a turn, adapted to snow) | The car tucks in: ISO 9816 yaw velocity ratio at 1 s after the lift above 1, and the body slip grows in the tail-out direction, both more than in a control run that holds the throttle. With brake 0.2 to 0.5 added in the same 0.1 s (ISO 7975 braking in a turn), the largest tail-out body slip within 2 s is larger than with the lift alone (W18) | ISO 9816 (method and characteristic values); ISO 7975; weight transfer onto the front axle (lift), combined slip at the braked rear tires (brake); ICBC skid causes (braking while steering, sudden speed change). No measured lift-off magnitude on packed snow found, so no magnitude is asserted (W18) |
+| V9  | Same as V8's braked run with brake 0.3, ESC on | Body slip angle stays under 3°; ESC braking on the outer front wheel; with each brake level, no more body slip than ESC off (within 0.05°) | Transport Canada, Electronic Stability Control |
 | V10 | Snow, 8 % grade, start from rest                             | Gentle throttle (0.3) with TCS on: moves off; full throttle with TCS off: front slip over 0.3, and with the road wheels at 5° from 3 s (ESC off) a heading change per metre travelled under 85 % of that at gentle throttle with TCS on and at full throttle with TCS on (W17) | Concept drill 4; derived (`tan θ ≤ μ·front load share`); combined slip, friction ellipse (4.2; Pacejka, ch. 4); ICBC Learn to Drive Smart, ch. 8 ("Accelerate gently"); no drop past the peak on packed snow (Shoop, CRREL 93-9, 1993; Svendenius 2007, sect. 2.3) |
 | V11 | Any 60 s scripted run, twice                                 | Bit-identical final state                                      | Product Rule 4 |
 | V12 | Snow, 8 % grade, brake 0.5 held, 60 s                        | Drift under 1 cm, speed under 1 mm/s throughout                | Numerics |

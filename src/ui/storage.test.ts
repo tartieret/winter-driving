@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appendInput, encodeReplay } from '../coach/replay';
 import type { InputRun, ReplayRecord } from '../coach/replay';
-import { DEFAULT_BINDINGS } from '../input/bindings';
+import { cloneBindings, DEFAULT_BINDINGS, rebindKey } from '../input/bindings';
 import { SCENARIO_FORMAT_VERSION } from '../scenarios/types';
 import { REPLAY_DB_NAME, REPLAY_STORE } from './idb';
 import {
@@ -84,8 +84,12 @@ const custom: Settings = {
     keyboard: { ...DEFAULT_BINDINGS.keyboard, throttle: ['KeyI'], brake: ['KeyK'] },
     gamepad: { steerAxis: 2, throttleButton: 5, brakeButton: 4 },
   },
+  mouseSteering: true,
   audioVolume: 0.3,
+  audioMuted: true,
+  rumble: false,
   disclaimerAcknowledged: true,
+  speedUnit: 'mph',
 };
 
 describe('settings', () => {
@@ -95,9 +99,38 @@ describe('settings', () => {
     expect(storage.loadSettings()).toMatchObject({
       quality: 'medium',
       audioVolume: DEFAULT_AUDIO_VOLUME,
+      audioMuted: false,
+      rumble: true,
       disclaimerAcknowledged: false,
       bindings: DEFAULT_BINDINGS,
     });
+  });
+
+  it('keeps remapped bindings and mouse steering across a reload, and resets them (#27)', () => {
+    const { local, idb, storage } = setup();
+    const remap = rebindKey(DEFAULT_BINDINGS, 'throttle', 1, 'KeyS');
+    if (!remap.ok) throw new Error('rebind refused');
+    const changed: Settings = {
+      ...storage.loadSettings(),
+      bindings: remap.bindings,
+      mouseSteering: true,
+    };
+    expect(storage.saveSettings(changed)).toEqual({ ok: true });
+    // A reload: a new storage object over the same browser storage.
+    const reloaded = new AppStorage({ localStorage: local, indexedDB: idb.asFactory() });
+    const read = reloaded.loadSettings();
+    expect(read.bindings.keyboard.throttle).toEqual(['ArrowUp', 'KeyS']);
+    expect(read.bindings.keyboard.brake).toEqual(['ArrowDown', 'KeyW']);
+    expect(read.mouseSteering).toBe(true);
+    // Reset to defaults, as the controls screen does: the default bindings, mouse steering off.
+    reloaded.saveSettings({
+      ...read,
+      bindings: cloneBindings(DEFAULT_BINDINGS),
+      mouseSteering: false,
+    });
+    const again = new AppStorage({ localStorage: local, indexedDB: idb.asFactory() });
+    expect(again.loadSettings().bindings).toEqual(DEFAULT_BINDINGS);
+    expect(again.loadSettings().mouseSteering).toBe(false);
   });
 
   it('round-trips through localStorage, across sessions', () => {
@@ -145,7 +178,10 @@ describe('settings', () => {
     ['quality', { quality: 7 }],
     ['volume below 0', { audioVolume: -0.1 }],
     ['volume not finite', { audioVolume: null }],
+    ['mute not boolean', { audioMuted: 1 }],
+    ['rumble not boolean', { rumble: 'on' }],
     ['disclaimer not boolean', { disclaimerAcknowledged: 'yes' }],
+    ['speed unit unknown', { speedUnit: 'knots' }],
     ['field of view out of range', { fieldOfViewDeg: { driver: 500 } }],
     ['field of view not a number', { fieldOfViewDeg: { driver: '60' } }],
     ['field of view camera name', { fieldOfViewDeg: { '<script>': 60 } }],
@@ -168,6 +204,52 @@ describe('settings', () => {
         },
       },
     ],
+    [
+      'binding key on two actions',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['KeyI'] },
+        },
+      },
+    ],
+    [
+      'binding an app key (R restarts)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['KeyR'] },
+        },
+      },
+    ],
+    [
+      'binding a menu key (Space presses the focused button)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['ArrowDown', 'Space'] },
+        },
+      },
+    ],
+    [
+      'binding a menu key (Enter presses the focused button)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['ArrowDown', 'Enter'] },
+        },
+      },
+    ],
+    [
+      'binding a menu key (the keypad Enter)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['ArrowDown', 'NumpadEnter'] },
+        },
+      },
+    ],
+    ['mouse steering not boolean', { mouseSteering: 1 }],
     [
       'binding index negative',
       {

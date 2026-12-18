@@ -1,14 +1,13 @@
-// Entry point. The app shell (issue #31) replaces the preview shell below.
-export const APP_NAME = 'Winter Driving';
+// Entry point: the app shell (src/app/app.ts) on the default page, development views behind flags.
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app) {
   app.dataset['ready'] = 'true';
   const params = new URLSearchParams(window.location.search);
-  // The drivable preview (src/app/preview.ts) on the default page, until the app shell (#31).
+  // The app shell, loaded on demand so the development views below stay small.
   if (!params.has('scene') && !params.has('worker')) {
-    void import('./app/preview').then(({ startPreview }) => {
-      startPreview(app);
+    void import('./app/app').then(({ startApp }) => {
+      startApp(app);
     });
   }
   // Development view of the 3D scene, loaded on demand so the default page stays small.

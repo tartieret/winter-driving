@@ -4,6 +4,7 @@ import type { MainToWorkerMessage, WorkerToMainMessage } from './protocol';
 import {
   PROTOCOL_VERSION,
   WORKER_ERROR_CODES,
+  isDeviceInputMessage,
   isDriverInput,
   isErrorMessage,
   isInitMessage,
@@ -33,6 +34,21 @@ const input: DriverInput = {
   brake: 1,
   handbrake: false,
   aids: { abs: true, tcs: true, esc: false },
+};
+
+const keys = { steerLeft: true, steerRight: false, throttle: true, brake: false, halfPedal: false };
+const aids = { abs: true, tcs: false, esc: true };
+const devices = {
+  gamepad: { steerAxis: -0.3, throttle: 0, brake: 0.5 },
+  mouse: { x: 0.2 },
+  pageActive: true,
+};
+const display = {
+  source: 'keyboard',
+  raw: { steer: 0.5, throttle: 1, brake: 0 },
+  smoothed: { steer: 0.2, throttle: 0.4, brake: 0 },
+  keyboardSteerRange: 0.5,
+  halfPedal: false,
 };
 
 type Guard = (x: unknown) => boolean;
@@ -68,6 +84,8 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
       { type: 'loadScenario', v, scenario: { id: 'drill1' }, runId: 0 },
       // The envelope guard leaves the content to #6's validator.
       { type: 'loadScenario', v, scenario: 'anything', runId: 7 },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: 'end' },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: 'continue' },
     ],
     invalid: [
       { type: 'loadScenario', v, runId: 1 },
@@ -76,6 +94,8 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
       { type: 'loadScenario', v, scenario: {} },
       { type: 'loadScenario', v, scenario: {}, runId: -1 },
       { type: 'loadScenario', v, scenario: {}, runId: 1.5 },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: 'restart' },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: null },
     ],
   },
   start: {
@@ -102,10 +122,53 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
       { type: 'input', v: v + 1, input, sampledAtMs: 1 },
     ],
   },
+  deviceInput: {
+    guard: isDeviceInputMessage,
+    valid: [
+      { type: 'deviceInput', v, sampledAtMs: 12.5, keys, aids },
+      { type: 'deviceInput', v, sampledAtMs: 0, devices, aids },
+      { type: 'deviceInput', v, sampledAtMs: 3, keys, devices, aids },
+      {
+        type: 'deviceInput',
+        v,
+        sampledAtMs: 3,
+        devices: { gamepad: null, mouse: null, pageActive: false },
+        aids,
+      },
+      // Raw values: the input layer clamps them (a pointer outside the view reads beyond 1).
+      { type: 'deviceInput', v, sampledAtMs: 3, devices: { ...devices, mouse: { x: 1.4 } }, aids },
+    ],
+    invalid: [
+      { type: 'deviceInput', v, sampledAtMs: 1, aids },
+      { type: 'deviceInput', v, sampledAtMs: -1, keys, aids },
+      { type: 'deviceInput', v, sampledAtMs: Number.NaN, keys, aids },
+      { type: 'deviceInput', v, keys, aids },
+      { type: 'deviceInput', v, sampledAtMs: 1, keys },
+      { type: 'deviceInput', v, sampledAtMs: 1, keys, aids: { abs: true } },
+      { type: 'deviceInput', v, sampledAtMs: 1, keys: { ...keys, brake: 1 }, aids },
+      { type: 'deviceInput', v, sampledAtMs: 1, keys: { steerLeft: true }, aids },
+      { type: 'deviceInput', v, sampledAtMs: 1, devices: { ...devices, pageActive: 1 }, aids },
+      {
+        type: 'deviceInput',
+        v,
+        sampledAtMs: 1,
+        devices: { ...devices, gamepad: { steerAxis: Number.NaN, throttle: 0, brake: 0 } },
+        aids,
+      },
+      { type: 'deviceInput', v, sampledAtMs: 1, devices: { ...devices, mouse: {} }, aids },
+      { type: 'deviceInput', v: v + 1, sampledAtMs: 1, keys, aids },
+    ],
+  },
   reset: {
     guard: isResetMessage,
-    valid: [{ type: 'reset', v, runId: 3 }],
+    valid: [
+      { type: 'reset', v, runId: 3 },
+      // The worker validates the start state against the loaded scenario.
+      { type: 'reset', v, runId: 3, start: { station: 40 } },
+    ],
     invalid: [
+      { type: 'reset', v, runId: 3, start: null },
+      { type: 'reset', v, runId: 3, start: 'here' },
       { type: 'reset', runId: 3 },
       { type: 'pause', v, runId: 3 },
       { type: 'reset', v },
@@ -148,7 +211,12 @@ const workerToMain: Record<WorkerToMainMessage['type'], Case> = {
   },
   snapshot: {
     guard: isSnapshotMessage,
-    valid: [snapshot(), snapshot({ time: 0, step: 0 })],
+    valid: [
+      snapshot(),
+      snapshot({ time: 0, step: 0 }),
+      snapshot({ inputDisplay: display }),
+      snapshot({ inputDisplay: { ...display, source: 'gamepad', halfPedal: true } }),
+    ],
     invalid: [
       snapshot({ state: new ArrayBuffer(STATE_SNAPSHOT_BYTES - 8) }),
       snapshot({ state: new Float64Array(STATE_SNAPSHOT_BYTES / 8) }),
@@ -156,6 +224,10 @@ const workerToMain: Record<WorkerToMainMessage['type'], Case> = {
       // eslint-disable-next-line no-restricted-globals
       snapshot({ state: new SharedArrayBuffer(STATE_SNAPSHOT_BYTES) }),
       snapshot({ state: undefined }),
+      snapshot({ inputDisplay: null }),
+      snapshot({ inputDisplay: { ...display, source: 'wheel' } }),
+      snapshot({ inputDisplay: { ...display, raw: { steer: 0, throttle: Number.NaN, brake: 0 } } }),
+      snapshot({ inputDisplay: { ...display, halfPedal: 'no' } }),
       snapshot({ step: 1.5 }),
       snapshot({ step: -1 }),
       snapshot({ time: -0.001 }),

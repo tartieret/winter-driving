@@ -1,29 +1,28 @@
 /**
- * The road of the drivable preview (src/app/preview.ts): a closed loop, about 1.4 km, so the
- * owner can drive without reaching the end of the road. Two identical halves, each a straight, a
- * gentle S-bend, a straight and a 180 degree left-hand turn (clothoid, arc, clothoid), so the loop
- * closes by symmetry: the second half is the first turned by 180 degrees.
+ * The practice loop of free drive (src/app/freeDrive.ts), next to the mountain highway: a closed
+ * loop, about 1.4 km, so the owner can drive without reaching the end of the road. Two identical
+ * halves, each a straight, a gentle S-bend, a straight and a 180 degree left-hand turn (clothoid,
+ * arc, clothoid), so the loop closes by symmetry: the second half is the first turned by 180
+ * degrees.
  *
- * Preview only, not a drill: no markers, no scoring, no end condition. The real free-drive roads
- * and drills come with #36 and #44, and the app shell (#31) replaces this preview.
+ * Not a drill: no markers, no scoring, no end condition. The drills come with #37 to #43.
  */
 
 import type { SurfaceId } from '../physics/types';
 import type { RoadSegment, Scenario } from '../scenarios/types';
 import { SCENARIO_FORMAT_VERSION } from '../scenarios/types';
+import { STRINGS } from '../ui/strings';
 
-/** The surfaces the preview offers, in the order the start overlay lists them. */
+/** The surfaces free drive offers, in the order the free-drive screen lists them. */
 export const PREVIEW_SURFACES = [
   'packedSnow',
   'dryAsphalt',
 ] as const satisfies readonly SurfaceId[];
 export type PreviewSurface = (typeof PREVIEW_SURFACES)[number];
 
-/** Labels for the start overlay. */
-export const PREVIEW_SURFACE_LABELS: Readonly<Record<PreviewSurface, string>> = {
-  packedSnow: 'Packed snow',
-  dryAsphalt: 'Dry road',
-};
+/** Labels for the free-drive screen (`src/ui/strings.ts`, W10). */
+export const PREVIEW_SURFACE_LABELS: Readonly<Record<PreviewSurface, string>> =
+  STRINGS.freeDrive.surfaces;
 
 /** Paved width, m (two lanes). */
 const WIDTH = 7.5;
@@ -108,7 +107,8 @@ export function previewScenario(surface: PreviewSurface): Scenario {
       aids: { abs: true, tcs: true, esc: true },
       driverMayChangeAids: false,
     },
-    // No time limit and no end condition: the worker's 10 minute recording cap ends the run.
+    // No time limit and no end condition: free drive goes on past the worker's 10 minute
+    // recording cap (src/app/session.ts, R32).
     run: { timeLimit: null, endConditions: [] },
     scoring: null,
   };
