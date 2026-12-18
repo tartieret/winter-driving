@@ -1615,6 +1615,55 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   `isTouchOnlyDevice` in `src/ui/device.ts`; dropping "Continue anyway" is one button in
   `buildDesktopOnly`.
 
+### R36. Sound and rumble: what each cue follows, how it sounds, and when it plays
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #34 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Synthesised, not recorded.** The engine, tire scrub and ABS sounds are made in the browser
+    (Web Audio oscillators and filtered noise from a fixed-seed generator): no sound file, nothing
+    added to the download, nothing from another origin.
+  - **Engine note:** the firing frequency of a four-cylinder four-stroke engine (rpm / 30: 27 Hz at
+    the 800 rpm idle, 217 Hz at the 6500 rpm limit), a sawtooth with a square an octave below,
+    through a low-pass that opens with the pitch. Level 0.3 with the throttle closed, plus 0.5 at
+    full throttle and up to 0.2 with rpm.
+  - **Tire scrub:** follows each tire's friction use as the HUD's grip meter shows it (a tire past
+    its friction peak counts as full): silent below 60 %, full at 95 % (the meter's red zone);
+    two tires at the limit make full level. It fades to silence below 5 m/s. Tone by surface: a
+    narrow band at 1100 Hz on asphalt (a squeal), a wide band at 420 Hz on snow (a hiss).
+  - **ABS chatter:** a short click (6 ms of high-passed noise) each time a regulated wheel's
+    modulator changes phase, at most two per snapshot, plus a low pump buzz (48 Hz) while any
+    wheel is regulated, louder with more wheels.
+  - **Mix** at full cue level, as a share of the master volume: engine 0.22, scrub 0.5, ABS buzz
+    0.2, ABS click 0.45.
+  - **Rumble** (`dual-rumble` through `vibrationActuator`, on the pad the input reads): strong motor
+    0.45 while the ABS regulates, 0.8 while a wheel is in its pressure release (as the pedal
+    kicks back), weak motor 0.3 with it; wheelspin of a driven wheel runs the weak motor from slip
+    ratio 0.1 (nothing) to 0.4 (0.7). Sent every 50 ms as a 120 ms effect while it lasts, stopped
+    at once when the cue ends.
+  - **When:** audio starts with the first Start, Restart or Resume (a click or key press), never in
+    the menus before that; sound and rumble stop in every menu, paused, during the free-drive reset
+    hold and after a run ends. The audio context is suspended in the menus and paused, where a
+    click or key press brings it back, but not during the reset hold or after a run ends on the
+    road, since the next run may start from a timer and Safari resumes audio only in a gesture.
+  - **Settings:** a "Sound and rumble" section with Mute (off by default), Volume (R14's 0.8 by
+    default, 5 % steps) and Gamepad rumble (on by default), stored with the other settings.
+- **Alternatives:** recorded samples (more realistic, but larger downloads and a licence to track);
+  scrub from slip speed instead of friction use (closer to the acoustics, but spec 9 names friction
+  use, and this matches what the grip meter shows); a sound on every ABS phase including the end of
+  regulation; rumble off by default; a mute key while driving (left for the bindings work, #27).
+- **Why:** synthesis keeps the download budget (spec 10) and the no-other-origin rule (W9) with no
+  asset to license. Tying scrub to the grip meter makes the ear and the HUD agree, so a driver
+  learns one signal. Clicks on phase changes make the ABS cycling audible without claiming more
+  timing detail than 60 Hz snapshots carry. The levels put the engine under the cues that matter
+  for the drills (scrub and ABS).
+- **Where:** `src/feedback/cues.ts` (mappings and their constants), `src/feedback/audio.ts` (voices
+  and mix), `src/feedback/rumble.ts`, `src/app/session.ts` (when), `src/ui/menus.ts` and
+  `STRINGS.sound` (settings), `src/ui/storage.ts` (`audioMuted`, `rumble`).
+- **To reverse:** each level, threshold and tone is a named constant in `src/feedback/cues.ts` or
+  `MIX` in `src/feedback/audio.ts`; the defaults are in `defaultSettings`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

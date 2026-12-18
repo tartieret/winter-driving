@@ -152,6 +152,11 @@ body.scene-mode #app {
   align-items: center;
 }
 
+.menu-sliders .menu-check {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .menu-help {
   flex-basis: 100%;
   margin: 0.25rem 0 0;

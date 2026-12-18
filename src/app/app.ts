@@ -6,8 +6,8 @@
  * - **drills**: drills 1 to 7, each playable once in the drill registry (`src/scenarios/drills.ts`,
  *   listed through `./drills.ts`), else "coming soon";
  * - **freeDrive**: road choice (`./freeDrive.ts`), Start, the key list;
- * - **settings**: quality preset, field of view per camera, speed unit, stored through
- *   `src/ui/storage.ts` and applied at once;
+ * - **settings**: quality preset, field of view per camera, speed unit, sound and rumble (issue
+ *   #34), stored through `src/ui/storage.ts` and applied at once;
  * - **driving** (and **ended**, after the recording limit): the road, the HUD;
  * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu;
  * - **about**: the disclaimer (spec 13; issue #32, owner review R35), shown first on a first launch
@@ -111,6 +111,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
         fieldOfViewDeg: { ...settings.fieldOfViewDeg, [camera]: deg },
       }),
     speedUnit: (speedUnit) => updateSettings({ ...settings, speedUnit }),
+    sound: (change) => updateSettings({ ...settings, ...change }),
     clearData: clearMyData,
   });
   const menus: Record<MenuId, HTMLElement> = {
