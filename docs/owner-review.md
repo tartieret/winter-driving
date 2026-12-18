@@ -1183,7 +1183,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R29. Scenario runtime: how each end condition is judged, and a time limit fails a drill
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #35 ·
-**PR:** (this PR)
+**PR:** #114
 
 - **Decided:**
   - **Reaching the time limit fails a drill** unless a "completed" end condition was met first
@@ -1197,7 +1197,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     drill that starts at rest does not end at once. Speeding up again restarts the hold.
   - **Crossed a line:** the car's centre of gravity passes the marker's station in the direction
     of travel, between the marker's two offsets (taken where the path meets the line). Backwards
-    does not count. A jump of more than 1 m of station in one step (the car far from the road,
+    does not count. "Direction of travel" is the road's direction, not the car's heading: a car
+    that spins and slides tail first over a finish line still crosses it (review of #114). Drills
+    with a spin risk (3, 5, 6, 7) must not use a line alone as their "completed" condition, or
+    must add a heading check when they land. A jump of more than 1 m of station in one step (the car far from the road,
     where the nearest road point can jump) does not count either. A line counts once, and again
     only after the car has gone 1 m back behind it (a car settling on a line is one crossing).
   - **Left the road:** every wheel is beyond the paved edges of every road of the scenario, or

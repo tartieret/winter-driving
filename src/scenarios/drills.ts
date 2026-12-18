@@ -4,7 +4,7 @@
  * An entry is data: the drill's id, the key of its title in src/ui/strings.ts (spec 8.5: no
  * user-facing text here), its scenario and its success criteria, derived from the scenario's run
  * rules and scoring hooks so they can never disagree with what the worker enforces. Drills 1 to 7
- * add their entries to `DRILL_ENTRIES` as their scenarios land (#36 to #43); the list is empty
+ * add their entries to `DRILL_SOURCES` as their scenarios land (#36 to #43); the list is empty
  * until then.
  *
  * `createDrillRegistry` checks every entry once, when the app loads: the scenario passes
