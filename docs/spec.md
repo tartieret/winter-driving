@@ -327,8 +327,9 @@ the car straightens). See the Sources list of the concept. All strings sit in on
   keep their type from scenario data to the mesh, and cost stays behind the quality presets.
 - **Cameras:** driver (default, since the technique is "look where you want to go"), chase,
   top-down for replay. Field of view adjustable.
-- **Quality presets** (low, medium, high) change shadows, draw distance and pixel ratio only, never
-  the physics.
+- **Quality presets** (low, medium, high) change shadows, draw distance, pixel ratio, and the
+  detail of materials and lighting (#108: physically based ground and sky light at medium and
+  high, snow sparkle at high, colour-only ground at low), never the physics.
 - **Audio** (Web Audio): tire scrub driven by friction use, ABS chatter driven by ABS phase, engine
   note from rpm. Assets ship in the build.
 - **Rumble** (Gamepad API `vibrationActuator`, where the browser supports it) on ABS activity and

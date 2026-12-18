@@ -1,8 +1,11 @@
 /**
- * The winter scene (docs/spec.md, section 9): overcast sky, distance fog, hemisphere and sun
- * lights, and a snow-covered ground plane. Scenario roads and terrain replace the plane later.
+ * The winter scene (docs/spec.md, section 9; #108): a clear winter sky with a low sun (./sky.ts),
+ * fog of the horizon's colour, sky and sun lights, and a snow-covered ground plane under the
+ * scenario's terrain. The renderer maps the scene's light to the screen with a filmic tone curve,
+ * so sunlit snow is bright without clipping to flat white.
  */
 import {
+  ACESFilmicToneMapping,
   Color,
   DirectionalLight,
   Fog,
@@ -12,20 +15,58 @@ import {
   PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
+  SRGBColorSpace,
   Scene,
+  Vector3,
   WebGLRenderer,
+  type Texture,
   type Vector3Like,
 } from 'three';
 import type { RenderSettings } from './quality';
+import { createSky, createSkyEnvironment, type Sky } from './sky';
 
 /** Scene colours (look and feel: docs/owner-review.md). */
 export const SCENE_COLOURS = {
-  sky: 0xc8d3dd,
-  hemisphereSky: 0xe4ecf3,
-  hemisphereGround: 0x9aa6b0,
-  sun: 0xfff3e2,
+  /** Light from the sky: pale blue, so snow out of the sun turns cool. */
+  hemisphereSky: 0xcfe0f2,
+  /** Light bounced off the snow. */
+  hemisphereGround: 0xdfe3e8,
+  /** A low winter sun, a little warm. */
+  sun: 0xfff0dc,
   snow: 0xeef2f6,
 } as const;
+
+/**
+ * Light intensities (three.js units: the directional light in lux-like units, the others
+ * dimensionless). The sky light is lower when the sky's environment map also lights the ground.
+ */
+export const LIGHT_INTENSITY = {
+  sun: 6,
+  hemisphere: 1.6,
+  hemisphereWithEnvironment: 0.6,
+  environment: 0.45,
+} as const;
+
+/** Exposure of the tone mapping: sunlit snow sits just under white. */
+export const EXPOSURE = 0.8;
+
+/**
+ * Direction towards the sun (unit): about 21 degrees above the horizon, as a December sun stands
+ * near noon in southern BC (latitude 49 to 50 degrees: 90 - 49.5 - 23.4), from the front left of
+ * the scenario frame.
+ */
+export const SUN_DIRECTION: Readonly<Vector3Like> = (() => {
+  const elevation = (21 * Math.PI) / 180;
+  const azimuth = (-125 * Math.PI) / 180;
+  return {
+    x: Math.cos(elevation) * Math.cos(azimuth),
+    y: Math.sin(elevation),
+    z: Math.cos(elevation) * Math.sin(azimuth),
+  };
+})();
+
+/** Distance from the focus point to the directional light, m (inside the shadow camera's range). */
+const SUN_DISTANCE = 80;
 
 /** Side of the square placeholder ground, m. Larger than the longest draw distance. */
 export const GROUND_SIZE = 4000;
@@ -33,41 +74,45 @@ export const GROUND_SIZE = 4000;
 /** Half-size of the area around the focus point where the sun casts shadows, m. */
 export const SHADOW_HALF_EXTENT = 12;
 
-/** Sun direction from the focus point (unnormalised): high, from the front left. */
-const SUN_OFFSET = { x: -30, y: 60, z: -20 } as const;
-
 export interface WinterScene {
   scene: Scene;
   camera: PerspectiveCamera;
   sun: DirectionalLight;
   hemisphere: HemisphereLight;
   ground: Mesh;
+  sky: Sky;
+  /** The sky's environment map, built the first time a preset asks for it (needs WebGL). */
+  environment: Texture | null;
 }
 
 /** Builds the scene graph. Needs no WebGL, so it also runs in Vitest. */
 export function createWinterScene(): WinterScene {
   const scene = new Scene();
-  scene.background = new Color(SCENE_COLOURS.sky);
-  scene.fog = new Fog(SCENE_COLOURS.sky, 90, 600);
+  const sky = createSky(SUN_DIRECTION);
+  scene.add(sky.mesh);
+  scene.background = new Color().copy(sky.horizon);
+  scene.fog = new Fog(new Color().copy(sky.horizon), 90, 600);
 
   const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 600);
 
   const hemisphere = new HemisphereLight(
     SCENE_COLOURS.hemisphereSky,
     SCENE_COLOURS.hemisphereGround,
-    1.8,
+    LIGHT_INTENSITY.hemisphere,
   );
   scene.add(hemisphere);
 
-  const sun = new DirectionalLight(SCENE_COLOURS.sun, 2.2);
+  const sun = new DirectionalLight(SCENE_COLOURS.sun, LIGHT_INTENSITY.sun);
   const shadowCamera = sun.shadow.camera;
   shadowCamera.left = -SHADOW_HALF_EXTENT;
   shadowCamera.right = SHADOW_HALF_EXTENT;
   shadowCamera.top = SHADOW_HALF_EXTENT;
   shadowCamera.bottom = -SHADOW_HALF_EXTENT;
   shadowCamera.near = 1;
-  shadowCamera.far = 200;
-  sun.shadow.bias = -0.0005;
+  shadowCamera.far = 2 * SUN_DISTANCE;
+  sun.shadow.bias = -0.0004;
+  // The low sun meets the ground at a grazing angle: offset along the normal against acne.
+  sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
 
   const ground = new Mesh(
@@ -78,19 +123,50 @@ export function createWinterScene(): WinterScene {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const winter = { scene, camera, sun, hemisphere, ground };
+  const winter: WinterScene = { scene, camera, sun, hemisphere, ground, sky, environment: null };
   focusSunOn(winter, { x: 0, y: 0, z: 0 });
   return winter;
 }
 
-/** Moves the sun and its shadow area with the point of interest (the car), keeping its direction. */
-export function focusSunOn(winter: WinterScene, point: Vector3Like): void {
-  winter.sun.target.position.set(point.x, point.y, point.z);
-  winter.sun.position.set(point.x + SUN_OFFSET.x, point.y + SUN_OFFSET.y, point.z + SUN_OFFSET.z);
+/** Axes of the sun's view (across and up in its shadow map), perpendicular to its direction. */
+const SUN_AXES = (() => {
+  const towards = new Vector3(SUN_DIRECTION.x, SUN_DIRECTION.y, SUN_DIRECTION.z).normalize();
+  const across = new Vector3(0, 1, 0).cross(towards).normalize();
+  const up = towards.clone().cross(across).normalize();
+  return { towards, across, up };
+})();
+
+/**
+ * The point the shadow map centres on for a point of interest: the point moved, across the sun's
+ * view, onto the shadow map's texel grid (at most half a texel), so shadow edges do not crawl as
+ * the car moves. `texel` is the size of one shadow map texel, m.
+ */
+export function snapToShadowTexels(point: Vector3Like, texel: number): Vector3 {
+  const p = new Vector3(point.x, point.y, point.z);
+  const { towards, across, up } = SUN_AXES;
+  const a = Math.round(p.dot(across) / texel) * texel;
+  const b = Math.round(p.dot(up) / texel) * texel;
+  const c = p.dot(towards);
+  return across.clone().multiplyScalar(a).addScaledVector(up, b).addScaledVector(towards, c);
 }
 
-/** Applies the scene side of a quality preset: fog, far plane and whether the sun casts shadows. */
-export function applySceneSettings(winter: WinterScene, settings: RenderSettings): void {
+/** Moves the sun and its shadow area with the point of interest (the car), keeping its direction. */
+export function focusSunOn(winter: WinterScene, point: Vector3Like): void {
+  const texel = (2 * SHADOW_HALF_EXTENT) / winter.sun.shadow.mapSize.x;
+  const centre = snapToShadowTexels(point, texel);
+  winter.sun.target.position.copy(centre);
+  winter.sun.position.copy(centre).addScaledVector(SUN_AXES.towards, SUN_DISTANCE);
+}
+
+/**
+ * Applies the scene side of a quality preset: fog, far plane, the sun's shadows, and the sky's
+ * environment light. The environment map needs `renderer`; without one (tests) it stays off.
+ */
+export function applySceneSettings(
+  winter: WinterScene,
+  settings: RenderSettings,
+  renderer?: WebGLRenderer,
+): void {
   const fog = winter.scene.fog;
   if (fog instanceof Fog) {
     fog.near = settings.fogNear;
@@ -99,6 +175,15 @@ export function applySceneSettings(winter: WinterScene, settings: RenderSettings
   winter.camera.far = settings.cameraFar;
   winter.camera.updateProjectionMatrix();
   winter.sun.castShadow = settings.shadows;
+  winter.sun.shadow.radius = settings.shadowSoftness;
+  if (settings.environmentLighting && renderer && !winter.environment)
+    winter.environment = createSkyEnvironment(renderer, SUN_DIRECTION);
+  const lit = settings.environmentLighting && winter.environment !== null;
+  winter.scene.environment = lit ? winter.environment : null;
+  winter.scene.environmentIntensity = LIGHT_INTENSITY.environment;
+  winter.hemisphere.intensity = lit
+    ? LIGHT_INTENSITY.hemisphereWithEnvironment
+    : LIGHT_INTENSITY.hemisphere;
   if (winter.sun.shadow.mapSize.x !== settings.shadowMapSize) {
     winter.sun.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
     // A new size takes effect when the shadow map is reallocated.
@@ -114,7 +199,12 @@ export function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
     antialias: true,
     powerPreference: 'high-performance',
   });
+  // PCF with a radius (sun.shadow.radius) is three's soft shadow filter.
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.outputColorSpace = SRGBColorSpace;
+  // ACES Filmic rolls bright snow off softly instead of clipping it to flat white.
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = EXPOSURE;
   return renderer;
 }
 

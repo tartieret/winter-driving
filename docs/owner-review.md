@@ -2594,6 +2594,50 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** name another machine here and in the release QA entry; the readout stays useful
   on any machine.
 
+### R51. Graphics upgrade, light, sky and ground: winter sun, sky, tone mapping and PBR snow
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Light:** a clear winter day with a low sun, 21 degrees above the horizon (a December noon in
+    southern BC), a little warm, from the front left of the scenario frame. Sky light is pale blue,
+    so snow out of the sun turns cool blue, as it does on a sunny winter day. Shadows from the sun
+    are clearly darker than before (the sky light was lowered against the sun), with soft edges
+    (three.js PCF filter, radius 2 texels at medium, 3 at high), on a 24 m square that follows the
+    car and steps in whole shadow-map texels so the edges do not crawl.
+  - **Screen:** ACES Filmic tone mapping, exposure 0.8, sRGB output: bright snow rolls off
+    instead of clipping to flat white. AgX was tried and left grey and flat on snow.
+  - **Sky:** a gradient dome (pale blue overhead, hazy pale grey-blue at the horizon, a warm glow
+    around the sun); the fog has the horizon's colour, so distant snow melts into the sky. The fog
+    keeps its distances (it starts at 60 m on every preset and is opaque at the draw distance).
+  - **Ground, medium and high:** physically based materials with roughness and normal maps. Packed
+    snow: wheel tracks packed darker and polished glossy by tires (they catch the sun at a low
+    angle), paint showing in patches, fine snow grain. Dry asphalt: dark and rough, wet and glossy
+    in a band inside each edge from melt, a little snow at the edge. Terrain and snowbanks: soft,
+    lumpy snow (smooth shading instead of flat facets), gentle variation in brightness over tens
+    of metres, greyer plowed snow on the bank next to the road. The terrain keeps the collider's
+    exact shape: the soft look is shading, not moved vertices.
+  - **High adds:** finer snow maps with scattered ice-crystal facets that glint in the sun, and
+    stronger texture filtering. **Low** keeps the flat-shaded, colour-only look of the MVP (no
+    environment light, no shadows), under the new sun, sky and tone mapping.
+  - **Quality presets** gain explicit fields for these costs (`shadowSoftness`,
+    `physicalMaterials`, `environmentLighting`, `snowSparkle`, `textureAnisotropy`); spec 9 says
+    presets now also change material and lighting detail, never the physics.
+- **Alternatives:** Three's physical `Sky` shader (bluer, but its horizon colour cannot be matched
+  to the fog exactly, and it costs more per pixel); an overcast sky as before (no shadows to read
+  the road by); moving terrain vertices for lumpier banks (the driver would see a bank the
+  collider does not have); height-dependent fog (the terrain's relief is a few metres, so it would
+  not show).
+- **Why:** #108: a clear step toward realism a person notices at once. The cues are those a driver
+  reads on a winter road: glossy polished tracks, wet edges on bare asphalt, plowed banks, blue
+  shade. Product Rule 1: all visual, the surface and grip come from the scenario and the tire
+  model unchanged.
+- **Where:** `src/render/scene.ts`, `src/render/sky.ts`, `src/render/quality.ts`,
+  `src/render/materials/` (road, terrain, noise, textures), `src/render/roadMesh.ts`; W19.
+- **To reverse:** set `physicalMaterials` and `environmentLighting` off in every preset for the
+  old ground; the sun direction, colours and exposure are constants in `scene.ts` and `sky.ts`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

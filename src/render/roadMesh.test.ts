@@ -1,8 +1,11 @@
-import { Mesh } from 'three';
+import { Mesh, MeshLambertMaterial, MeshStandardMaterial, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { buildRoadGeometry, buildRoadSurfaceMesh } from '../scenarios/geometry';
-import { buildRoadTextureData, createScenarioWorld, roadSurfaceGeometry } from './roadMesh';
+import { buildRoadTextureData } from './materials/road';
+import { terrainColours } from './materials/terrain';
+import { renderSettingsFor } from './quality';
+import { createScenarioWorld, roadSurfaceGeometry } from './roadMesh';
 import { SHADE_COLOUR } from './shade';
 import type { Road } from '../scenarios/types';
 
@@ -53,8 +56,11 @@ describe('road and terrain meshes', () => {
     }
     const terrain = world.group.getObjectByName('terrain') as Mesh;
     const t = terrain.geometry.getAttribute('color');
+    // The terrain's own colour (snowfield variation, plowed banks) without any shade.
+    const unshaded = terrainColours(world.terrain, new Float32Array(3 * t.count).fill(1));
     let shadedCount = 0;
-    for (let v = 0; v < t.count; v++) if (t.getX(v) < 1) shadedCount++;
+    for (let v = 0; v < t.count; v++)
+      if (t.getX(v) < (unshaded[3 * v] as number) - 1e-6) shadedCount++;
     expect(shadedCount).toBeGreaterThan(0);
     expect(shadedCount).toBeLessThan(t.count);
     // Only the colour: the road's surface per triangle is untouched (packed snow past 40 m).
@@ -62,10 +68,35 @@ describe('road and terrain meshes', () => {
     world.dispose();
   });
 
+  it('gives the meshes world-space UVs for the detail maps and switches look with the preset', () => {
+    const world = createScenarioWorld(tinyScenario, {}, renderSettingsFor('low', 1));
+    const road = world.group.getObjectByName('road-main') as Mesh;
+    const terrain = world.group.getObjectByName('terrain') as Mesh;
+    const roadMaterials = () => road.material as Material[];
+    expect(roadMaterials().every((m) => m instanceof MeshLambertMaterial)).toBe(true);
+    expect(terrain.material).toBeInstanceOf(MeshLambertMaterial);
+    // uv1 on the road and uv on the terrain are world x and z, m.
+    const position = road.geometry.getAttribute('position');
+    const uv1 = road.geometry.getAttribute('uv1');
+    expect(uv1.getX(5)).toBeCloseTo(position.getX(5), 4);
+    expect(uv1.getY(5)).toBeCloseTo(position.getZ(5), 4);
+    const terrainUv = terrain.geometry.getAttribute('uv');
+    expect(terrainUv.getY(7)).toBeCloseTo(terrain.geometry.getAttribute('position').getZ(7), 4);
+    world.applySettings(renderSettingsFor('medium', 1));
+    expect(roadMaterials().every((m) => m instanceof MeshStandardMaterial)).toBe(true);
+    expect(terrain.material).toBeInstanceOf(MeshStandardMaterial);
+    const mediumTerrain = terrain.material;
+    world.applySettings(renderSettingsFor('high', 1));
+    expect(terrain.material).not.toBe(mediumTerrain);
+    // The geometry the collider shares is untouched by the switch.
+    expect(road.geometry.getAttribute('position').array).toBe(world.roads[0]?.positions);
+    world.dispose();
+  });
+
   it('generates deterministic textures with markings on dry asphalt', () => {
-    const dry = buildRoadTextureData('dryAsphalt');
-    expect(buildRoadTextureData('dryAsphalt')).toEqual(dry);
-    const snow = buildRoadTextureData('packedSnow');
+    const dry = buildRoadTextureData('dryAsphalt').albedo;
+    expect(buildRoadTextureData('dryAsphalt').albedo).toEqual(dry);
+    const snow = buildRoadTextureData('packedSnow').albedo;
     const brightness = (d: Uint8Array) => {
       let sum = 0;
       for (let i = 0; i < d.length; i += 4)

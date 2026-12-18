@@ -324,3 +324,21 @@ sources"); the wording below is the lead's, pending owner review (`docs/owner-re
 - **Where:** `docs/spec.md` section 11 (V8, V9 rows), `tests/validation/liftOff.test.ts`.
 - **To reverse:** restore the old V8 row and its `it.fails`; a published lift-off measurement on
   packed snow would let V8 assert a magnitude.
+
+## W19. Graphics upgrade uses procedural textures generated at load, no downloaded image assets
+
+**Date:** 2026-12-18 · **Status:** Decided by the lead (#108), pending owner review
+(`docs/owner-review.md`, R51)
+
+- **Decided:** the graphics upgrade (#108) draws its textures (snow, packed snow, asphalt, their
+  normal and roughness maps) from code when the page loads: seeded noise into typed arrays, turned
+  into textures once and shared by every mesh. No image file ships or downloads.
+- **Alternatives:** CC0 texture sets from Poly Haven or ambientCG (photographic detail, but a few
+  MB each, a licence to record, and the hosts cannot be reached from the build environment);
+  textures streamed after the first drill starts (#108's proposal, more moving parts).
+- **Why:** no download cost against the 10 MB budget (spec 10), no licence question, the same
+  bytes on every run (testable), and every surface type gets its own look from its own module.
+  The cost moves to the main thread at load: kept under about 150 ms at the medium preset.
+- **Where:** `src/render/materials/` (generators and materials), `src/render/sky.ts`.
+- **To reverse:** load image textures in the same material modules; the meshes already carry the
+  UVs the maps read.
