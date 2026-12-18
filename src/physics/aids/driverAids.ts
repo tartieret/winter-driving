@@ -36,6 +36,7 @@ import {
   type AidsSensors,
   type DriverAids,
 } from './hook';
+import { createTcs } from './tcs';
 
 /** No request on a wheel, in the arrays of `BrakeRequest`. */
 export const NO_REQUEST = -1;
@@ -94,7 +95,7 @@ export const NO_BRAKE_AID: BrakeAid = {
   update(): void {},
 };
 
-/** The aids `createDriverAids` puts in the TCS and ESC slots (defaults: empty until #16, #17). */
+/** The aids `createDriverAids` puts in the TCS and ESC slots (defaults: the car's TCS; ESC empty until #17). */
 export interface BrakeAidSlots {
   tcs?: BrakeAid;
   esc?: BrakeAid;
@@ -192,7 +193,7 @@ function runSlot(
 }
 
 /**
- * The driver aids of a car: ABS, and TCS and ESC once #16 and #17 fill their slots. Pass it to
+ * The driver aids of a car: ABS, TCS (./tcs), and ESC once #17 fills its slot. Pass it to
  * `createVehicle` (../vehicle).
  *
  * @param params the car (the ABS converts wheel spin with its rolling radius)
@@ -203,7 +204,7 @@ export function createDriverAids(
   slots: BrakeAidSlots = {},
 ): CompositeDriverAids {
   return new CompositeDriverAids(params, {
-    tcs: slots.tcs ?? NO_BRAKE_AID,
+    tcs: slots.tcs ?? createTcs(params),
     esc: slots.esc ?? NO_BRAKE_AID,
   });
 }
