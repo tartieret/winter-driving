@@ -152,7 +152,10 @@ export const STRINGS = {
     topDown: 'Top-down',
   } satisfies Readonly<Record<CameraMode, string>>,
 
-  /** The preview HUD (src/app/previewHud.ts) until the HUD of #33 replaces it. */
+  /**
+   * The HUD while driving (src/ui/hud.ts, spec 8.1 and 10; issue #33, owner review R33). Not
+   * coaching text: labels, tooltips and the two performance warnings.
+   */
   hud: {
     abs: 'ABS',
     tcs: 'TCS',
@@ -160,11 +163,34 @@ export const STRINGS = {
     absTitle: 'Lights while ABS is regulating a wheel',
     tcsTitle: 'Lights while traction control is limiting wheel spin',
     escTitle: 'Lights while stability control is braking a wheel',
+    aidOff: (name: string): string => `${name} is switched off for this drive`,
     steering: 'Steering',
     throttle: 'Throttle',
     brake: 'Brake',
     legend: 'Bar: what the car gets. Line: what you ask for (before smoothing).',
+    wheelAngle: (deg: number, side: 'left' | 'right' | 'centre'): string =>
+      side === 'centre' ? 'Wheel centred' : `Wheel ${deg}° ${side}`,
+    grip: 'Grip in use',
+    gripTitle:
+      "How much of each tire's grip is in use. A full bar: the tire is at its limit and slides.",
+    wheels: {
+      FL: 'FL',
+      FR: 'FR',
+      RL: 'RL',
+      RR: 'RR',
+    },
+    wheelNames: {
+      FL: 'Front left',
+      FR: 'Front right',
+      RL: 'Rear left',
+      RR: 'Rear right',
+    },
+    travel: 'Heading and travel',
+    travelTitle:
+      'Seen from above, the car points up. The arrow shows where it is actually going; the gap between them is the slide.',
     runningSlow: 'Running slow: this computer cannot keep up, the simulation slows down.',
+    lowFrameRate:
+      'Low frame rate: under 30 frames per second. Try a lower graphics quality in Settings (Esc). The handling is not affected.',
     gear: (gear: string): string => `Gear ${gear}`,
     neutral: 'N',
     reverse: 'R',

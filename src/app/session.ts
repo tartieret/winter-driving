@@ -41,6 +41,8 @@ import {
 } from '../render/scene';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from '../render/sedan';
 import type { Scenario } from '../scenarios/types';
+import { Hud } from '../ui/hud';
+import { LowFrameRateMonitor } from '../ui/hudModel';
 import type { Settings } from '../ui/storage';
 import { STRINGS, type ErrorReason } from '../ui/strings';
 import {
@@ -49,7 +51,6 @@ import {
   type MainToWorkerMessage,
   type WorkerToMainMessage,
 } from '../worker/protocol';
-import { PreviewHud } from './previewHud';
 import type { WebGLRenderer } from 'three';
 
 /** What the session tells the app shell. */
@@ -71,7 +72,11 @@ export class NoWebglError extends Error {}
 
 export class DriveSession {
   readonly view: HTMLElement;
-  readonly hud = new PreviewHud();
+  readonly hud = new Hud();
+  /** The low-frame-rate warning (spec 10), fed only while a run goes on the road. */
+  private readonly frameRate = new LowFrameRateMonitor();
+  /** The road shows (no menu over it). */
+  private onRoad = false;
   private readonly cameraLabel: HTMLElement;
   private readonly notice: HTMLElement;
   private readonly renderer: WebGLRenderer;
@@ -225,6 +230,7 @@ export class DriveSession {
 
   /** Shows or hides the HUD and camera hint (on the road or in a menu). */
   setOnRoad(onRoad: boolean): void {
+    this.onRoad = onRoad;
     this.hud.root.hidden = !onRoad;
     this.cameraLabel.hidden = !onRoad;
     this.notice.hidden = !(onRoad && this.ended);
@@ -257,6 +263,7 @@ export class DriveSession {
     this.rig.snap();
     this.controller.reset();
     this.hud.setRunningSlow(false);
+    this.hud.reset();
     return this.runId;
   }
 
@@ -324,6 +331,12 @@ export class DriveSession {
     if (this.running) {
       this.lastInput = this.controller.sample(timeMs, state?.speed ?? 0);
       this.send(this.lastInput.message);
+    }
+    // Time in a menu, paused or after the run's end never counts toward the warning.
+    if (this.running && this.onRoad) this.hud.setLowFrameRate(this.frameRate.frame(dtS));
+    else {
+      this.frameRate.reset();
+      this.hud.setLowFrameRate(false);
     }
     if (state && this.world) {
       this.car.applyVehicleState(state);

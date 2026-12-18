@@ -1319,6 +1319,43 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
   measure's function in `src/coach/score.ts`; the tests state the expected ranking.
 
+### R33. HUD: layout, grip meter colours, aid light hold and the low-frame-rate warning
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #33 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Layout.** Top left: speed and gear in the chosen unit, the ABS, TCS and ESC lights, the
+    steering wheel (drawn and as text, such as "Wheel 90° left"), then the steering, throttle and
+    brake bars as the car uses them, each with a thin line for what the driver asks for before
+    smoothing (kept from the preview HUD, Product Rule 2). Top right: the grip meter, one upright
+    bar per tire laid out as the car seen from above, and a top-down inset where the car always
+    points up, its front wheels turn with the road-wheel angle, and an arrow shows the direction of
+    travel (hidden under 1 m/s; it covers a full spin). Top centre: the warnings. The camera hint
+    stays at the bottom left. Translucent dark panels, as in the menus (R28).
+  - **Grip meter.** The bar's length is the tire's friction use |F|/(μ·Fz) (spec 8.1), 0 to 100 %.
+    Colour is secondary: blue under 70 %, amber from 70 %, red from 95 % (the tire is at the
+    friction ellipse).
+  - **Aid lights.** Lit while the aid acts, and for 0.15 s after (by simulation time), so ABS's
+    rapid release and reapply does not flicker below what the eye can read. An aid switched off
+    for the drive shows its light struck through, with a tooltip saying so.
+  - **Low frame rate warning.** Spec 10's "under 30 fps for 5 s", measured over 0.5 s windows (so
+    one long frame neither triggers nor clears it); it goes after 2 s at 30 fps or more. Only time
+    on the road while a run goes counts: menus, pause and a hidden tab reset it. The text says the
+    handling is not affected and points to a lower graphics quality. The running-slow warning
+    (worker, R16) keeps its text and moves next to it.
+- **Alternatives:** a single front and rear axle meter (spec 8.2's axle friction use) instead of
+  four tires; a needle or ring gauge for each tire; a north-up inset with the car turning;
+  aid lights without a hold; a warning on a single slow second.
+- **Why:** per-tire bars show which end of the car lets go first, which is the point of the drills;
+  a car-up inset makes the angle between heading and travel (the slide) read directly; the hold
+  and the windows keep the HUD calm enough to read during a slide.
+- **Where:** `src/ui/hud.ts`, `src/ui/hudModel.ts` (thresholds `GRIP_HIGH`, `GRIP_LIMIT`,
+  `AID_LIGHT_HOLD_S`, `LOW_FRAME_RATE_DEFAULTS`), `src/ui/style.css`, `src/ui/strings.ts`
+  (`hud`), `src/app/session.ts`.
+- **To reverse:** each threshold is one constant in `src/ui/hudModel.ts`; the layout is the
+  `.hud-*` rules in `src/ui/style.css`.
+
 ## Blocked
 
 ### B1. Hosting for the public site
