@@ -14,6 +14,7 @@ import {
 } from './drill5Understeer';
 import { DRILLS } from './drills';
 import { buildRoadGeometry, sampleRoad } from './geometry';
+import { SNOWBANK_PROFILE } from './terrain';
 import {
   markerRoadHeading,
   TRAINING_CURVE_RADIUS,
@@ -38,9 +39,9 @@ describe('drill 5, too fast into a curve: the scenario', () => {
     expect(entry?.scoreOptions).toEqual(understeerScoreOptions());
   });
 
-  it("starts at the training area's drill 5 start: 75 km/h before the first curve, aids on and fixed", () => {
+  it("starts at the training area's drill 5 start: 72 km/h before the first curve, aids on and fixed", () => {
     expect(scenario.start).toEqual(TRAINING_STARTS.drill5);
-    expect(scenario.start.speed * 3.6).toBeCloseTo(75, 9);
+    expect(scenario.start.speed * 3.6).toBeCloseTo(72, 9);
     expect(scenario.start.station).toBeLessThan(TRAINING_STATIONS.curve1Start);
     expect(scenario.start.aids).toEqual({ abs: true, tcs: true, esc: true });
     expect(scenario.start.driverMayChangeAids).toBe(false);
@@ -73,7 +74,7 @@ describe('drill 5, too fast into a curve: the scenario', () => {
     }
   });
 
-  it('completes on the finish line past the curve, heading along the road; leaving it fails', () => {
+  it('completes on the finish line past the curve, heading along the road; a wheel on the bank fails', () => {
     const finish = marker(UNDERSTEER_FINISH_MARKER);
     expect(finish.station).toBe(
       TRAINING_STATIONS.curve1End + UNDERSTEER_CALIBRATION.finishPastCurve,
@@ -81,7 +82,12 @@ describe('drill 5, too fast into a curve: the scenario', () => {
     expect(scenario.run.timeLimit).toBe(UNDERSTEER_CALIBRATION.timeLimit);
     expect(scenario.run.endConditions).toEqual([
       { kind: 'collision', outcome: 'failed' },
-      { kind: 'leftRoad', outcome: 'failed' },
+      {
+        kind: 'leftRoad',
+        outcome: 'failed',
+        wheels: 'any',
+        edgeMargin: UNDERSTEER_CALIBRATION.bankMargin,
+      },
       {
         kind: 'crossedLine',
         marker: UNDERSTEER_FINISH_MARKER,
@@ -89,6 +95,9 @@ describe('drill 5, too fast into a curve: the scenario', () => {
         headingTolerance: UNDERSTEER_CALIBRATION.finishHeadingTolerance,
       },
     ]);
+    // A wheel fails the run where the snowbank starts to rise (the rigid bank would push a car
+    // that runs wide back onto the road, issue #133).
+    expect(UNDERSTEER_CALIBRATION.bankMargin).toBe(SNOWBANK_PROFILE.riseStart);
     // R29: the only completing condition carries a heading check (spin risk).
     expect(UNDERSTEER_CALIBRATION.finishHeadingTolerance).toBeLessThan(Math.PI / 2);
     // The line spans the whole road where it is, and the road there runs back the other way.

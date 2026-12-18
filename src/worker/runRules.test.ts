@@ -257,6 +257,39 @@ describe('ScenarioRunMonitor: end conditions', () => {
     expect(ended).toBe(21);
   });
 
+  it("leftRoad with wheels 'any' and an edge margin: one wheel that far past the edge (R42)", () => {
+    const condition: EndCondition = {
+      kind: 'leftRoad',
+      outcome: 'failed',
+      wheels: 'any',
+      edgeMargin: 0.4,
+    };
+    const half = 3.5;
+    const halfTrack = SEDAN.trackFront / 2;
+    // The car's centre of gravity on the paving, its right wheels past the edge by less than the
+    // margin, then by more: the run ends at once (the centre of gravity is still on the paving).
+    const m = monitorFor(straightScenario([condition]));
+    expect(m.check(stateAt(1, 50, -half + halfTrack - 0.35))).toBeNull();
+    expect(m.check(stateAt(2, 50, -half + halfTrack - 0.45))).toBe('leftRoad');
+    // On the left side and past the road's end alike.
+    const left = monitorFor(straightScenario([condition]));
+    expect(left.check(stateAt(1, 50, half - halfTrack + 0.45))).toBe('leftRoad');
+    const a = SEDAN.wheelbase * (1 - SEDAN.frontLoadShare);
+    const end = monitorFor(straightScenario([condition]));
+    expect(end.check(stateAt(1, 100 - a + 0.35, 0))).toBeNull();
+    expect(end.check(stateAt(2, 100 - a + 0.45, 0))).toBe('leftRoad');
+    // Without the options the same car is on the road: the rule is unchanged for older data.
+    const all = monitorFor(straightScenario([{ kind: 'leftRoad', outcome: 'failed' }]));
+    expect(all.check(stateAt(1, 50, -half + halfTrack - 0.45))).toBeNull();
+    // Every wheel past the edge but within the margin is still on the road with wheels 'all'.
+    const wide = monitorFor(
+      straightScenario([{ kind: 'leftRoad', outcome: 'failed', edgeMargin: 0.4 }]),
+    );
+    for (let k = 1; k <= 21; k++) {
+      expect(wide.check(stateAt(k, 50, -half - halfTrack - 0.35))).toBeNull();
+    }
+  });
+
   it('leftRoad: follows a car that slides across from one leg of a hairpin to the other', () => {
     // Out 50 m along world -Z, a 10 m radius half-turn to the left, 50 m back: two legs 20 m apart
     // whose 18 m wide pavings leave a 2 m gap, narrower than the car's wheelbase.

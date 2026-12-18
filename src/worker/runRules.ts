@@ -12,7 +12,10 @@
  *      `MARKER_REARM_DISTANCE` back behind it), and, with a `headingTolerance`, with the car's
  *      heading within it of the road's direction there (a car sliding over tail first does not
  *      meet it, owner-review R29);
- *    - `leftRoad`: no wheel is on any road (every wheel beyond the edges or the ends);
+ *    - `leftRoad`: no wheel is on any road (every wheel beyond the edges or the ends), or, with
+ *      `wheels: 'any'`, one wheel is on no road; with an `edgeMargin`, a wheel counts as on a road
+ *      until its centre is that far past the edge (a drill that fails on reaching the snowbank,
+ *      owner-review R42);
  *    - `collision`: the body started touching an object during the step (`CollisionEvent`).
  * 2. The run rules' time limit, counted in steps.
  *
@@ -45,7 +48,7 @@ import {
   type RoadGeometry,
 } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
-import type { EndCondition, Marker, Scenario } from '../scenarios/types';
+import type { EndCondition, LeftRoadWheels, Marker, Scenario } from '../scenarios/types';
 import type { CollisionEvent } from './world/carCollisions';
 
 /** What the run rules need besides the scenario. */
@@ -299,7 +302,7 @@ export class ScenarioRunMonitor {
         );
       }
       case 'leftRoad':
-        return !this.anyWheelOnRoad(state);
+        return this.wheelsOffRoad(state, condition.edgeMargin ?? 0, condition.wheels ?? 'all');
       case 'collision':
         return hits > 0;
     }
@@ -344,29 +347,42 @@ export class ScenarioRunMonitor {
     return crossed;
   }
 
-  /** Whether any wheel centre is on any road, in plan (see the module doc). */
-  private anyWheelOnRoad(state: Readonly<VehicleState>): boolean {
+  /**
+   * Whether the wheels are off the roads, in plan (see the module doc): every wheel (`'all'`) or
+   * at least one (`'any'`) has its centre on no road, a road's paving widened by `margin` on each
+   * side (m). False while a road is not settled (see `RoadTrack.locate`): not known to be off it,
+   * so the run does not end on a guess; the next whole-road search settles it.
+   */
+  private wheelsOffRoad(
+    state: Readonly<VehicleState>,
+    margin: number,
+    wheels: LeftRoadWheels,
+  ): boolean {
+    if (this.tracks.some((t) => !t.settled)) return false;
     const sinCar = Math.sin(state.heading);
     const cosCar = Math.cos(state.heading);
-    for (const track of this.tracks) {
-      // Not settled on this road (see `RoadTrack.locate`): not known to be off it, so the run does
-      // not end on a guess; the next whole-road search settles it.
-      if (!track.settled) return true;
-      const s = track.sample;
-      const half = s.width / 2;
-      const sinRoad = Math.sin(s.heading);
-      const cosRoad = Math.cos(s.heading);
-      for (const w of this.wheels) {
-        // Wheel offset from the centre of gravity in world plan (x, z).
-        const dx = -sinCar * w.x - cosCar * w.y;
-        const dz = -cosCar * w.x + sinCar * w.y;
+    let off = 0;
+    for (const w of this.wheels) {
+      // Wheel offset from the centre of gravity in world plan (x, z).
+      const dx = -sinCar * w.x - cosCar * w.y;
+      const dz = -cosCar * w.x + sinCar * w.y;
+      const on = this.tracks.some((track) => {
+        const s = track.sample;
+        const sinRoad = Math.sin(s.heading);
+        const cosRoad = Math.cos(s.heading);
         const station = track.station + (-sinRoad * dx - cosRoad * dz);
         const offset = track.offset + (-cosRoad * dx + sinRoad * dz);
-        if (station >= 0 && station <= track.geometry.length && Math.abs(offset) <= half) {
-          return true;
-        }
+        return (
+          station >= -margin &&
+          station <= track.geometry.length + margin &&
+          Math.abs(offset) <= s.width / 2 + margin
+        );
+      });
+      if (!on) {
+        if (wheels === 'any') return true;
+        off += 1;
       }
     }
-    return false;
+    return off === this.wheels.length;
   }
 }

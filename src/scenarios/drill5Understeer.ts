@@ -1,7 +1,7 @@
 /**
  * Drill 5, too fast into a curve (issue #41; concept, drill 5; docs/spec.md, sections 6, 8.2 and
- * 8.4): the car comes down the training area's lane-change lane on packed snow at 75 km/h, all
- * aids on and fixed, toward the first 100 m radius curve (a left-hander). The arc needs 0.44 g at
+ * 8.4): the car comes down the training area's lane-change lane on packed snow at 72 km/h, all
+ * aids on and fixed, toward the first 100 m radius curve (a left-hander). The arc needs 0.41 g at
  * that speed, above what packed snow gives (V6: 0.30 to 0.40 g, 62 to 71 km/h on 100 m), so a
  * driver who keeps the speed into the curve has the front tires slide wide (V7: the front axle
  * saturates first). The technique (Manitoba Public Insurance, skid control; ICBC Learn to Drive
@@ -14,8 +14,10 @@
  * curvature are the training area's (R31). Nothing here changes the car, its grip or its inputs.
  *
  * The run ends (owner-review R42):
- * - **failed** on a collision (the cones on the inside of the arc) or when every wheel leaves the
- *   road;
+ * - **failed** on a collision (the cones on the inside of the arc) or when any wheel reaches the
+ *   snowbank (its centre past the paved edge by `UNDERSTEER_CALIBRATION.bankMargin`): the rigid
+ *   bank would push a car that runs wide back onto the road (issue #133), so a run that reaches it
+ *   has not held the curve;
  * - **completed** when the car crosses the finish line 20 m past the end of the curve, heading
  *   along the road (within `UNDERSTEER_CALIBRATION.finishHeadingTolerance`: a car that spun and
  *   slides over the line tail first does not complete it, R29);
@@ -29,6 +31,7 @@
 import type { ScoreOptions } from '../coach/score';
 import { degreesToRadians } from '../physics/units';
 import type { DrillSource } from './drills';
+import { SNOWBANK_PROFILE } from './terrain';
 import {
   TRAINING_ROAD,
   TRAINING_STARTS,
@@ -57,6 +60,11 @@ export const UNDERSTEER_CALIBRATION = {
    * of the road; one that spun does not.
    */
   finishHeadingTolerance: degreesToRadians(45),
+  /**
+   * How far past the paved edge a wheel centre may go before the run fails, m: where the
+   * snowbank starts to rise (`SNOWBANK_PROFILE.riseStart`).
+   */
+  bankMargin: SNOWBANK_PROFILE.riseStart,
   /** Time limit of a run, s: the drill takes about 20 s from the start to the finish line. */
   timeLimit: 40,
   /** Weight of `noAddedLockInUndersteer` against 1 for `easeOffInSkid`. */
@@ -98,7 +106,7 @@ export function understeerScenario(): Scenario {
       timeLimit: c.timeLimit,
       endConditions: [
         { kind: 'collision', outcome: 'failed' },
-        { kind: 'leftRoad', outcome: 'failed' },
+        { kind: 'leftRoad', outcome: 'failed', wheels: 'any', edgeMargin: c.bankMargin },
         {
           kind: 'crossedLine',
           marker: UNDERSTEER_FINISH_MARKER,

@@ -222,7 +222,7 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
-  // At 75 km/h, 60 m before the curve: without steering the car leaves the road at the curve
+  // At 72 km/h, 60 m before the curve: without steering the car leaves the road at the curve
   // (the drill never steers for the driver), and the run ends failed, with a report.
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(60);
   await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });

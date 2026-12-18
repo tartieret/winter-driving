@@ -13,7 +13,8 @@
  *   once the grip is back it drives on at 50 km/h. It completes the drill and scores clearly
  *   higher than the classic wrong technique, keeping the throttle and winding on more lock, and
  *   higher than lifting off but winding on more lock (issue #41: "adding lock during the skid
- *   scores down").
+ *   scores down"). A driver who keeps the throttle does not hold the curve: a wheel reaches the
+ *   snowbank, which fails the run (owner-review R42).
  * - **The skid comes from entry speed alone** (W18; issue #41): the same driver, holding the
  *   speed through the curve with the same steering law, gets no front skid from 55 to 65 km/h
  *   and a front skid, front axle first, from 70 to 80 km/h (V6: packed snow holds 0.30 to
@@ -26,8 +27,13 @@
 import { describe, expect, it } from 'vitest';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
 import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
-import { UNDERSTEER_FINISH_MARKER, UNDERSTEER_ID } from '../../src/scenarios/drill5Understeer';
-import { buildRoadGeometry, stationAt } from '../../src/scenarios/geometry';
+import {
+  UNDERSTEER_CALIBRATION,
+  UNDERSTEER_FINISH_MARKER,
+  UNDERSTEER_ID,
+} from '../../src/scenarios/drill5Understeer';
+import { SEDAN } from '../../src/physics/vehicles/sedan';
+import { buildRoadGeometry, sampleRoad, stationAt } from '../../src/scenarios/geometry';
 import { TRAINING_STATIONS } from '../../src/scenarios/trainingArea';
 import type { Scenario } from '../../src/scenarios/types';
 import {
@@ -136,13 +142,50 @@ function atSpeed(speed: number): DrillEntry {
   return { ...drill, scenario: changed };
 }
 
+/** Plan offsets of the wheel centres from the centre of gravity (x forward, y left), m. */
+const WHEELS = (() => {
+  const a = SEDAN.wheelbase * (1 - SEDAN.frontLoadShare);
+  const b = SEDAN.wheelbase * SEDAN.frontLoadShare;
+  return [
+    { x: a, y: SEDAN.trackFront / 2 },
+    { x: a, y: -SEDAN.trackFront / 2 },
+    { x: -b, y: SEDAN.trackRear / 2 },
+    { x: -b, y: -SEDAN.trackRear / 2 },
+  ];
+})();
+
+/**
+ * Furthest any wheel centre went past the paved edge during the run, m (negative: it stayed on the
+ * paving), measured as the run rules measure it (src/worker/runRules.ts), but with the road
+ * located at each wheel.
+ */
+function wheelPastEdge(run: RecordedDrillRun): number {
+  let worst = -Infinity;
+  let hint = scenario.start.station;
+  for (const state of run.states) {
+    const sin = Math.sin(state.heading);
+    const cos = Math.cos(state.heading);
+    for (const w of WHEELS) {
+      const point = {
+        x: state.position.x - sin * w.x - cos * w.y,
+        z: state.position.z - cos * w.x + sin * w.y,
+      };
+      const at = stationAt(geometry, point, hint, 10);
+      const past = Math.abs(at.offset) - sampleRoad(geometry, at.station).width / 2;
+      if (past > worst) worst = past;
+    }
+    hint = stationAt(geometry, state.position, hint, 10).station;
+  }
+  return worst;
+}
+
 function print(name: string, run: RecordedDrillRun): void {
   const s = run.score;
   const parts = s.components.map((c) => `${c.id} ${c.points.toFixed(1)}/${c.weight}`);
   const checks = s.techniqueChecks.map((c) => `${c.id} ${c.score.toFixed(2)}`);
   const wide = Math.max(...run.states.map((x) => -stationAt(geometry, x.position).offset));
   process.stdout.write(
-    `drill 5, ${name}: ${s.total.toFixed(1)} (${run.result.outcome}, ${run.result.reason}, ${s.skids.length} skid(s), up to ${wide.toFixed(1)} m wide of the centreline)\n  ${parts.join(', ')}\n  ${checks.join(', ')}\n`,
+    `drill 5, ${name}: ${s.total.toFixed(1)} (${run.result.outcome}, ${run.result.reason}, ${s.skids.length} skid(s), up to ${wide.toFixed(1)} m wide of the centreline, a wheel ${wheelPastEdge(run).toFixed(2)} m past the edge)\n  ${parts.join(', ')}\n  ${checks.join(', ')}\n`,
   );
 }
 
@@ -180,6 +223,18 @@ describe('drill 5, too fast into a curve, scored on recorded runs of the model',
     );
     expect(correct.score.total).toBeGreaterThan(90);
 
+    // Keeping the throttle, with or without added lock, does not hold the curve: a wheel reaches
+    // the snowbank and the run fails there (the rigid bank would otherwise push the car back onto
+    // the road, issue #133). Lifting off keeps every wheel off the bank.
+    for (const run of [wrong, keepThrottle]) {
+      expect(run.result.outcome).toBe('failed');
+      expect(run.result.reason).toBe('leftRoad');
+    }
+    for (const run of [correct, liftAddLock]) {
+      expect(run.result.outcome).toBe('completed');
+      expect(wheelPastEdge(run)).toBeLessThan(UNDERSTEER_CALIBRATION.bankMargin);
+    }
+
     // The classic mistake loses both checks and the reaction time, by more than the whole outcome
     // component: technique, not survival, ranks the runs.
     expect(check(wrong, 'noAddedLockInUndersteer')).toBeLessThan(1);
@@ -202,8 +257,9 @@ describe('drill 5, too fast into a curve, scored on recorded runs of the model',
       expect(skidOnsets(run), `${kmh} km/h`).toEqual([]);
       expect(saturates(run, 'front', 0.95), `${kmh} km/h`).toBe(-1);
       expect(run.result.outcome).toBe('completed');
+      expect(wheelPastEdge(run), `${kmh} km/h`).toBeLessThan(UNDERSTEER_CALIBRATION.bankMargin);
     }
-    for (const kmh of [70, 75, 80]) {
+    for (const kmh of [70, 72, 75, 80]) {
       const run = await runRecordedDrill(atSpeed(kmh / 3.6), driver(NO_REACTION, kmh / 3.6));
       const first = skidOnsets(run)[0];
       expect(first?.kind === 'skidOnset' && first.type, `${kmh} km/h`).toBe('front');
@@ -222,6 +278,8 @@ describe('drill 5, too fast into a curve, scored on recorded runs of the model',
       print(`keep the throttle, add lock, ${delay} s`, wrong);
       expect(skidOnsets(correct).length).toBeGreaterThan(0);
       expect(correct.result.outcome).toBe('completed');
+      expect(wheelPastEdge(correct)).toBeLessThan(UNDERSTEER_CALIBRATION.bankMargin);
+      expect(wrong.result.outcome).toBe('failed');
       expect(check(correct, 'noAddedLockInUndersteer')).toBe(1);
       expect(check(correct, 'easeOffInSkid')).toBe(1);
       expect(correct.score.total - wrong.score.total).toBeGreaterThan(20);

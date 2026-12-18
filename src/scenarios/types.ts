@@ -260,10 +260,30 @@ export interface CrossedLineCondition {
   headingTolerance?: number;
 }
 
-/** Every wheel is beyond the road edges. */
+/** Which wheels a `leftRoad` condition waits for. */
+export type LeftRoadWheels = 'all' | 'any';
+export const LEFT_ROAD_WHEELS = ['all', 'any'] as const satisfies readonly LeftRoadWheels[];
+
+/**
+ * The wheels are beyond the road edges: every wheel (the default), or, with `wheels: 'any'`, at
+ * least one. A wheel is beyond an edge when its centre, in plan, is more than `edgeMargin` past it
+ * (or past a road end). Both fields are optional and absent means the original rule (every wheel,
+ * at the edge), so older scenario data reads the same.
+ */
 export interface LeftRoadCondition {
   kind: 'leftRoad';
   outcome: RunOutcome;
+  /**
+   * Optional: `'any'` meets the condition as soon as one wheel is off every road, for a drill
+   * where reaching the snowbank already means the car did not hold the road (owner-review R42).
+   * Absent: `'all'`.
+   */
+  wheels?: LeftRoadWheels;
+  /**
+   * Optional distance beyond the paved edge a wheel centre must pass to count as off the road, m,
+   * 0 or more (at most `SCENARIO_LIMITS.maxEdgeMargin`). Absent: 0.
+   */
+  edgeMargin?: number;
 }
 
 /** The body touched a static collider (spec 6.3: `VehicleState.collision`). */

@@ -10,6 +10,8 @@ import type { AidSwitches, SurfaceId, Vec3 } from '../physics/types';
 import { SURFACE_IDS } from '../physics/types';
 import type {
   EndCondition,
+  LeftRoadCondition,
+  LeftRoadWheels,
   Marker,
   Road,
   RoadSegment,
@@ -29,6 +31,7 @@ import type {
 } from './types';
 import {
   END_CONDITION_KINDS,
+  LEFT_ROAD_WHEELS,
   OBJECT_KINDS,
   RUN_OUTCOMES,
   SCENARIO_FORMAT_VERSION,
@@ -69,6 +72,8 @@ export const SCENARIO_LIMITS = {
   maxTimeLimit: 3600,
   /** Longest stopped-condition hold time, s (sanity). */
   maxHoldTime: 60,
+  /** Largest `leftRoad` edge margin, m (sanity: past the snowbank's top). */
+  maxEdgeMargin: 10,
   /** Highest snowbank, m (sanity). */
   maxSnowbankHeight: 5,
   /** Furthest the terrain reaches beyond a road edge, m (sanity). */
@@ -660,7 +665,11 @@ function readEndCondition(
     value,
     path,
     ['kind', 'outcome', ...extra],
-    kind === 'crossedLine' ? ['headingTolerance'] : [],
+    kind === 'crossedLine'
+      ? ['headingTolerance']
+      : kind === 'leftRoad'
+        ? ['wheels', 'edgeMargin']
+        : [],
   );
   const outcome = c.oneOf<RunOutcome>(d?.outcome, join(path, 'outcome'), RUN_OUTCOMES);
   switch (kind) {
@@ -695,7 +704,24 @@ function readEndCondition(
       );
       return { kind, marker, outcome, headingTolerance };
     }
-    case 'leftRoad':
+    case 'leftRoad': {
+      const condition: LeftRoadCondition = { kind, outcome };
+      if (d !== null && d.wheels !== undefined)
+        condition.wheels = c.oneOf<LeftRoadWheels>(
+          d.wheels,
+          join(path, 'wheels'),
+          LEFT_ROAD_WHEELS,
+        );
+      if (d !== null && d.edgeMargin !== undefined)
+        condition.edgeMargin = c.number(
+          d.edgeMargin,
+          join(path, 'edgeMargin'),
+          0,
+          SCENARIO_LIMITS.maxEdgeMargin,
+          ' m',
+        );
+      return condition;
+    }
     case 'collision':
       return { kind, outcome };
   }

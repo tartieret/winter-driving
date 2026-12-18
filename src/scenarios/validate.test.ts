@@ -424,6 +424,47 @@ describe('validateScenario: invalid data', () => {
     );
   });
 
+  it("accepts wheels 'any' and an edge margin on leftRoad only (R42)", () => {
+    const ok = validateScenario(
+      tinyWith((d) => {
+        d.run.endConditions[2].wheels = 'any';
+        d.run.endConditions[2].edgeMargin = 0.4;
+      }),
+    );
+    expect(ok.ok && ok.scenario.run.endConditions[2]).toEqual({
+      kind: 'leftRoad',
+      outcome: 'failed',
+      wheels: 'any',
+      edgeMargin: 0.4,
+    });
+    // Absent stays absent: old data reads the same.
+    const plain = validateScenario(tinyScenario);
+    expect(plain.ok && plain.scenario.run.endConditions[2]).toEqual({
+      kind: 'leftRoad',
+      outcome: 'failed',
+    });
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[2].wheels = 'some')),
+      'run.endConditions[2].wheels',
+      'must be one of',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[2].edgeMargin = -0.1)),
+      'run.endConditions[2].edgeMargin',
+      'between 0 and 10',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[2].edgeMargin = 11)),
+      'run.endConditions[2].edgeMargin',
+      'between 0 and 10',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[3].wheels = 'any')),
+      'run.endConditions[3].wheels',
+      'unknown key',
+    );
+  });
+
   it('rejects an oversized list', () => {
     const errors = errorsOf(
       tinyWith(
