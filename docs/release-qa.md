@@ -16,6 +16,16 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Post-run screen (issue #48, R46).** On `/`, Drills, at 1280x800 and 1920x1080 (and a laptop
+  at 1366x768), run drills 1, 2 and 5 with the keyboard, once well and once badly (drill 5: no
+  steering, off the bank). Check that the screen comes up right after each run, that the outcome,
+  score, events and coaching lines agree with what happened on the road, that drill 1 shows both
+  stops side by side, that the coaching is readable without scrolling at 1280x800, that Tab
+  goes from Retry to Drill list (Replay is disabled and skipped), that R and Esc work, that Retry
+  feels instant, and that the drill list then shows the end-of-session message with working ICBC
+  and DriveBC links. Repeat once in mph. Why: the tests check that the screen shows and retries in
+  under 1 s; whether it reads clearly and helps a driver fix the next run needs a person.
+
 - **Drill 5, too fast into a curve (issue #41, PR #132, R42).** On `/`, Drills, Drill 5, with the
   keyboard and then a gamepad, in Chrome and Firefox: keep the throttle into the curve and check
   that the front of the car visibly slides wide (the nose points into the curve, the car goes

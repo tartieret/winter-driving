@@ -506,20 +506,24 @@ body.scene-mode #app {
 }
 
 /* Disclaimer links, desktop-only notice and "clear my data" (issue #32). */
-.menu-links {
+.menu-links,
+.end-of-session-links {
   padding-left: 1.25rem;
 }
 
-.menu-links li {
+.menu-links li,
+.end-of-session-links li {
   margin-bottom: 0.6rem;
 }
 
-.menu-links a {
+.menu-links a,
+.end-of-session-links a {
   color: #8cc4ff;
   font-weight: 600;
 }
 
-.menu-links a:focus-visible {
+.menu-links a:focus-visible,
+.end-of-session-links a:focus-visible {
   outline: 3px solid #f2b705;
   outline-offset: 2px;
 }
@@ -656,4 +660,155 @@ body.scene-mode #app {
 
 .scene-view.mouse-steering {
   cursor: crosshair;
+}
+
+/* Post-run screen after a drill (src/ui/postRun.ts; issue #48, owner review R46). */
+.menu.post-run > * {
+  max-width: 60rem;
+}
+
+.post-run-result {
+  margin: 0.25rem 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.post-run[data-outcome='completed'] .post-run-result {
+  color: #8fd694;
+}
+
+.post-run[data-outcome='failed'] .post-run-result {
+  color: #f2b705;
+}
+
+.post-run-score {
+  /* Top and bottom only: the sides stay auto, centring it as every child of the menu. */
+  margin-top: 0.5rem;
+  margin-bottom: 0;
+  font-size: 1.8rem;
+  font-weight: 700;
+}
+
+.post-run .menu-notes p {
+  margin: 0.25rem 0;
+}
+
+.post-run .menu-back-inline {
+  background: transparent;
+  border: 1px solid rgb(255 255 255 / 50%);
+}
+
+.post-run-replay-note {
+  align-self: center;
+}
+
+.post-run-replay-note[hidden] {
+  display: none;
+}
+
+.post-run-body {
+  display: grid;
+  gap: 0 2rem;
+}
+
+@media (min-width: 70rem) {
+  .post-run-body {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.post-run-section h3 {
+  margin: 1rem 0 0.5rem;
+}
+
+.post-run-section h4 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.post-run-lines,
+.post-run-event-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.post-run-line {
+  margin-bottom: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-left: 4px solid rgb(255 255 255 / 40%);
+  background: rgb(255 255 255 / 6%);
+}
+
+.post-run-line.tone-fix {
+  border-left-color: #f2b705;
+}
+
+.post-run-line.tone-good {
+  border-left-color: #8fd694;
+}
+
+.post-run-tone {
+  display: block;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.post-run-event {
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+
+.post-run-time {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0.85;
+}
+
+.post-run-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.post-run-table th,
+.post-run-table td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid rgb(255 255 255 / 15%);
+  text-align: left;
+  font-weight: normal;
+}
+
+.post-run-table thead th {
+  font-weight: 600;
+}
+
+.post-run-table thead th::first-letter {
+  text-transform: uppercase;
+}
+
+.post-run-table .post-run-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-run-sub th {
+  padding-left: 1.5rem;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+.end-of-session {
+  box-sizing: border-box;
+  margin-top: 1.5rem;
+  padding: 0.5rem 1rem;
+  border-left: 4px solid #2f7de1;
+  background: rgb(47 125 225 / 15%);
+}
+
+.end-of-session[hidden] {
+  display: none;
 }

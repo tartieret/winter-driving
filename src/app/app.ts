@@ -10,7 +10,13 @@
  *   #34), stored through `src/ui/storage.ts` and applied at once;
  * - **controls** (from settings): mouse steering and the key bindings (issue #27, owner review
  *   R37), stored and applied the same way;
- * - **driving** (and **ended**, after the recording limit): the road, the HUD;
+ * - **driving** (and **ended**, once a run reached its end): the road, the HUD;
+ * - **postRun** (issue #48, owner review R46): after a drill, its result (`src/ui/postRun.ts`):
+ *   outcome, score and its parts, the key events with their times, the coaching lines, and Retry
+ *   (also R), Replay (disabled until #49) and Drill list (also Esc). Leaving it for the drill list
+ *   shows the end-of-session message there, with its official links. It replaces the drill-end
+ *   notice, which stays only while the result is computed or if it cannot be (W10); free drive
+ *   never gets it (no score; its resets keep their notice);
  * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu;
  * - **about**: the disclaimer (spec 13; issue #32, owner review R35), shown first on a first launch
  *   until acknowledged, then reachable from home's "About and safety".
@@ -24,7 +30,6 @@
  * (a count) and `data-reset-reason`, and a drill's part as `data-drill-part` and its score, once
  * it is over, as `data-drill-score` (0 to 100, rounded) and `data-drill-outcome`, for the
  * Playwright tests (tests/e2e/app.spec.ts, tests/e2e/highway.spec.ts, tests/e2e/drills.spec.ts).
- * The post-run screen (#48) will show the drill's result (`DriveSession.drillResult`).
  */
 
 import { browserIsTouchOnly } from '../ui/device';
@@ -42,8 +47,10 @@ import {
   el,
   type MenuId,
 } from '../ui/menus';
+import { buildEndOfSession, buildPostRun, postRunView } from '../ui/postRun';
 import { STRINGS } from '../ui/strings';
-import { DRILLS, type DrillRegistry } from '../scenarios/drills';
+import { DRILLS, type DrillEntry, type DrillRegistry } from '../scenarios/drills';
+import type { DrillResult } from '../coach/drillResult';
 import { drillSlots } from './drills';
 import { FREE_DRIVE_CHOICES, freeDriveChoice, type FreeDriveChoiceId } from './freeDrive';
 import { DriveSession, NoWebglError } from './session';
@@ -109,6 +116,10 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     >,
   );
   const pause = buildPause();
+  const postRun = buildPostRun();
+  const endOfSession = buildEndOfSession();
+  endOfSession.hidden = true;
+  drillScreen.back.before(endOfSession);
   const about = buildAbout();
   const settingsScreen = buildSettings({
     quality: (quality) => updateSettings({ ...settings, quality }),
@@ -140,6 +151,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     controls: controlsScreen.root,
     pause: pause.root,
     about: about.root,
+    postRun: postRun.root,
   };
   layer.append(...Object.values(menus));
   if (storage.status().settingsAndScores === 'session')
@@ -153,6 +165,10 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   let ready = false;
   /** Free drive's resets to a safe point so far (`data-resets`). */
   let resets = 0;
+  /** The drill being driven, or null (free drive). */
+  let drill: DrillEntry | null = null;
+  /** The result of the drill just over, while the post-run screen may show it. */
+  let result: DrillResult | null = null;
 
   const startButtons = (): HTMLButtonElement[] => [freeDrive.start, ...drillScreen.starts.values()];
 
@@ -260,7 +276,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
 
   /**
    * The last drill run's outcome and score on `#app` (`data-run-outcome`, `data-run-score`), for
-   * the Playwright tests until the post-run screen (#48) shows them.
+   * the Playwright tests (the post-run screen shows them to the driver).
    */
   const clearRunReport = (): void => {
     delete host.dataset['runOutcome'];
@@ -270,18 +286,44 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   // Driving.
   freeDrive.start.addEventListener('click', () => {
     if (!session || !ready) return;
+    drill = null;
+    result = null;
     session.drive(freeDriveChoice(freeDrive.surface()).scenario());
     show('driving');
   });
   for (const [id, start] of drillScreen.starts) {
     start.addEventListener('click', () => {
-      const drill = drills.get(id);
-      if (!session || !ready || !drill) return;
+      const entry = drills.get(id);
+      if (!session || !ready || !entry) return;
       clearRunReport();
-      session.driveDrill(drill);
+      drill = entry;
+      result = null;
+      session.driveDrill(entry);
       show('driving');
     });
   }
+
+  /** Shows the post-run screen of the drill just over. */
+  const showPostRun = (): void => {
+    if (drill === null || result === null) return;
+    postRun.show(
+      postRunView({
+        drillTitle: STRINGS.drills.planned[drill.titleKey],
+        partIds: drill.parts.map((p) => p.id),
+        result,
+        speedUnit: settings.speedUnit,
+      }),
+    );
+    show('postRun');
+  };
+  /** From the post-run screen to the drill list, with the end-of-session message. */
+  const leavePostRun = (): void => {
+    session?.pause();
+    endOfSession.hidden = false;
+    show('drills');
+  };
+  postRun.retry.addEventListener('click', () => restart());
+  postRun.drillList.addEventListener('click', leavePostRun);
 
   const openPause = (): void => {
     session?.pause();
@@ -290,10 +332,12 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   const resume = (): void => {
     if (!session) return;
     session.resume();
-    show(session.runEnded ? 'ended' : 'driving');
+    if (session.runEnded && result !== null) showPostRun();
+    else show(session.runEnded ? 'ended' : 'driving');
   };
   const restart = (): void => {
     clearRunReport();
+    result = null;
     session?.restart();
     show('driving');
   };
@@ -315,6 +359,9 @@ function startShell(host: HTMLElement, options: AppOptions): void {
         if (session) host.dataset['camera'] = session.cameraMode;
       } else if (event.code === 'Escape') openPause();
       else return;
+    } else if (s === 'postRun' && (event.code === 'KeyR' || event.code === 'Escape')) {
+      if (event.code === 'KeyR') restart();
+      else leavePostRun();
     } else if (event.code === 'Escape') {
       if (s === 'pause') resume();
       else if (s === 'settings') show(settingsReturn);
@@ -355,9 +402,12 @@ function startShell(host: HTMLElement, options: AppOptions): void {
           delete host.dataset['drillScore'];
           delete host.dataset['drillOutcome'];
         },
-        onDrillResult: (result) => {
-          host.dataset['drillScore'] = String(Math.round(result.total));
-          host.dataset['drillOutcome'] = result.outcome;
+        onDrillResult: (drillResult) => {
+          host.dataset['drillScore'] = String(Math.round(drillResult.total));
+          host.dataset['drillOutcome'] = drillResult.outcome;
+          result = drillResult;
+          // Over the road at the run's end; behind the pause menu it waits for Resume.
+          if (screenValue === 'ended') showPostRun();
         },
       },
       settings,

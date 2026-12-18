@@ -11,9 +11,11 @@
  * Pure data, no DOM: safe to import from any module.
  */
 
+import type { ScoreComponentId } from '../coach/score';
 import type { KeyboardAction } from '../input/bindings';
 import type { CameraMode } from '../render/cameras';
 import type { QualityPresetId } from '../render/quality';
+import type { TechniqueCheckId } from '../scenarios/types';
 import type { SpeedUnit } from './units';
 
 /** Why the app stopped: a key of `STRINGS.common.errors`. */
@@ -327,7 +329,10 @@ export const STRINGS = {
     mouseCentre: 'Mouse steering: the centre mark is straight ahead, the end marks full lock.',
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
-    /** A drill run reached its end (src/app/session.ts); the post-run screen (#48) follows it. */
+    /**
+     * A drill run reached its end (src/app/session.ts): shown while its result is computed, then
+     * replaced by the post-run screen (src/ui/postRun.ts), or alone if no result can be built.
+     */
     drillEnded: 'The run is over. Press R to try again.',
     /**
      * Shown while free drive puts the car back on the road (src/app/session.ts), by why the run
@@ -363,6 +368,129 @@ export const STRINGS = {
      */
     stoppingDistances: (stops: readonly { name: string; metres: number }[]): string =>
       `Stopping distance: ${stops.map((s) => `${s.name} ${Math.round(s.metres)} m`).join(', ')}.`,
+  },
+
+  /**
+   * The post-run screen after a drill (src/ui/postRun.ts; issue #48, owner-review R46). Plain
+   * statements of what happened, not coaching: the coaching lines it shows come from
+   * `coach` below, where each cites its source.
+   */
+  postRun: {
+    /** Heading: the drill's title. */
+    title: (drill: string): string => `${drill}: results`,
+    outcome: {
+      completed: 'Completed.',
+      /** A failed run, by why it ended (`RunEndReason`). */
+      failed: {
+        stopped: 'Not completed: the car stopped before the drill was done.',
+        crossedLine: 'Not completed: the car crossed a line the drill does not allow.',
+        leftRoad: 'Not completed: the car left the road.',
+        collision: 'Not completed: the car hit an obstacle.',
+        timeLimit: 'Not completed: the time ran out.',
+        recordLimit: 'Not completed: the run reached the 10 minute recording limit.',
+      },
+      /** A drill of several parts that ended before its last part. */
+      partsNotRun: (run: number, total: number): string =>
+        `${run} of ${total} parts driven: a part not driven scores 0.`,
+    },
+    score: (points: number): string => `Score: ${Math.round(points)} / 100`,
+    /** The score's table (spec 8.4). */
+    scoreTitle: 'Score breakdown',
+    scoreCaption: 'Points earned out of the points available for each part of the score.',
+    /** Column heading of a drill of one part. */
+    pointsColumn: 'Points',
+    /** First column heading. */
+    componentColumn: 'Measure',
+    components: {
+      technique: 'Correct technique',
+      prevention: 'Prevention (speed)',
+      reactionTime: 'Reaction time',
+      smoothness: 'Smoothness',
+      overcorrection: 'Overcorrection',
+      outcome: 'Outcome',
+    } satisfies Readonly<Record<ScoreComponentId, string>>,
+    /** The technique checks under "Correct technique", by `TechniqueCheckId`. */
+    checks: {
+      progressiveBraking: 'Progressive braking',
+      gentleThrottle: 'Gentle on the accelerator',
+      pressAndHoldWithAbs: 'Press and hold with ABS',
+      noAbsPumping: 'No pumping with ABS',
+      steerAroundObstacle: 'Steer around the obstacle',
+      releaseLockedBrakesToSteer: 'Ease off locked brakes to steer',
+      easeOffInSkid: 'Ease off in the skid',
+      noAddedLockInUndersteer: 'No added steering in understeer',
+      brakeReleasedInRearSkid: 'Brake released in a rear skid',
+      steerTowardIntendedPath: 'Steer where you want to go',
+      straightenAsCarRecovers: 'Straighten as the car recovers',
+    } satisfies Readonly<Record<TechniqueCheckId, string>>,
+    /** A component's or a part's points out of what it could earn. */
+    points: (points: number, weight: number): string => `${points.toFixed(1)} / ${weight}`,
+    /** A technique check's share earned. */
+    checkShare: (share: number): string => `${Math.round(share * 100)} %`,
+    /** The row of each part's total, in a drill of several parts. */
+    partTotal: 'Part total',
+    notRun: 'not driven',
+    /** In a drill of several parts: how the drill's score comes from them. */
+    meanOfParts: 'The drill score is the mean of its parts.',
+    /** The drill capped the total of a failed run (owner-review R40). */
+    capped: (cap: number, uncapped: number): string =>
+      `A failed run scores at most ${Math.round(cap)}: this run would have scored ${Math.round(uncapped)}.`,
+    /** The stops of the drill, side by side. */
+    stopsTitle: 'Stops',
+    speedAtBraking: 'Speed at braking',
+    stoppingDistance: 'Stopping distance',
+    referenceDistance: 'Distance this drill allows',
+    /** Column heading of the stops of a drill of one part. */
+    thisRun: 'This run',
+    speed: (value: number, unit: string): string => `${Math.round(value)} ${unit}`,
+    metres: (value: number): string => `${Math.round(value)} m`,
+    noStop: 'no stop',
+    /** The coach events of the run (spec 8.2), with their times. */
+    eventsTitle: 'What happened, and when',
+    eventsPart: (part: string): string => `Part: ${part}`,
+    noEvents: 'No skid or other event in this run.',
+    time: (seconds: number): string => `${seconds.toFixed(1)} s`,
+    moreEvents: (count: number): string => `and ${count} more`,
+    events: {
+      frontSkid: 'Front skid: the front tires slid and the car went straighter than steered.',
+      rearSkid: 'Rear skid: the rear of the car slid out.',
+      reactionCorrect: (after: number, what: string): string =>
+        `Your reaction after ${after.toFixed(1)} s (${what}): matches the drill's technique.`,
+      reactionWrong: (after: number, what: string): string =>
+        `Your first reaction after ${after.toFixed(1)} s (${what}): not the drill's technique.`,
+      recovered: (after: number): string =>
+        `Back in control, ${after.toFixed(1)} s after the skid began.`,
+      overcorrection: 'Skid the other way: an overcorrection.',
+      pumping: 'Brake let off and pressed again during the ABS stop.',
+      hit: 'The car hit an obstacle.',
+      end: {
+        completed: 'End of the run: completed.',
+        failed: 'End of the run: not completed.',
+      },
+    },
+    /** The input changes of a reaction, as a short list ("eased off the brake, steered left"). */
+    inputs: {
+      steerLeft: 'steered left',
+      steerRight: 'steered right',
+      brakeOn: 'braked',
+      brakeOff: 'eased off the brake',
+      throttleOn: 'accelerated',
+      throttleOff: 'eased off the accelerator',
+      none: 'no input change',
+    },
+    /** The coaching lines (from `coach`, each with its source). */
+    coachingTitle: 'Coaching',
+    tones: {
+      info: 'What happened',
+      fix: 'To work on',
+      good: 'Well done',
+    },
+    retry: 'Retry',
+    replay: 'Replay',
+    /** Shown next to the replay button until replay is available (issue #49). */
+    replaySoon: 'Replay comes in a later version.',
+    drillList: 'Drill list',
+    keys: 'R: retry. Esc: drill list.',
   },
 
   cameras: {
