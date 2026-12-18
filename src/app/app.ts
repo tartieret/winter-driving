@@ -19,8 +19,10 @@
  *
  * The screen shows on `#app` as `data-screen`, the start-up state as `data-boot` (`loading`,
  * `ready`), the camera as `data-camera`, and free drive's resets to a safe point as `data-resets`
- * (a count) and `data-reset-reason`, for the Playwright tests (tests/e2e/app.spec.ts,
- * tests/e2e/highway.spec.ts).
+ * (a count) and `data-reset-reason`, and a drill's part as `data-drill-part` and its score, once
+ * it is over, as `data-drill-score` (0 to 100, rounded) and `data-drill-outcome`, for the
+ * Playwright tests (tests/e2e/app.spec.ts, tests/e2e/highway.spec.ts, tests/e2e/drills.spec.ts).
+ * The post-run screen (#48) will show the drill's result (`DriveSession.drillResult`).
  */
 
 import { browserIsTouchOnly } from '../ui/device';
@@ -235,7 +237,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     start.addEventListener('click', () => {
       const drill = drills.get(id);
       if (!session || !ready || !drill) return;
-      session.drive(drill.scenario);
+      session.driveDrill(drill);
       show('driving');
     });
   }
@@ -300,6 +302,15 @@ function startShell(host: HTMLElement, options: AppOptions): void {
           host.dataset['resetReason'] = reason;
         },
         onError: (reason) => fail(STRINGS.common.errors[reason], 'error'),
+        onDrillPart: (partId) => {
+          host.dataset['drillPart'] = partId;
+          delete host.dataset['drillScore'];
+          delete host.dataset['drillOutcome'];
+        },
+        onDrillResult: (result) => {
+          host.dataset['drillScore'] = String(Math.round(result.total));
+          host.dataset['drillOutcome'] = result.outcome;
+        },
       },
       settings,
     );

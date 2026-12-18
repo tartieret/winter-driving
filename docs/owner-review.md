@@ -1664,6 +1664,59 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** each level, threshold and tone is a named constant in `src/feedback/cues.ts` or
   `MIX` in `src/feedback/audio.ts`; the defaults are in `defaultSettings`.
 
+### R38. Drill 1, feel the grip: two parts, end conditions, scoring and calibration
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #37 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Two parts, one drill.** The drill is the same stop twice: first on the dry strip, then on
+    the packed snow lane beside it, each from 50 km/h, 60 m before its stop line, aids on and
+    fixed (R31's `drill1Dry` and `drill1Snow` starts). The driver keeps the speed and brakes at the
+    line. When the dry part completes, the picture holds for 1.5 s with "Now the same stop on
+    packed snow, from the same speed.", then the car starts the snow part. A failed part ends the
+    drill. R (or Restart) starts the drill again from the dry part. Drills can now list parts
+    (`DrillPart` in `src/scenarios/drills.ts`); a drill without parts is one run, as before.
+  - **End conditions (each part):** completed once the car has stopped (under 0.2 m/s for 1 s);
+    failed on leaving the road (a car that never brakes runs off the end of the pad's lanes) or a
+    collision; failed at 30 s.
+  - **Score:** each part is scored as its own run (spec 8.4, W12 weights unchanged), and the
+    drill's score is the mean of the two parts, a part not run counting 0 (so a drill that stops
+    after a failed dry part never scores as passed).
+  - **Prevention:** safe speed 50 km/h (the drill's speed) from the start to the stop line, so
+    speeding up to the line costs points (the comparison is from the same speed).
+  - **Technique:** progressive braking only (R2). Gentle throttle, which R2 also lists for drill 1,
+    is left out: the car starts at speed, so a driver who never touches the throttle would score 0
+    on it, and TCS hides a floored pedal (issue #115, item 2).
+  - **Locked wheel, for this drill:** a wheel turning at a tenth of the road speed or less (slip
+    ratio -0.9 or below), as the braking validation reads a lock, instead of the default -0.5
+    (R30). With ABS on, the snow stop lets the slip ratio reach about -0.55 below 7 m/s, so the
+    default read a correct ABS stop as up to a quarter locked. With ABS on, the check now in effect
+    rewards braking at all; it would judge real locks if the drill ever ran with ABS off.
+  - **Reference stopping distance (outcome):** 12 m on dry (V1's upper bound, 48 m from
+    100 km/h, at 50 km/h) and 33 m on snow (V2's upper bound).
+  - **Shown:** nothing new on screen yet beyond the notices: the post-run screen (#48) will show
+    both stopping distances side by side and the score, from `DriveSession.drillResult`. The drill
+    ends with "Drill over. Press R to drive it again, or Esc for the menu." (the shell said
+    "recording limit" for any drill end before).
+  - **Not measured:** the four-second following distance the drill teaches (issue #115, item 4:
+    the scenario format has no field for it). The drill's brief says it (R34).
+- **Alternatives:** two separate drills (dry, snow), which loses the side-by-side comparison; one
+  run with both stops (the pad is too short to stop, turn back and reach 50 km/h again on the
+  snow lane); the default lock threshold (penalises ABS at work); counting only the parts run in
+  the mean (a failed first part could score as well as a passed drill).
+- **Why:** the concept's drill 1 is "same speed, same stop, on dry then packed snow"; two parts
+  of one scenario keep the comparison in one drill with the start states R31 already set, and
+  nothing acts on the car during a run (a part starts as a reset does). Scored through the model
+  (`tests/validation/drill1FeelTheGrip.test.ts`): the stopping distances the drill reports are
+  within 2 % of the validation stops from the same speed, and keeping the speed and braking firmly
+  scores about 100 against about 70 for speeding up to the line and stabbing at the brake.
+- **Where:** `src/scenarios/drill1FeelTheGrip.ts`, `src/scenarios/drills.ts` (parts, scoring
+  options), `src/coach/drillResult.ts`, `src/coach/score.ts` (`stoppingSpeed`),
+  `src/app/session.ts` (`driveDrill`), `STRINGS.drillRun`.
+- **To reverse:** the constants and the scoring options in `src/scenarios/drill1FeelTheGrip.ts`;
+  the mean of the parts in `drillResult` (`src/coach/drillResult.ts`).
+
 ## Blocked
 
 ### B1. Hosting for the public site

@@ -16,6 +16,16 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Drill 1, feel the grip (#37, R38).** On `/`, open Drills and start "Feel the grip", with the
+  keyboard and with a gamepad. Keep about 50 km/h, brake at the painted line beside the cones and
+  hold the brake to a stop; after the notice, do the same on the snow lane. Check that the stop
+  line and its cones are easy to find at 50 km/h, that the snow lane is clearly the one beside the
+  dry strip, that the 1.5 s pause between the parts is long enough to read the notice and see
+  where the car stopped, and that the snow stop feels clearly longer. Try R during the pause and
+  after the end: the drill starts again on the dry strip. Why: the tests check the distances, the
+  scores and that a scripted keyboard driver completes the drill, not whether a driver can see
+  where to brake or feels the difference.
+
 - **Training area (#36, R31).** On `/`, open Free drive, choose "Training area" and drive one
   lap with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the
   dry strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad

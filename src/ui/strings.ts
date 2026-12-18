@@ -244,6 +244,22 @@ export const STRINGS = {
     },
   },
 
+  /**
+   * A drill run's notices in the app shell (src/app/session.ts; owner-review R38). Plain
+   * statements of what happens, not coaching.
+   */
+  drillRun: {
+    /** Shown while a drill of several parts moves on to its next part, by that part's id. */
+    nextPart: {
+      // Drill 1 (src/scenarios/drill1FeelTheGrip.ts): the same stop on packed snow.
+      snow: 'Now the same stop on packed snow, from the same speed.',
+    } as Readonly<Record<string, string>>,
+    /** For a next part with no line of its own. */
+    nextPartOther: 'Next part of the drill.',
+    /** Shown when a drill run is over. */
+    ended: 'Drill over. Press R to drive it again, or Esc for the menu.',
+  },
+
   cameras: {
     driver: 'Driver',
     chase: 'Chase',

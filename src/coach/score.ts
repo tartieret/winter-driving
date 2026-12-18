@@ -214,6 +214,11 @@ export interface ScoreBreakdown {
   zoneSpeed: number | null;
   /** Stopping distance from the first firm brake application, m, or null if none or no stop. */
   stoppingDistance: number | null;
+  /**
+   * Speed where the stopping distance starts (the snapshot at the first brake application), m/s,
+   * or null with no stopping distance. Drill 1 compares stops from the same speed (spec 11, V3).
+   */
+  stoppingSpeed: number | null;
   outcome: RunOutcome;
 }
 
@@ -707,9 +712,10 @@ function zoneSpeed(run: Run, scenario: Scenario): number | null {
 
 /**
  * Stopping distance from the first firm brake application (`brakeApplied` or more, the car above
- * `stopSpeed`) to the first snapshot under `stopSpeed`, in plan, m; null when there was none.
+ * `stopSpeed`) to the first snapshot under `stopSpeed`, in plan, m, with the speed of the snapshot
+ * it starts from, m/s; null when there was none.
  */
-function stoppingDistance(run: Run): number | null {
+function stoppingDistance(run: Run): { distance: number; speed: number } | null {
   const { c, t, inputs } = run;
   const at = snapshotIndexer(run.record.snapshots);
   let start: VehicleState | null = null;
@@ -723,7 +729,10 @@ function stoppingDistance(run: Run): number | null {
   if (start === null) return null;
   for (const s of run.record.snapshots) {
     if (s.step <= start.step || s.speed >= c.stopSpeed) continue;
-    return Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z);
+    return {
+      distance: Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z),
+      speed: start.speed,
+    };
   }
   return null;
 }
@@ -868,7 +877,7 @@ export function scoreRun(
   if (reference !== undefined) {
     if (!(reference > 0)) throw new RangeError(`Stopping distance reference ${reference}`);
     const stopScore =
-      stop === null ? 0 : ramp(stop, reference, reference * (1 + c.stoppingTolerance));
+      stop === null ? 0 : ramp(stop.distance, reference, reference * (1 + c.stoppingTolerance));
     outcomeFraction = (completed + stopScore) / 2;
   }
 
@@ -896,7 +905,8 @@ export function scoreRun(
       overcorrection: s.overcorrected,
     })),
     zoneSpeed: vZone,
-    stoppingDistance: stop,
+    stoppingDistance: stop?.distance ?? null,
+    stoppingSpeed: stop?.speed ?? null,
     outcome,
   };
 }

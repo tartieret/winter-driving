@@ -59,6 +59,7 @@ function breakdown(
     skids: [],
     zoneSpeed: 10,
     stoppingDistance: null,
+    stoppingSpeed: null,
     outcome: 'completed',
     ...extra,
   };

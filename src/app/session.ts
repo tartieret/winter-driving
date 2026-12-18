@@ -23,12 +23,28 @@
  * The view keeps drawing behind the menus, so the road shows through them. Input is sampled and
  * posted only while a run goes: the input layer never acts on the car otherwise (Product Rule 2).
  *
+ * A drill (`driveDrill`) runs its parts in order (src/scenarios/drills.ts, `DrillPart`; owner review
+ * R38): when a part completes and another follows, the view holds still for `RESET_DELAY_MS` with
+ * a notice naming the next part, then `reset` starts it from its own start state, as a free-drive
+ * reset does. Each part's replay is scored when it arrives (src/coach/drillResult.ts); the drill's
+ * result (`drillResult`, `onDrillResult`) comes once the drill is over, for the post-run screen
+ * (#48). A restart starts the drill again from its first part.
+ *
  * Sound and rumble (src/feedback/, issue #34) follow every snapshot while a run goes on the road,
  * and fall silent in the menus, paused and after a run ends. The audio context is created by the
  * first `drive`, `restart` or `resume`, which the app calls only from a click or a key press, so
  * nothing plays before a user gesture.
  */
 
+import {
+  drillResult,
+  nextDrillPart,
+  scoreDrillPart,
+  type DrillPartResult,
+  type DrillResult,
+} from '../coach/drillResult';
+import { decodeReplay } from '../coach/replay';
+import { outcomeForEnd } from '../coach/score';
 import { CarFeedback } from '../feedback/feedback';
 import { DEFAULT_BINDINGS } from '../input/bindings';
 import { InputController, type InputSample } from '../input/controller';
@@ -55,6 +71,7 @@ import {
   type WinterScene,
 } from '../render/scene';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from '../render/sedan';
+import type { DrillEntry, DrillPart } from '../scenarios/drills';
 import { buildRoadGeometry, type RoadGeometry } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
 import { safeResetStart } from '../scenarios/safeReset';
@@ -67,6 +84,8 @@ import {
   isWorkerToMainMessage,
   PROTOCOL_VERSION,
   type MainToWorkerMessage,
+  type ReplayMessage,
+  type RunEndMessage,
   type WorkerToMainMessage,
 } from '../worker/protocol';
 import type { WebGLRenderer } from 'three';
@@ -82,6 +101,10 @@ export interface SessionEvents {
    * went to the console only (W10).
    */
   onError: (reason: ErrorReason) => void;
+  /** A drill's part started (its `DrillPart.id`): the first on `driveDrill` and `restart`. */
+  onDrillPart?: (partId: string) => void;
+  /** A drill is over and scored (every part run, or a part failed). */
+  onDrillResult?: (result: DrillResult) => void;
 }
 
 /**
@@ -138,6 +161,17 @@ export class DriveSession {
   private resetTimer: ReturnType<typeof setTimeout> | null = null;
   /** A free-drive reset happened while paused: `resume` sends `start`, not `resume`. */
   private awaitingStart = false;
+  /** The drill being driven (`driveDrill`), or null (free drive, `drive`). */
+  private drill: DrillEntry | null = null;
+  /** Index of the drill's part that runs (or ran last). */
+  private drillPart = 0;
+  /** The drill's parts scored so far, in order. */
+  private drillParts: DrillPartResult[] = [];
+  /** Run id of each part run whose replay is still to come, to its part's index. */
+  private readonly partOfRun = new Map<number, number>();
+  /** The drill part the waiting reset starts, or null (a free-drive reset). */
+  private pendingPart: number | null = null;
+  private result: DrillResult | null = null;
 
   /**
    * Builds the 3D view inside `host`'s new `view` element. Throws `NoWebglError` when WebGL is
@@ -240,6 +274,23 @@ export class DriveSession {
 
   /** Loads `scenario` and starts driving it. Call from a click or key press (audio starts). */
   drive(scenario: Scenario): void {
+    this.drill = null;
+    this.load(scenario);
+  }
+
+  /** Loads a drill and starts its first part. Call from a click or key press (audio starts). */
+  driveDrill(drill: DrillEntry): void {
+    this.drill = drill;
+    this.load(drill.scenario);
+    this.startDrill();
+  }
+
+  /** The result of the last drill once it is over, or null (still running, or free drive). */
+  get drillResult(): DrillResult | null {
+    return this.result;
+  }
+
+  private load(scenario: Scenario): void {
     this.feedback.unlock();
     this.cancelReset();
     this.showWorld(scenario);
@@ -270,6 +321,19 @@ export class DriveSession {
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
     this.send({ type: 'start', v: PROTOCOL_VERSION });
     this.setRunning(true);
+    // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
+    if (this.drill) this.startDrill();
+  }
+
+  /** The drill starts over at its first part, on the run just started. */
+  private startDrill(): void {
+    const drill = this.drill as DrillEntry;
+    this.drillPart = 0;
+    this.drillParts = [];
+    this.partOfRun.clear();
+    this.partOfRun.set(this.runId, 0);
+    this.result = null;
+    this.events.onDrillPart?.((drill.parts[0] as DrillPart).id);
   }
 
   /** Stops the simulation clock (pause menu, menus, hidden tab). */
@@ -398,12 +462,19 @@ export class DriveSession {
           this.beginReset(message.reason);
           return;
         }
+        if (this.beginNextPart(message)) return;
         this.running = false;
         this.syncFeedback();
         this.ended = true;
-        this.notice.textContent = STRINGS.drive.recordingLimit;
+        this.notice.textContent =
+          this.drill && message.reason !== 'recordLimit'
+            ? STRINGS.drillRun.ended
+            : STRINGS.drive.recordingLimit;
         this.notice.hidden = false;
         this.events.onRunEnd();
+        return;
+      case 'replay':
+        this.scorePart(message);
         return;
       case 'runEvent':
         // A cone the car hit leaves the world until the run is reset (owner-review R22).
@@ -414,9 +485,59 @@ export class DriveSession {
         this.fail('workerError', `${message.code}: ${message.message}`);
         return;
       default:
-        // ready and replay: not used by the shell yet (coach, #45 and #46).
+        // ready: handled by `boot`.
         return;
     }
+  }
+
+  /**
+   * A drill's part ended: when it completed and another part follows, holds the view with the
+   * notice naming the next part, then resets to that part's start (see the file header). Returns
+   * whether it did.
+   */
+  private beginNextPart(message: RunEndMessage): boolean {
+    const drill = this.drill;
+    if (drill === null) return false;
+    const next = drill.parts[this.drillPart + 1];
+    if (next === undefined || outcomeForEnd(drill.scenario.run, message.reason) !== 'completed') {
+      return false;
+    }
+    this.running = false;
+    this.syncFeedback();
+    this.pendingReset = { ...next.start, aids: { ...next.start.aids } };
+    this.pendingPart = this.drillPart + 1;
+    this.notice.textContent = STRINGS.drillRun.nextPart[next.id] ?? STRINGS.drillRun.nextPartOther;
+    this.notice.hidden = !this.onRoad;
+    this.resetTimer = setTimeout(() => this.applyReset(true), RESET_DELAY_MS);
+    return true;
+  }
+
+  /**
+   * Scores a drill part's replay (it follows the part's `runEnd`), and the drill once it is over.
+   * A replay that cannot be read or scored leaves the drill without a result: the detail goes to
+   * the console, and the drive goes on (W10).
+   */
+  private scorePart(message: ReplayMessage): void {
+    const drill = this.drill;
+    const index = this.partOfRun.get(message.runId);
+    if (drill === null || index === undefined) return;
+    this.partOfRun.delete(message.runId);
+    // Parts are scored in order: a replay out of order belongs to an abandoned run.
+    if (index !== this.drillParts.length) return;
+    const decoded = decodeReplay(message.record);
+    if (!decoded.ok) {
+      console.error(`Winter Driving: unreadable replay (${decoded.error.message})`);
+      return;
+    }
+    const built = scoreDrillPart(drill, index, decoded.record);
+    if (!built.ok) {
+      console.error(`Winter Driving: drill part not scored (${built.message})`);
+      return;
+    }
+    this.drillParts.push(built.part);
+    if (nextDrillPart(drill, this.drillParts) !== null) return;
+    this.result = drillResult(drill, this.drillParts);
+    this.events.onDrillResult?.(this.result);
   }
 
   /**
@@ -444,12 +565,18 @@ export class DriveSession {
   /** Sends the waiting reset; starts the new run at once when `drive`, else on `resume`. */
   private applyReset(drive: boolean): void {
     const start = this.pendingReset;
+    const part = this.pendingPart;
     this.cancelReset();
     if (start === null) return;
     // `newRun` resets the input controller's ramps, as `resume` does: steering or throttle held
     // from the slide starts again from centre and released, so the reset run begins like a
     // fresh start.
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
+    if (part !== null && this.drill) {
+      this.drillPart = part;
+      this.partOfRun.set(this.runId, part);
+      this.events.onDrillPart?.((this.drill.parts[part] as DrillPart).id);
+    }
     if (drive) {
       this.send({ type: 'start', v: PROTOCOL_VERSION });
       this.setRunning(true);
@@ -463,6 +590,7 @@ export class DriveSession {
     if (this.resetTimer !== null) clearTimeout(this.resetTimer);
     this.resetTimer = null;
     this.pendingReset = null;
+    this.pendingPart = null;
     this.awaitingStart = false;
   }
 

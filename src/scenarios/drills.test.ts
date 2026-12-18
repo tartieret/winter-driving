@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createDrillRegistry, DRILLS, successCriteria } from './drills';
+import { FEEL_THE_GRIP_ID, FEEL_THE_GRIP_REFERENCE_STOP } from './drill1FeelTheGrip';
+import {
+  createDrillRegistry,
+  DRILLS,
+  SINGLE_PART_ID,
+  successCriteria,
+  type DrillPart,
+} from './drills';
 import { tinyScenario } from './examples/tiny';
+import { TRAINING_STARTS } from './trainingArea';
 import type { Scenario } from './types';
 
 const clone = (change: (s: Scenario) => void = () => undefined): Scenario => {
@@ -69,7 +77,62 @@ describe('drill registry', () => {
     ).toThrow(/listed twice/);
   });
 
-  it('starts empty: the drills come with their scenarios', () => {
-    expect(DRILLS.drills).toEqual([]);
+  it('gives a drill that lists no parts one part, from its start, and the default scoring', () => {
+    const entry = createDrillRegistry([{ scenario: clone(), titleKey: 'absStop' }]).get('tiny');
+    expect(entry?.parts).toEqual([{ id: SINGLE_PART_ID, start: tinyScenario.start }]);
+    expect(entry?.scoreOptions).toEqual({});
+  });
+
+  it("starts a drill of several parts from its first part's start, and checks every part", () => {
+    const second = { ...tinyScenario.start, offset: 1, speed: 10 };
+    const entry = createDrillRegistry([
+      {
+        scenario: clone(),
+        titleKey: 'feelTheGrip',
+        parts: [
+          { id: 'a', start: { ...tinyScenario.start, speed: 5 } },
+          { id: 'b', start: second, stoppingDistanceReference: 20 },
+        ],
+        scoreOptions: { calibration: { wheelLockSlip: 0.9 } },
+      },
+    ]).get('tiny');
+    expect(entry?.scenario.start.speed).toBe(5);
+    expect(entry?.parts.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(entry?.parts[1]).toEqual({ id: 'b', start: second, stoppingDistanceReference: 20 });
+    expect(entry?.scoreOptions).toEqual({ calibration: { wheelLockSlip: 0.9 } });
+
+    const withParts = (parts: readonly DrillPart[]) => () =>
+      createDrillRegistry([{ scenario: clone(), titleKey: 'feelTheGrip', parts }]);
+    expect(withParts([])).toThrow(/no parts/);
+    const start = tinyScenario.start;
+    expect(
+      withParts([
+        { id: 'a', start },
+        { id: 'a', start },
+      ]),
+    ).toThrow(/listed twice/);
+    expect(
+      withParts([
+        { id: 'a', start },
+        { id: 'b', start: { ...start, speed: -1 } },
+      ]),
+    ).toThrow(/part "b": .*start\.speed/);
+    expect(withParts([{ id: 'a', start, stoppingDistanceReference: 0 }])).toThrow(/reference/);
+  });
+
+  it('lists drill 1: the same stop on the dry strip, then on the snow beside it', () => {
+    const drill = DRILLS.get(FEEL_THE_GRIP_ID);
+    expect(drill?.titleKey).toBe('feelTheGrip');
+    expect(drill?.scenario.kind).toBe('drill');
+    expect(drill?.parts.map((p) => [p.id, p.start, p.stoppingDistanceReference])).toEqual([
+      ['dry', TRAINING_STARTS.drill1Dry, FEEL_THE_GRIP_REFERENCE_STOP.dry],
+      ['snow', TRAINING_STARTS.drill1Snow, FEEL_THE_GRIP_REFERENCE_STOP.snow],
+    ]);
+    expect(drill?.scenario.start).toEqual(TRAINING_STARTS.drill1Dry);
+    // V1's upper bound (48 m from 100 km/h) at 50 km/h, and V2's (33 m).
+    expect(FEEL_THE_GRIP_REFERENCE_STOP.dry).toBeCloseTo(12, 9);
+    expect(drill?.successCriteria.completeWhen.map((c) => c.kind)).toEqual(['stopped']);
+    expect(drill?.successCriteria.failWhen.map((c) => c.kind)).toEqual(['leftRoad', 'collision']);
+    expect(drill?.successCriteria.techniqueChecks).toEqual(['progressiveBraking']);
   });
 });

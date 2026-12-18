@@ -136,13 +136,16 @@ test('pause: restart is instant, resume and back to the menu work', async ({ pag
   expect(errors).toEqual([]);
 });
 
-test('the drill list shows drills 1 to 7, coming soon', async ({ page }) => {
+test('the drill list shows drills 1 to 7, the ones not in yet coming soon', async ({ page }) => {
   const errors = collectErrors(page);
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'drills');
   await expect(page.locator('.drill-item')).toHaveCount(7);
-  await expect(page.locator('.drill-item.coming-soon')).toHaveCount(7);
+  // Drill 1 is in (#37); the others come with their issues (#38 to #43).
+  await expect(page.locator('.drill-item').first()).not.toHaveClass(/coming-soon/);
+  await expect(page.getByRole('button', { name: 'Start: Feel the grip' })).toBeEnabled();
+  expect(await page.locator('.drill-item.coming-soon').count()).toBeLessThanOrEqual(6);
   await expect(page.getByText('ABS emergency stop')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
