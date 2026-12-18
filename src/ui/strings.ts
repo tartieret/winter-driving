@@ -87,12 +87,17 @@ export const STRINGS = {
   freeDrive: {
     title: 'Free drive',
     intro:
-      'A closed loop of about 1.4 km with two hairpins, to drive as you like. The mountain highway comes later.',
-    surface: 'Road surface',
+      'Drive as you like: a closed loop of about 1.4 km with two hairpins, or a mountain highway of about 9 km on packed snow.',
+    surface: 'Road',
+    /** The practice loop on each surface. */
     surfaces: {
-      packedSnow: 'Packed snow',
-      dryAsphalt: 'Dry road',
+      packedSnow: 'Loop on packed snow',
+      dryAsphalt: 'Loop on a dry road',
     } satisfies FreeDriveSurfaceLabels,
+    /** The other roads of free drive (src/app/freeDrive.ts). */
+    roads: {
+      mountainHighway: 'Mountain highway',
+    },
     start: 'Start',
     aids: 'ABS, traction control and stability control are on (lights on the HUD).',
   },
@@ -144,6 +149,15 @@ export const STRINGS = {
     canvasLabel: 'The car on the road',
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
+    /**
+     * Shown while free drive puts the car back on the road (src/app/session.ts), by why the run
+     * ended. Plain statements of what happens, not coaching.
+     */
+    reset: {
+      leftRoad: 'You left the road. The car goes back in its lane, a little behind.',
+      collision: 'You hit something. The car goes back in its lane, a little behind.',
+      endOfRoad: 'End of the road. The car goes back to the start.',
+    },
   },
 
   cameras: {
