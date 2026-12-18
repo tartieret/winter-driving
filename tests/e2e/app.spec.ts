@@ -449,7 +449,12 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThanOrEqual(0);
-  expect(score).toBeLessThanOrEqual(100);
+  // Every drill caps a failed run at 60 (owner-review R51). Without a skid the run would score
+  // about 95, so the results screen says the cap lowered it.
+  expect(score).toBeLessThanOrEqual(60);
+  await expect(
+    page.getByText(/^A failed run scores at most 60: this run would have scored \d+\.$/),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -498,7 +503,8 @@ test('drill 6: braking to a stop before the curve ends the run failed, with a sc
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThan(0);
-  expect(score).toBeLessThanOrEqual(100);
+  // Every drill caps a failed run at 60 (owner-review R51).
+  expect(score).toBeLessThanOrEqual(60);
   // The post-run screen says why, and the drill's prompt line is gone from the road.
   const postRun = page.locator('[data-menu="postRun"]');
   await expect(postRun.locator('.post-run-result')).toHaveText(/^Not completed: /);

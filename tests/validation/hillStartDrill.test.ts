@@ -25,7 +25,7 @@ import { describe, expect, it } from 'vitest';
 import { drillRunReport } from '../../src/coach/drillReport';
 import type { FeedbackLine } from '../../src/coach/feedback';
 import { quantiseInput } from '../../src/coach/replay';
-import type { ScoreBreakdown } from '../../src/coach/score';
+import { DRILL_FAILED_TOTAL_CAP, type ScoreBreakdown } from '../../src/coach/score';
 import type { AidSwitches, DriverInput, VehicleState } from '../../src/physics/types';
 import { VEHICLE_STEP } from '../../src/physics/vehicle';
 import { HILL_START_ID, HILL_START_TOP_MARKER } from '../../src/scenarios/drill4HillStart';
@@ -279,6 +279,10 @@ describe('drill 4, gentle start on a hill, scored on recorded runs of the model'
     const still = await runDrill(pedal(0, TCS_ON));
     expect(still.result.outcome).toBe('failed');
     expect(still.result.reason).toBe('timeLimit');
+    // A run that never pulls away still earns most components (about 65 before the cap): every
+    // failed run is capped (owner-review R51).
+    expect(still.score.total).toBe(DRILL_FAILED_TOTAL_CAP);
+    expect(still.score.failedTotalCap?.uncappedTotal).toBeGreaterThan(DRILL_FAILED_TOTAL_CAP);
     expect(still.states.every((s) => s.input.throttle === 0 && s.input.steer === 0)).toBe(true);
     // It rolls back down the grade: nothing holds it for the driver.
     const last = still.states[still.states.length - 1] as VehicleState;

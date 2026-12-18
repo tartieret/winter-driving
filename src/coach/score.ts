@@ -23,11 +23,11 @@
  * A run with no skid scores reaction time, overcorrection and the skid technique checks in full:
  * the driver prevented the skid, which is the first thing the official technique asks.
  *
- * A drill may cap the total of a failed run (`ScoreOptions.failedTotalCap`), when its set-up lets a
- * failed run collect most of the other components for free; `ScoreBreakdown.failedTotalCap` says
- * when the cap lowered the total. No drill sets one yet: drill 3 tried it and dropped it, since
- * every rule that spared a correct technique that fails narrowly also caught one (owner-review
- * R40).
+ * A failed run's total is capped (`ScoreOptions.failedTotalCap`): every drill in the registry gets
+ * `DRILL_FAILED_TOTAL_CAP` (src/scenarios/drills.ts; owner-review R51), so a run that ends badly
+ * never outranks one that finishes. The components stay as computed, so the coaching still says
+ * what went right; `ScoreBreakdown.failedTotalCap` says when the cap lowered the total. The cap
+ * has no technique qualifier: every technique-based rule tried caught a correct technique (R40).
  *
  * ## Technique checks (owner-review R2)
  *
@@ -122,6 +122,14 @@ export type ScoreComponentId = (typeof SCORE_COMPONENT_IDS)[number];
 
 /** Points of each component; they sum to 100. */
 export type ScoreWeights = Record<ScoreComponentId, number>;
+
+/**
+ * Highest total of a failed run in every drill (owner-review R51): under drill 3's completed stamp
+ * and hold without steering (about 70; one with steering scores about 55, under it), well under
+ * what a failed run reached without it (about 95). `createDrillRegistry`
+ * (src/scenarios/drills.ts) gives it to every drill.
+ */
+export const DRILL_FAILED_TOTAL_CAP = 60;
 
 /** W12: technique outranks survival, outcome weighs least. */
 export const SCORE_WEIGHTS: Readonly<ScoreWeights> = {
@@ -322,9 +330,9 @@ export interface ScoreOptions {
    */
   obstacleZone?: Readonly<StationRange>;
   /**
-   * Highest total a failed run can score, 0..100; none by default, and no drill sets one yet. For
-   * a drill where a failed run would otherwise outscore a completed one (proposed for drill 7,
-   * owner-review R40 and the drill 7 entry).
+   * Highest total a failed run can score, 0..100; none by default here, and every registered
+   * drill gets `DRILL_FAILED_TOTAL_CAP` (owner-review R51), so a failed run never outscores a
+   * completed one.
    */
   failedTotalCap?: number;
   /** Overrides of the default calibration. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DRILL_FAILED_TOTAL_CAP } from '../coach/score';
 import { FEEL_THE_GRIP_ID, FEEL_THE_GRIP_REFERENCE_STOP } from './drill1FeelTheGrip';
 import {
   createDrillRegistry,
@@ -81,7 +82,21 @@ describe('drill registry', () => {
   it('gives a drill that lists no parts one part, from its start, and the default scoring', () => {
     const entry = createDrillRegistry([{ scenario: clone(), titleKey: 'absStop' }]).get('tiny');
     expect(entry?.parts).toEqual([{ id: SINGLE_PART_ID, start: tinyScenario.start }]);
-    expect(entry?.scoreOptions).toEqual({});
+    // The default scoring, with the failed-run cap of every drill (owner-review R51).
+    expect(entry?.scoreOptions).toEqual({ failedTotalCap: DRILL_FAILED_TOTAL_CAP });
+  });
+
+  it('caps a failed run of every registered drill at the same total (owner-review R51)', () => {
+    expect(DRILL_FAILED_TOTAL_CAP).toBe(60);
+    expect(DRILLS.drills.length).toBe(7);
+    for (const drill of DRILLS.drills) {
+      expect(drill.scoreOptions.failedTotalCap, drill.id).toBe(DRILL_FAILED_TOTAL_CAP);
+    }
+    // A source may still set its own (none does).
+    const own = createDrillRegistry([
+      { scenario: clone(), titleKey: 'absStop', scoreOptions: { failedTotalCap: 40 } },
+    ]).get('tiny');
+    expect(own?.scoreOptions.failedTotalCap).toBe(40);
   });
 
   it("starts a drill of several parts from its first part's start, and checks every part", () => {
@@ -100,7 +115,10 @@ describe('drill registry', () => {
     expect(entry?.scenario.start.speed).toBe(5);
     expect(entry?.parts.map((p) => p.id)).toEqual(['a', 'b']);
     expect(entry?.parts[1]).toEqual({ id: 'b', start: second, stoppingDistanceReference: 20 });
-    expect(entry?.scoreOptions).toEqual({ calibration: { wheelLockSlip: 0.9 } });
+    expect(entry?.scoreOptions).toEqual({
+      failedTotalCap: DRILL_FAILED_TOTAL_CAP,
+      calibration: { wheelLockSlip: 0.9 },
+    });
 
     const withParts = (parts: readonly DrillPart[]) => () =>
       createDrillRegistry([{ scenario: clone(), titleKey: 'feelTheGrip', parts }]);
