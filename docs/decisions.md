@@ -296,11 +296,14 @@ sources"); the wording below is the lead's, pending owner review (`docs/owner-re
   degree and a brake application by 1 to 7°, not monotonic in the pedal. No published lift-off
   or brake-in-turn measurement on packed snow was found. V8 now asserts the direction ISO 9816
   defines and measures, not a magnitude:
-  - **Lift alone** (ISO 9816 power-off in a turn: steering held, throttle released, values at
-    t0 + 1 s averaged over ±0.1 s, steady values over t0 - 1.3 s to t0 - 0.3 s): yaw velocity
-    ratio above 1, and the body slip grows in the tail-out direction.
-  - **Lift with brake 0.2 to 0.5** (ISO 7975 braking in a turn): the largest body slip after the
-    lift is larger than with the lift alone.
+  - **Lift alone** (ISO 9816 power-off in a turn, adapted to packed snow: the standard runs on a
+    dry surface from about 4 m/s²; steering held, throttle released, values at t0 + 1 s averaged
+    over ±0.1 s, steady values over t0 - 1.3 s to t0 - 0.3 s): yaw velocity ratio above 1, the
+    ratio being the yaw rate at t0 + 1 s over the reference yaw rate v(t0 + 1 s) / R0 (ISO
+    9816:2006, 9.4), and the body slip grows in the tail-out direction (opposite to the yaw
+    rate). Measured: ratio 1.110, body slip -1.35° to -1.49°.
+  - **Lift with brake 0.2 to 0.5** (ISO 7975 braking in a turn): the largest tail-out body slip
+    over ISO's 2 s observation period is larger than with the lift alone.
   - Basis: engine braking on snow decelerates the car by about 0.05 g, so the load moved onto the
     front axle (m·a·h/L) is small; braking moves more. ICBC's rear-wheel skid starts from a lift
     or a brake in a curve.

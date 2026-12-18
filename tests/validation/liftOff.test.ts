@@ -7,7 +7,8 @@
  * throttle and applies the brake at 0.3, both moving over 0.1 s (`releaseRamp`): V8's "throttle
  * lifted in 0.1 s or brake 0.3 applied", read as both at once. ABS on, TCS off.
  *
- * - **V8**, ESC off (restated, decisions W18): the lift alone makes the car tuck in, in ISO 9816's
+ * - **V8**, ESC off (restated, decisions W18): ISO 9816's method adapted to packed snow (the
+ *   standard runs on a dry surface from about 4 m/s²). The lift alone makes the car tuck in, in its
  *   characteristic values: yaw velocity ratio at t0 + 1 s above 1 and the body slip growing in the
  *   tail-out direction (t0 + 1 s values averaged over ±0.1 s, steady values over t0 - 1.3 s to
  *   t0 - 0.3 s, ISO 9816). Adding the brake (ISO 7975, braking in a turn) moves the tail more
@@ -39,6 +40,7 @@ import {
   pathDriver,
   runManoeuvre,
   timeline,
+  indexRange,
   type Trace,
 } from './harness';
 
@@ -57,11 +59,10 @@ const BRAKE = 0.3;
 
 /** Mean of `values` over [from, to], s. */
 function meanOver(trace: Trace, values: readonly number[], from: number, to: number): number {
-  const i0 = indexAt(trace, from);
-  const i1 = indexAt(trace, to);
+  const [a, b] = indexRange(trace, from, to);
   let sum = 0;
-  for (let i = i0; i <= i1; i++) sum += values[i] ?? 0;
-  return sum / (i1 - i0 + 1);
+  for (let i = a; i < b; i++) sum += values[i] ?? 0;
+  return sum / (b - a);
 }
 
 const PROBES = {
@@ -80,6 +81,32 @@ function onTime(values: readonly number[], t: readonly number[], from = 0): numb
     if ((t[i] ?? 0) > from && values[i] === 1) total += (t[i] ?? 0) - (t[i - 1] ?? 0);
   }
   return total;
+}
+
+/**
+ * ISO 9816's characteristic values at t_n = t0 + 1 s (ISO 9816:2006, 9.4): steady values averaged
+ * over t0 - 1.3 s to t0 - 0.3 s, values at t_n averaged over t_n ± 0.1 s. The yaw velocity ratio
+ * divides the yaw rate at t_n by the reference yaw rate v(t_n) / R0, R0 the steady path radius.
+ * `tailOutWithin2s` is the largest body slip with the tail-out sign (opposite to the yaw rate)
+ * over ISO's observation period up to t0 + 2 s, degrees.
+ */
+function iso9816(tr: Trace) {
+  const yawSteady = meanOver(tr, tr.yawRate, LIFT_AT - 1.3, LIFT_AT - 0.3);
+  const radius0 = meanOver(tr, tr.vLong, LIFT_AT - 1.3, LIFT_AT - 0.3) / yawSteady;
+  const yawAt1s = meanOver(tr, tr.yawRate, LIFT_AT + 0.9, LIFT_AT + 1.1);
+  const vAt1s = meanOver(tr, tr.vLong, LIFT_AT + 0.9, LIFT_AT + 1.1);
+  const tailOut = -Math.sign(yawSteady);
+  const [a, b] = indexRange(tr, LIFT_AT, LIFT_AT + 2);
+  let tailOutWithin2s = 0;
+  for (let i = a; i < b; i++)
+    tailOutWithin2s = Math.max(tailOutWithin2s, tailOut * (tr.bodySlip[i] ?? 0));
+  return {
+    yawSteady,
+    slipSteady: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT - 1.3, LIFT_AT - 0.3)),
+    slipAt1s: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT + 0.9, LIFT_AT + 1.1)),
+    yawRatioAt1s: yawAt1s / (vAt1s / radius0),
+    tailOutWithin2s: radiansToDegrees(tailOutWithin2s),
+  };
 }
 
 /** The lift-off run with ESC on or off, and the `brake` applied at the lift. */
@@ -119,12 +146,7 @@ function liftOff(esc: boolean, brake = BRAKE) {
     lateralG: Math.abs(smoothed[before] ?? 0) / GRAVITY,
     radialError: maxAbs(tr, radial, LIFT_AT - 3, LIFT_AT),
     slipWithin2s: radiansToDegrees(maxBodySlip(tr, LIFT_AT, LIFT_AT + 2)),
-    // ISO 9816: steady values over t0 - 1.3 s to t0 - 0.3 s, values at t0 + 1 s over ±0.1 s.
-    slipSteady: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT - 1.3, LIFT_AT - 0.3)),
-    slipAt1s: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT + 0.9, LIFT_AT + 1.1)),
-    yawRatioAt1s:
-      meanOver(tr, tr.yawRate, LIFT_AT + 0.9, LIFT_AT + 1.1) /
-      meanOver(tr, tr.yawRate, LIFT_AT - 1.3, LIFT_AT - 0.3),
+    ...iso9816(tr),
     slipAfter: radiansToDegrees(maxBodySlip(tr, LIFT_AT)),
   };
 }
@@ -149,9 +171,10 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
         `${lift.slipAt1s.toFixed(2)}° at 1 s, largest ${lift.slipAfter.toFixed(2)}°\n`,
     );
     expect(lift.yawRatioAt1s).toBeGreaterThan(1);
-    // Tail-out: the body slip grows in the sign it has in the steady turn.
-    expect(Math.abs(lift.slipAt1s)).toBeGreaterThan(Math.abs(lift.slipSteady));
+    // Tail-out: the body slip has the sign opposite to the yaw rate, and grows.
+    expect(Math.sign(lift.slipSteady)).toBe(-Math.sign(lift.yawSteady));
     expect(Math.sign(lift.slipAt1s)).toBe(Math.sign(lift.slipSteady));
+    expect(Math.abs(lift.slipAt1s)).toBeGreaterThan(Math.abs(lift.slipSteady));
   });
 
   it('V9, ESC on: the body slip angle stays under 3°, with ESC braking the outer front wheel', () => {
@@ -185,19 +208,20 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
     // passive runs may then differ by a few hundredths too, hence `SPREAD` (degrees).
     const SPREAD = 0.05;
     const rows: string[] = [];
-    const liftAlone = liftOff(false, 0).slipAfter;
+    const liftAlone = liftOff(false, 0).tailOutWithin2s;
     for (const brake of [0, 0.2, 0.3, 0.4, 0.5]) {
       const a = brake === BRAKE ? off : liftOff(false, brake);
       const b = brake === BRAKE ? on : liftOff(true, brake);
       const outerFront = onTime(b.trace.extra.escFR ?? [], b.trace.t, LIFT_AT);
       rows.push(
         `brake ${brake.toFixed(1)}: ESC off ${a.slipAfter.toFixed(2)}° (within 2 s ` +
-          `${a.slipWithin2s.toFixed(2)}°), ESC on ${b.slipAfter.toFixed(2)}° (outer front ` +
+          `${a.slipWithin2s.toFixed(2)}°, tail-out ${a.tailOutWithin2s.toFixed(2)}°), ESC on ${b.slipAfter.toFixed(2)}° (outer front ` +
           `${outerFront.toFixed(3)} s)`,
       );
       expect(b.slipAfter).toBeLessThanOrEqual(a.slipAfter + SPREAD);
-      // V8 (ISO 7975): any brake added to the lift moves the tail more than the lift alone.
-      if (brake > 0) expect(a.slipAfter).toBeGreaterThan(liftAlone);
+      // V8 (ISO 7975): any brake added to the lift moves the tail out more than the lift alone,
+      // over ISO's 2 s observation period.
+      if (brake > 0) expect(a.tailOutWithin2s).toBeGreaterThan(liftAlone);
     }
     process.stdout.write(`lift-off brake sweep on snow:\n  ${rows.join('\n  ')}\n`);
   });
