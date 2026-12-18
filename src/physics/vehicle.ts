@@ -29,12 +29,25 @@
  * 7. **Body** (./body): semi-implicit Euler with gravity.
  * 8. **Record** into the preallocated `VehicleState`.
  *
+ * **Contacts with obstacles** (spec 6.3) come after the step: the worker finds them with Rapier
+ * (src/worker/world/carCollisions.ts) and applies each with `applyContact` (an impulse, ./collision)
+ * and `displaceBody` (taking back motion into an obstacle), which refresh the state's pose and
+ * motion and set `state.collision`.
+ *
  * Nothing in the step allocates, reads a clock or draws a random number: the same start, inputs and
  * steps give bit-identical states (spec 3, Product Rule 4).
  */
 
 import { clearAidActivity, NO_AIDS, type AidsSensors, type DriverAids } from './aids/hook';
 import { RigidBody } from './body';
+import {
+  applyContactImpulse,
+  BODY_CONTACT,
+  contactResult,
+  type BodyContact,
+  type ContactResponse,
+  type ContactResult,
+} from './collision';
 import { Brakes } from './brakes';
 import { Drivetrain } from './drivetrain';
 import {
@@ -74,8 +87,8 @@ export const VEHICLE_STEP = 0.001;
 export const AIR_DENSITY = 1.225;
 
 /**
- * Starting value of ESC's friction estimate μ, dimensionless, before ESC (#17) has measured any
- * (calibration, owner-review R15). It only caps `yawRateTarget`, at μ·g/|Vx|.
+ * Starting value of ESC's friction estimate μ, dimensionless, before ESC has measured any
+ * (calibration, owner-review R15; `ESC_FRICTION_ESTIMATE_MAX` of ./aids/esc, R21). It only caps `yawRateTarget`, at μ·g/|Vx|.
  */
 export const INITIAL_FRICTION_ESTIMATE = 1;
 
@@ -509,6 +522,37 @@ export class Vehicle {
     return st;
   }
 
+  /**
+   * Moves the body by `offsetWorld` (m, world frame) without changing its motion, after a step:
+   * the collision query uses it to take the body back along its path to where it first touched
+   * an obstacle, so it never passes through one (src/worker/world/carCollisions.ts). The state's
+   * pose follows.
+   */
+  displaceBody(offsetWorld: Readonly<Vec3>): void {
+    const p = this.body.position;
+    p.x += offsetWorld.x;
+    p.y += offsetWorld.y;
+    p.z += offsetWorld.z;
+    this.recordBody();
+  }
+
+  /**
+   * Applies a contact between the body and an obstacle after a step (spec 6.3; ./collision): the
+   * push out of any penetration, then the restitution and friction impulses. Sets
+   * `state.collision` when the body presses on or overlaps the obstacle, and refreshes the state's pose and motion; the wheels, tires and aids see
+   * the new motion from the next step.
+   */
+  applyContact(
+    contact: Readonly<BodyContact>,
+    response: Readonly<ContactResponse> = BODY_CONTACT,
+    out: ContactResult = contactResult(),
+  ): ContactResult {
+    applyContactImpulse(this.body, contact, response, out);
+    this.recordBody();
+    if (out.normalImpulse > 0 || contact.depth > 0) this.state.collision = true;
+    return out;
+  }
+
   /** Forward speed of the centre of gravity, m/s, vehicle frame x. */
   private forwardSpeed(): number {
     return worldToVehicleVector(this.body.orientation, this.body.velocity, this.velocityVehicle).x;
@@ -571,7 +615,6 @@ export class Vehicle {
    */
   private record(roadWheelAngle: number, dt: number, steps: 0 | 1): void {
     const p = this.params;
-    const body = this.body;
     const st = this.state;
     if (steps === 0) {
       st.time = 0;
@@ -580,20 +623,7 @@ export class Vehicle {
       st.time += dt;
       st.step += 1;
     }
-    copyVec3(body.position, st.position);
-    copyQuat(body.orientation, st.orientation);
-    copyVec3(body.velocity, st.velocityWorld);
-    angularVelocityVehicleToWorld(body.orientation, body.angularVelocity, st.angularVelocityWorld);
-    worldToVehicleVector(body.orientation, body.velocity, st.velocity);
-    copyVec3(body.angularVelocity, st.angularVelocity);
-    worldToVehicleVector(body.orientation, body.acceleration, st.acceleration);
-    const v = st.velocity;
-    st.speed = Math.hypot(v.x, v.y, v.z);
-    const e = eulerFromOrientation(body.orientation, this.euler);
-    st.heading = e.heading;
-    st.pitch = e.pitch;
-    st.roll = e.roll;
-    st.bodySlipAngle = st.speed < 1 ? 0 : Math.atan2(v.y, Math.abs(v.x));
+    this.recordBody();
     st.yawRateTarget = this.yawRateTarget;
     st.roadWheelAngle = roadWheelAngle;
     st.steeringWheelAngle = roadWheelAngle * p.steeringRatio;
@@ -622,6 +652,26 @@ export class Vehicle {
     st.powertrain.gear = pt.gear;
     st.powertrain.clutch = pt.clutch;
     st.collision = false;
+  }
+
+  /** Fills the body's pose and motion into the state. */
+  private recordBody(): void {
+    const body = this.body;
+    const st = this.state;
+    copyVec3(body.position, st.position);
+    copyQuat(body.orientation, st.orientation);
+    copyVec3(body.velocity, st.velocityWorld);
+    angularVelocityVehicleToWorld(body.orientation, body.angularVelocity, st.angularVelocityWorld);
+    worldToVehicleVector(body.orientation, body.velocity, st.velocity);
+    copyVec3(body.angularVelocity, st.angularVelocity);
+    worldToVehicleVector(body.orientation, body.acceleration, st.acceleration);
+    const v = st.velocity;
+    st.speed = Math.hypot(v.x, v.y, v.z);
+    const e = eulerFromOrientation(body.orientation, this.euler);
+    st.heading = e.heading;
+    st.pitch = e.pitch;
+    st.roll = e.roll;
+    st.bodySlipAngle = st.speed < 1 ? 0 : Math.atan2(v.y, Math.abs(v.x));
   }
 
   /** Load-weighted friction use of the axle whose left wheel is `left` (`VehicleState`). */

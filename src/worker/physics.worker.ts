@@ -14,6 +14,7 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 
 const loop = new PhysicsLoop({
   now: () => performance.now(),
+  timeOrigin: performance.timeOrigin,
   post: (message, transfer) => scope.postMessage(message, transfer),
 });
 

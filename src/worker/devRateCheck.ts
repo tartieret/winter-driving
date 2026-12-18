@@ -119,5 +119,5 @@ export function startWorkerRateCheck(app: HTMLElement, search: string): void {
         return;
     }
   };
-  send({ type: 'init', v: PROTOCOL_VERSION });
+  send({ type: 'init', v: PROTOCOL_VERSION, timeOriginMs: performance.timeOrigin });
 }

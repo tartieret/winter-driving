@@ -706,6 +706,475 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** the app shell (#31) replaces `startPreview` in `src/main.ts`; delete `src/app/preview*`
   and `tests/e2e/preview.spec.ts`.
 
+### R20. TCS: what it reads, its threshold, and how it splits the work between brakes and engine
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #16
+
+- **Decided:**
+  - **What TCS reads.** The four wheel speed sensors (without direction), the yaw rate sensor and
+    the accelerator pedal, with the car's wheelbase and track, as a production unit sharing the ABS
+    sensors does. It never reads the body's speed, the tire model's slip or the surface's friction.
+  - **Reference speed.** Each front (driven) wheel is compared with the rear wheel on its own side,
+    corrected for the turn: the front axle moves at sqrt(v_rear² + (yaw rate × wheelbase)²) (at
+    full lock in a car park the inner front wheel rolls about 45 % faster than the rear wheel
+    behind it with no spin at all). If that rear wheel is braked slower than the other rear wheel
+    by more than a turn can explain (yaw rate × track), the other one is used.
+  - **Threshold.** Slip 0.15 (spec 4.5), measured against the reference speed, but never against
+    less than 0.5 m/s: pulling away from rest, a front wheel may run 0.075 m/s faster than the rear
+    before TCS acts.
+  - **Engine torque cut on the common spin.** When both front wheels spin past the threshold, a
+    proportional-integral controller cuts engine torque (0.5 per m/s of excess, 4 per m) until the
+    slower wheel is back at the threshold. The cut removes combustion torque only (R12).
+  - **Brake on the wheel that spins more.** When one front wheel spins past the threshold and
+    faster than the other by more than slip 0.05, TCS brakes it (0.3 per m/s, 2 per m, at most 60 %
+    of full pressure). The brake torque comes back through the open differential as drive on the
+    other wheel: the limited-slip effect on a split surface. The 0.05 band leaves an even spin to
+    the engine cut, so the brakes do not hand the spin from one wheel to the other.
+  - **When it acts.** Only with the accelerator pressed. Lifting the pedal or switching TCS off
+    ends the cut and the brake requests at once; the brake pressure then falls at its hydraulic
+    rate (full to zero in 0.15 s). ABS, when on, caps a TCS brake like any other source (R18).
+  - **HUD and telemetry.** `aids.tcs.active` while it cuts torque or brakes a wheel,
+    `aids.tcs.wheels` for the braked wheels, `aids.tcs.torqueCut` for the cut.
+- **Measured (`src/physics/aids/tcs.test.ts`, `tests/validation/hillStart.test.ts`):**
+  - Full throttle from rest on packed snow, TCS on: the largest front slip after the first second
+    is 0.143 on the 8 % grade and 0.147 on the level, alike at 1 ms and 2 ms steps (issue #16
+    asks under 0.25). TCS off: the front wheels spin to the tire model's bound (slip 5).
+  - Spec 11 V10 (8 % snow grade, 8 s from rest): 0.3 throttle with TCS on, 26.5 m and 0.78 m/s²
+    mean acceleration, TCS idle; full throttle with TCS off, 31.5 m and 1.05 m/s²; full throttle
+    with TCS on, 29.1 m and 0.97 m/s².
+  - Split surface (dry left, snow right), full throttle: 7.5 m/s after 2.5 s with TCS, 4.5 m/s
+    without; the snow wheel takes almost all of the braking.
+- **Still open, for the tire calibration (not TCS):** the second half of V10 (full throttle with
+  TCS off accelerates less than 0.3) does not hold, as R15 found: the snow curve of spec 4.3
+  (B 5, C 2, E 1) keeps about 91 % of its peak at full spin. The test is marked as a known
+  failure. With the same curve, the 0.15 threshold sits well below the snow peak (slip 0.31) and
+  also gives about 91 % of the peak, so TCS on costs a little acceleration against free spin; a
+  production TCS targets close to the peak. If the tire curve changes, revisit the threshold.
+- **Observation for the gearbox (R12, not changed here):** with TCS holding the front wheels at
+  15 % slip on level snow at full throttle, first gear runs into the rev limiter before the
+  gearbox, which reads the rear wheels, sees the upshift point; it upshifts once the limiter fades
+  the drive (about 8 s, 13 m/s).
+- **Alternatives:** a reference from the rear wheels corrected by 1/cos of the steering angle
+  (the first version: at full lock the inner front wheel of a car whose front wheels steer by the
+  same angle rolls faster than that, and read as spinning); a threshold on slip alone with no
+  floor speed (undefined at rest); brakes and engine on the same error (they hand the spin from
+  one front wheel to the other, at about 8 Hz with both on snow); braking both wheels for an even
+  spin (wastes the drive the engine cut can remove).
+- **Why:** the textbook split of a production traction control (engine for the common spin,
+  brakes for the difference), with only the sensors a real car has.
+- **Where:** `src/physics/aids/tcs.ts` (the `TCS_*` constants), the TCS slot in
+  `src/physics/aids/driverAids.ts`.
+- **To reverse:** change the constants there; `tcs.test.ts` and `hillStart.test.ts` check each
+  behaviour.
+
+### R21. ESC: intended yaw rate, friction estimate, dead bands and which wheel it brakes
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #17
+
+- **Decided:**
+  - **What ESC reads.** The yaw rate sensor, the accelerometers, the steering angle, the wheel speed
+    sensors, its own brake pressures and the car's forward and lateral speed (the outputs of a
+    production speed and body slip estimator), plus a nominal model of the car (wheelbase, track,
+    rolling radius). It never reads the surface or its friction.
+  - **Intended yaw rate:** the linear bicycle model of spec 4.5 with the car's own understeer
+    gradient K, which comes out at 0 for the sedan (R15), capped at μ̂·g/Vx with ESC's estimate μ̂.
+  - **Friction estimate μ̂:** the measured acceleration in the road plane over g (both
+    accelerometers, filtered with 0.05 s) is a floor: μ̂ rises to it at once. While the car shows it
+    is at its limit (yaw rate off the linear model by more than the dead band, or ABS or TCS acting),
+    μ̂ falls toward the measured value with a 0.3 s time constant; otherwise it climbs back toward 1.0
+    with 3 s. Bounds 0.1 to 1.0, start 1.0. On the snow lift-off run it comes down to about 0.34.
+  - **Dead bands.** Yaw rate: 0.05 rad/s (about 2.9°/s) plus 15 % of the intended yaw rate. The
+    linear model is neutral but the assembled car understeers a little (R15), and steady cornering
+    below the limit (dry at 0.5 and 0.7 g, snow at 0.25 g) must never wake ESC. Body slip: 6°
+    (spec 4.5), on an estimate lagged by 0.1 s to stand in for a production estimator's delay (it
+    does not model that estimator's drift on low friction).
+  - **Control.** Above 18 km/h, forward only. The yaw error beyond its band gives 4 of brake
+    pressure per rad/s; the body slip beyond 6° gives 0.2 per degree; the two add up as one yaw
+    moment demand. If it slows the car's rotation (or the body slip rule drives it), ESC brakes the
+    front wheel on that side, the outer front; if it adds rotation, the rear wheel on that side, the
+    inner rear, and cuts engine torque by the same share. Requests under 0.02 are dropped. With ABS
+    off, ESC lowers its own request on a wheel whose slip passes 0.15 (from the wheel speed
+    sensor), at 5 per second, so it does not lock the wheel it brakes.
+- **Measured:** sine with dwell on dry asphalt at 80 km/h (CMVSS 126 / FMVSS No. 126 steering,
+  90° to 270° at the steering wheel): with ESC off the car spins (yaw rate one second after the
+  steering still 88 to 106 % of its peak); with ESC on it is 0 % at +1 s and +1.75 s (the standard
+  asks at most 35 % and 20 %) and the car moves 3.2 to 3.5 m sideways at 1.07 s (at least 1.83 m).
+  Lift-off with brake 0.3 on snow on the 100 m circle at 0.25 g (spec 11 V8's manoeuvre): ESC
+  brakes the outer front wheel only, for about 0.27 s, and the body slip peaks at 3.9° instead of
+  4.4°.
+- **Still open:** spec 11 V9 (body slip under 3° with ESC on) is not met in that run, and V8 (over
+  5° with ESC off) is not either: the car does not oversteer enough on a lift-off (1.7° with the
+  lift alone). That is a tire and load calibration question for the validation issue (#22); ESC's
+  gains can be revisited once the car oversteers as V8 asks. ESC acts on the pedal's demand only by
+  raising it on one wheel: it never lowers the pedal pressure on another wheel (the ceiling the
+  aids hook allows), which a production ESC may do while the driver brakes.
+- **Alternatives:** a friction estimate held at the peak with a slow decay (spec 4.5's "recent peak
+  use"; it leaves the target capped low after a slide on a road that grips again, and triggers
+  oversteer interventions there); no dead band beyond a fixed one (intervenes in brisk normal
+  cornering); braking both wheels of a side (more yaw moment, less like Transport Canada's
+  description).
+- **Why:** each rule is the textbook ESC that Transport Canada describes; the values are the
+  smallest that keep ESC out of normal driving and pass the sine with dwell on dry.
+- **Where:** `src/physics/aids/esc.ts` (the `ESC_*` constants), slot in
+  `src/physics/aids/driverAids.ts` (`createDriverAids`).
+- **To reverse:** change the constants there; `src/physics/aids/esc.test.ts` and
+  `tests/validation/stabilityControl.test.ts` check each behaviour.
+
+### R22. Collisions: the car's body box, bounce and friction, cones knocked away
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #19 ·
+**PR:** #97
+
+- **Decided:**
+  - **The car's body is one box** 4.70 m long, 1.80 m wide, from the sills 0.22 m above the road to
+    the roof at 1.42 m, the outline the renderer draws (0.95 m of overhang ahead of the front axle,
+    1.05 m behind the rear one). Mirrors and rounded corners are left out. The wheels still meet
+    only the ground.
+  - **Bounce and friction** (estimates, calibration): restitution 0.2 (a car hitting a rigid
+    barrier rebounds at a small fraction of its speed: its crumple zone takes most of the energy),
+    no bounce under 1 m/s of closing speed (so a car resting or scraping on a rail does not
+    chatter), and friction 0.3 between the body and the object (painted metal sliding on metal).
+    So 100 km/h into a stopped car across the road leaves the car rolling back at about 20 km/h;
+    a 5° graze of a guard rail at 80 km/h keeps about 95 % of the speed and turns the car along
+    the rail.
+  - **A cone is knocked away, not a wall:** it weighs 4.5 kg (28 in highway cones weigh 3 to
+    4.5 kg), so the car loses well under 1 % of its speed, and the cone leaves the world until the
+    run is reset. A stopped car and a guard rail do not move.
+  - **One collision per object:** touching the same object again within 0.5 s of the last touch
+    (grinding along a rail) is the same collision, for the scenario runtime's end condition (#35).
+  - **The guard rail keeps the road plane** past the paved edge (R13's known gap): the collider
+    stands there and the renderer should draw it there too.
+- **Alternatives:** the exact car outline as a convex hull (more work, little difference for a
+  drill that ends on the first contact); a stopped car that can be pushed (a 1500 kg mass, so
+  hitting one would stop the car about half as hard); a static cone (a car would stop dead on a
+  cone, which is wrong); no restitution (the car would stick to the wall).
+- **Why:** physics first (Product Rule 1): each value is a real property of the car or the object,
+  and a collision ends a drill run, so the response after the first contact matters mostly in
+  free drive.
+- **Where:** `src/physics/collision.ts` (`BODY_CONTACT`), `src/physics/vehicles/sedan.ts`
+  (`SEDAN_BODY_BOX`), `src/worker/world/objects.ts` (`CONE_MASS`, `objectMass`),
+  `src/worker/world/carCollisions.ts` (`CONTACT_MARGIN`, `COLLISION_RELEASE_TIME`).
+- **To reverse:** change the constants there; `collision.test.ts` and `carCollisions.test.ts`
+  check each behaviour.
+
+### R24. Braking validation: the sliding-tire blend, and no change to μ0 or the ABS
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #22 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Sliding-tire blend** (W15): the force direction turns from the normalised split to the slide
+    direction between s = 1 (the peak) and s = 2 (`FULL_SLIDE_SLIP_NORM`), linearly. A locked
+    wheel sits at s = 3.2 on snow and 5.6 on dry, so it is fully along its slide.
+  - **No calibration of μ0 or of the ABS.** With the tire change, V1 to V5 pass with the merged
+    values (`tests/validation/braking.test.ts`, at 1 ms): V1 dry 100 to 0 km/h 44.58 m (42 to 48;
+    Auto Bild 43.0 to 46.4); V2 snow 50 to 0 km/h 27.79 m (27 to 33); V3 ratio 2.34 (2 to 3.5);
+    V4 0.0° (under 3°); V5 35.4° and 5.7 m toward the steering (over 15°). The tire change moves
+    none of V1 to V3 (straight stops have no slip angle).
+  - **Stop measured from the pedal (R17 kept).** Auto Bild does not say where its measurement
+    starts, so no source moves the start point.
+- **Alternatives:**
+  - **Snow μ0 0.36 or 0.37** (the low end of Svendenius's 0.36 to 0.41), which puts V2 inside Auto
+    Bild's measured 29.1 to 30.9 m (29.30 m at 0.36, 28.62 m at 0.37). Not taken: V2's spec range
+    is met at 0.38, and the lower value breaks merged tests of other issues: at 0.36 the lift-off
+    run no longer wakes ESC (V8 and V9), a locked-wheel brake test and TCS's gentle launch fail;
+    at 0.37 ESC makes the lift-off slip larger, not smaller. That is a calibration of ESC (#17)
+    and TCS (#16) as much as of the tire, for the owner or a follow-up issue.
+  - **A less efficient ABS** to lengthen V2 (the ABS runs at about 92 % of the peak on snow): it
+    would make the model's ABS worse than a real one to hit a number, so no.
+- **Why:** the spec targets are met without tuning; a value is tuned only when a target needs it.
+- **Measured shifts in other tests** from the tire change: the lift-off run on snow (V8 and V9
+  manoeuvre, `stabilityControl.test.ts`) now reaches 6.10° of body slip with ESC off (was 4.44°;
+  V8 wants over 5°, so V8 is now met) and 5.93° with ESC on (was 3.92°; V9 wants under 3°, still
+  not asserted), with ESC braking the outer front wheel for 1.25 s (was 0.27 s). Sine with dwell:
+  the braking times move by up to 0.3 s, the criteria still hold. The ABS-off straight stops and
+  V10 do not move.
+- **Where:** `src/physics/tire.ts`, `tests/validation/braking.test.ts`, W15.
+- **To reverse:** set `FULL_SLIDE_SLIP_NORM` very large (the old split everywhere), or change it;
+  `tire.test.ts` and `braking.test.ts` (V4) show the effect.
+
+### R23. Coach events: thresholds and how the spec's definitions are read
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #45
+
+- **Decided:** the five events of spec 8.2 use the spec's figures (front axle friction use 0.95 and
+  a yaw rate 20 % short of the target; body slip 4° and growing; recovery under 2° with both axles
+  under 0.9; overcorrection within 3 s; pumping within 2 s), plus these values the spec does not
+  set:
+  - a front-wheel skid needs a yaw rate target of at least 0.05 rad/s (about 3°/s), so a
+    straight-line stop on locked wheels is not a skid; no skid starts under 3 m/s;
+  - the front axle also counts as saturated when a front wheel's normalised combined slip
+    (computed from its recorded slip ratio, slip angle and surface) is 1 or more: friction use
+    falls past the peak (about 0.91 for a locked wheel on dry asphalt, 0.95 on packed snow), so
+    0.95 alone misses a locked front on dry asphalt and only just catches one on snow;
+  - the yaw rate target is the coach's own linear bicycle model, r = Vx·δ / (L + K·Vx²), from the
+    recorded forward speed and road-wheel angle and the car's wheelbase and understeer gradient
+    (as in R15), without the cap at ESC's friction estimate that `VehicleState.yawRateTarget`
+    carries: with the cap, a front-wheel skid would only be found with ESC off;
+  - a rear-wheel skid needs the car moving forward ("growing" means larger than at the previous
+    60 Hz snapshot);
+  - a reaction is the first change after onset of more than 0.02 of steering travel (about 10° of
+    steering wheel) or 0.1 of a pedal, compared with the input held at onset; by default it is
+    correct when nothing moved the wrong way (no pedal pressed harder, no steering toward the
+    skid), and a drill may give its own rule (spec 8.4);
+  - an input already moving at onset (changed within the last 0.05 s: a keyboard ramp, a wheel
+    being turned) is not the reaction for up to 0.7 s after onset, a driver's reaction time:
+    within it, that channel is measured from the moment it stops (no change for 0.05 s) or
+    reverses (from its value before the reversal), so a ramp that ends within that time is
+    not "adding lock" and letting go of the turn key is the reaction. A motion still going the same
+    way at 0.7 s is measured from its value then, so going on turning into an understeer (a turn
+    key held to full lock, a wheel still being turned in) or pressing a pedal further reads as a
+    wrong reaction, as spec 8.4 ("no added lock in understeer") and ICBC Learn to Drive Smart
+    (straighten the wheels in a front-wheel skid) ask. 0.7 s is the brake reaction time of an
+    alert driver to an expected signal, about 0.5 s to notice plus 0.2 s to move (Green, "How long does it take
+    to stop?", Transportation Human Factors 2(3), 2000; about 1.25 s when unexpected, 1.5 s when
+    surprised), so the coach does not blame the fastest driver for a motion they could not yet
+    have stopped. The
+    price: a driver who needs longer to notice the skid is told they added lock;
+  - after a wrong first reaction the coach also reports the first correct one (spec 8.4, "skid
+    onset to first correct input"), with the baselines taken again the same way but without the
+    0.7 s limit (the rest of a wrong motion is measured from where it stops or reverses); a skid
+    has at most these two reaction events;
+  - not detected yet (follow-up): a front-wheel skid that turns into a rear-wheel skid on the
+    same side stays one front skid, and two front skids in opposite turns within 3 s (an evasive
+    lane change that understeers twice) count as an overcorrection;
+  - a skid that swings to the other side without passing the recovery thresholds (a fishtail)
+    counts as an overcorrection with 0 s since recovery;
+  - pumping is the brake released (pedal at or under 0.1) and reapplied (at or over 0.3) at least
+    twice within 2 s, with ABS switched on and active within the last 2 s, above 3 m/s; one event
+    per two reapplications. Pumping with ABS off is not flagged (it is the technique without ABS).
+- **Alternatives:** recovery required before any overcorrection, as the spec reads literally
+  (misses the most common overcorrection, the fishtail, where the axles stay saturated as the tail
+  swings across); a reaction threshold of 0.01 of steering (too close to keyboard ramp noise);
+  counting reapplications at any brake pressure (a driver modulating gently would read as pumping);
+  reading `VehicleState.yawRateTarget` (ties the coach to ESC's state); measuring every reaction
+  from the input held at onset (a keyboard ramp reads as a wrong reaction 15 ms after onset);
+  excusing a motion under way at onset for as long as it goes on (the coach then rewards a driver
+  who keeps turning into an understeer); a grace of 0.5 s (Green's noticing time alone: blames
+  the fastest driver for the 0.2 s it takes to move the hand); a grace of 1.25 s or 1.5 s (Green's
+  unexpected and surprise cases: lets most of a wrong turn-in go unscored).
+- **Why:** each value keeps a quiet drive, a straight ABS stop and a press-and-hold free of events,
+  and finds the model's own skids (tests in `tests/validation/coachEvents.test.ts`).
+- **Where:** `src/coach/events.ts` (`COACH_EVENT_THRESHOLDS`, `classifyReaction`).
+- **To reverse:** change the constants or the rule there; `src/coach/events.test.ts` checks each
+  threshold with a positive and a negative case.
+
+### R25. V13: the same input samples at 30 and 144 fps, inputs applied at their timestamp
+
+**Status:** Decided by the lead (option 1), pending owner review · **Date:** 2026-12-18 ·
+**Issue:** #25 · **PR:** #99
+
+- **Decided (W16):** V13 (spec 11) compares runs fed the same input samples, delivered at 30 and at
+  144 fps, within the unchanged 1 cm. The worker applies each input at its sampling time
+  (`sampledAtMs`, converted with the main thread's time origin, a new optional field of `init`)
+  plus a fixed input latency, mapped onto simulation time, and never later than its arrival plus
+  that latency. A late input applies from the next step and is counted (a `lateInputs` run event).
+  On the V13 drive, with the driver sampled at 240 Hz and each frame posting every sample taken
+  since the last one (latency 40 ms for this batched case), 30 fps with an irregular worker timer
+  (stalls up to 33 ms) and 144 fps give the same run bit for bit (gap 0.0 cm, no late input). V11
+  still passes, through the loop and in re-simulation.
+- **Latency in the app:** 8 ms (`INPUT_LATENCY_MS`). The app posts one sample per frame in the
+  same callback that takes it, so the 40 ms of the batched case would add delay for nothing (about
+  half the input-to-photon time at 60 fps). The 40 ms stays as V13's parameter for a future
+  sampler that batches a frame's samples (`V13_SAMPLER_LATENCY_MS`).
+- **Not covered by V13 (printed by the test, as information):** V13 tests the worker's delivery
+  path, not the app's input layer, which still samples once per frame: 30 fps then takes other
+  samples than 144 fps (69.0 cm apart). The same input 1 ms later moves the drive by 1.9 cm. Input
+  sampling independent of the frame rate is a follow-up issue that the lead opens.
+- **Alternatives:** (2) sample the input at a fixed rate whatever the display rate (keyboard ramps
+  from the key events' timestamps or in the worker, the gamepad polled on a timer), the follow-up;
+  (3) compare paths rather than positions at the same time, which forgives a time shift but not a
+  later turn-in; (4) widen the 1 cm, which would need a source; (5) keep 40 ms in the app.
+- **Also decided:** the step-cost benchmark (spec 5) fails CI only above twice the 0.1 ms budget,
+  since the CI runner is not the reference laptop; it prints whether the figure is under the
+  0.1 ms target, so the lead reads the CI figure before merging. It measured about 19 µs per step
+  as the worker runs it (model, aids, Rapier ground and collisions, recorder).
+- **Where:** `src/worker/loop.ts` (`INPUT_LATENCY_MS`), `src/worker/protocol.ts`,
+  `tests/validation/determinism.test.ts`, `tests/validation/physicsBudget.test.ts`,
+  `tests/validation/harness/workerRun.ts`.
+- **To reverse:** change `INPUT_LATENCY_MS`, or drop `timeOriginMs` from `init` in
+  `src/app/preview.ts` to apply inputs on arrival; for the benchmark, change the factor in
+  `physicsBudget.test.ts`.
+
+### R26. V10: a spinning front tire on packed snow still pulls; restate "lower acceleration" as lost steering
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #24 ·
+**PR:** #101
+
+- **Found:** V10's second half as first written (full throttle with TCS off accelerates less than
+  gentle throttle 0.3) does not hold: on the 8 % snow grade the car gains 1.045 m/s² at full
+  throttle with TCS off, 0.967 m/s² with TCS on and 0.776 m/s² at gentle throttle (8 s runs,
+  `tests/validation/hillStart.test.ts`, at 1 ms). The snow tire's curve (MathWorks snow shape,
+  spec 4.3) keeps about 91 % of its peak at full spin.
+- **Evidence:** measured slip curves of winter tires on packed snow show little or no drop past
+  the peak, within the measured slip range (up to about 0.4):
+  - Shoop, "Three Approaches to Winter Traction Testing", CRREL Report 93-9, 1993
+    ([PDF](https://apps.dtic.mil/sti/pdfs/ADA276484.pdf)): summarising Domeck (1982), on
+    medium-packed snow one radial snow tire "shows no initial peak and maintained a high traction
+    coefficient (even increasing slightly)" at high slip (figure 3; the other two tires tested
+    peak); the report's own snow test sections gave "gently decreasing" and "relatively flat"
+    drive-traction curves (figures 5d, 5e) over differential speeds up to about 12 km/h.
+  - Svendenius, TFRT-7617, Lund University, 2007, VTI measurements in Arjeplog (already cited in
+    spec 11, [PDF](https://lup.lub.lu.se/search/files/4590032/8627412.pdf)), section 2.3: for
+    winter and studded tires on snow, "no particular force peak" (braking ramps to lock-up).
+  - By contrast, the friction drop at high slip is documented on ice, from frictional melting
+    (Jimenez and Sandu, Tire Science and Technology 48(1), 2020,
+    [PDF](https://par.nsf.gov/servlets/purl/10216180)): a Phase 2 surface, not packed snow.
+  - No source covers sustained full spin (the model reaches slip ratios well over 1 here).
+- **Decided:**
+  - **Keep the snow curve** (no calibration): bending its post-peak shape down to pass the old
+    wording would contradict the measurements above (Product Rule 1). The old wording stays as an
+    `it.fails` test, as documentation with these sources, and turns red if a calibration ever
+    makes it pass.
+  - **Restate V10's second half** (W17, `docs/spec.md` section 11, V10 row): "full throttle with
+    TCS off: front slip over 0.3, and with the road wheels at 5° from 3 s (ESC off) a heading
+    change per metre travelled under 85 % of that at gentle throttle with TCS on and at full
+    throttle with TCS on". Measured per metre, so a faster climb (which turns more for the same
+    steering) does not flatter the result: 1.20°/m with the wheels spinning, against 1.80°/m at
+    gentle throttle and 1.76°/m at full throttle with TCS on (67 % and 69 %). Basis: combined slip
+    and the friction ellipse (spec 4.2; Pacejka, chapter 4): a tire spending its grip on drive has
+    little left to steer with. ICBC names the same risk: "Accelerate gently. Sudden starts can send
+    a vehicle into a skid or cause the wheels to spin." (Learn to Drive Smart, chapter 8,
+    [PDF](https://icbc.com/assets/en/78p0sfcDF4A7jbd0zXgpB3/drivers8.pdf)). No number of the spec
+    is widened.
+  - **Limit, for drill 4 (#40) and free drive:** the model climbs a little faster with the wheels
+    spinning, and it does not model snow polishing or digging in under a spinning tire, which on a
+    real hill is what usually leaves a spinning car stuck. So drill 4 and free drive must not
+    reward the time or distance of a climb, and must not teach that flooring it climbs slower or
+    no faster than a gentle start. Drill 4 teaches what the sources support: spinning wheels steer
+    poorly and can start a skid, so accelerate gently, and TCS keeps the wheels near their peak.
+    Drill 4 adds a release-QA entry for this when it lands.
+- **Alternatives:**
+  - **Calibrate the snow curve's post-peak drop** (E or C, spec 4.3) to pass the old wording: no
+    source supports a falling curve on packed snow, and it would also lower the locked-wheel force,
+    lengthening the ABS-off stops on snow and moving the TCS and lift-off runs, with no
+    measurement asking for it.
+  - **Model snow polishing** (friction falling with spin time as the tire melts and polishes the
+    snow into ice): a real effect, but a time- and temperature-dependent one with no source for
+    its rate; a Phase 2 question with the ice surface.
+  - **Drop V10's second half** and keep only the slip condition: loses the teaching point.
+- **Why:** correct physics over spectacle (Product Rule 1) and teach the official technique
+  (Product Rule 3), with the measurement deciding the target, not the target the curve.
+- **Where:** `tests/validation/hillStart.test.ts`, W17, `docs/spec.md` section 11 (V10 row).
+- **To reverse:** restore the old V10 row and calibrate the snow curve as in the first alternative
+  (`src/physics/surfaces.ts`), or drop the steering half.
+
+### R27. Handling validation: V8 not met with the sourced snow tire, and ESC against a braked lift-off
+
+**Status:** Confirmed by delegation, pending owner review (owner question on V8 and V9 below) ·
+**Date:** 2026-12-18 · **Issue:** #23 · **PR:** #102
+
+- **Decided:**
+  - **Lift from a steady state.** V8 and V9 (spec 11) now lift 15 s into the run, once the test
+    driver has settled the car on the circle (0.25 g within 0.01 g, radial error under 0.1 m,
+    both checked before the lift). The earlier run lifted at 6 s, while the driver was still
+    correcting its line (the car at about 0.28 g and turning faster than steady): its 6.1° with
+    ESC off came from that swing. The lift and the brake move over 0.1 s from the driver's last
+    pedal values (`releaseRamp` of the test driver, PR #88 review), as V8 says.
+  - **The snow tire keeps its shape:** lateral C 1.3, peak at 10°, E 0 (unchanged). A first round
+    of this PR sharpened it (C 1.45, peak at 8°, a fully sliding tire at 76 % of its peak) to meet
+    V8; the review found that this gives the snow tire an ice-like drop with no source. The
+    measured curves say the opposite: Shoop and Coutermarsh, "Tire Cornering Force Test Method
+    for Winter Surfaces", SAE 2006-01-1627 (CRREL instrumented vehicle, steer sweep to about 17°)
+    find that packed-snow curves rise gradually, reach 90 % or more of their maximum by about 7
+    to 10°, and do not drop in that range; only the ice curves peak and fall. The C 1.3 curve
+    rises a little faster (90 % at about 4.5°) and keeps 0.98 of its peak at 17°.
+  - **V8 is not met and is not asserted** (`it.fails` with the measured figure, as the merged run
+    did): the lift with the brake at 0.3 gives 3.69° within 2 s, the lift alone 1.49°.
+  - **ESC** (amends R21):
+    - **Oversteer dead band** 0.01 rad/s (about 0.6°/s) plus 3 % of the intended yaw rate,
+      narrower than the understeer band (0.05 rad/s plus 15 %, unchanged). The car never turns
+      faster than the linear model in steady driving, and on snow a sliding tail shows only a
+      small yaw rate excess while the body slip builds.
+    - **Inner rear released against oversteer.** While ESC brakes the outer front wheel against
+      oversteer, it sets a pressure ceiling of 0 on the inner rear wheel (the hook's `ceiling`):
+      a braked inner rear both pulls the car into the turn and spends the rear grip the tail
+      needs. It only matters while the driver brakes, and the HUD shows that wheel as acted on
+      only then. Production ESC lowers as well as raises single wheels' pressures (van Zanten,
+      SAE 2000-01-1633); the choice of wheel is calibration.
+    - **Body slip first, for a slide** (PR #96 and PR #102 reviews). When the body slip has the
+      tail-out sign, is past 35 % of the 6° threshold (2.1°) and grows by more than 0.5°/s
+      (its rate from the same lagged estimate), ESC (1) drops a yaw demand that would add
+      rotation (the inner rear brake against apparent understeer) and (2) acts on the body slip
+      from 2.1° instead of 6°, with the same gain, so the outer front brake replaces the dropped
+      demand. A body slip that does not grow leaves the understeer intervention alone: on snow
+      at the steady limit the estimate sits near 3.0 to 3.4° with the tail-out sign. The first
+      round of this PR dropped the demand at 3° with nothing in its place, so that from 3° to 6°
+      ESC did nothing against a growing slide (review: 5.47° with ESC on against 2.85° off at
+      brake 0.5, with the sharpened tire). Production ESC judges stability from the body slip and
+      its rate (van Zanten, SAE 2000-01-1633); the 35 % and 0.5°/s are calibration: V9 and the
+      brake sweep are insensitive to the rate (0.25 to 1°/s) and to the gain (1 to 3 times), the
+      share is the lever (V9 at about 3.4° with 50 %, 3.0° with 40 %, 2.8° with 35 %, 2.4° with 30 %).
+    - Unchanged: the 6° body slip threshold, its 0.1 s estimator lag, the gains, the friction
+      estimate. ESC still reads only its own friction estimate, never the surface.
+- **Measured** (`tests/validation/steadyStateCircle.test.ts`, `tests/validation/liftOff.test.ts`,
+  1 ms step):
+  - V6 snow 0.356 g (0.30 to 0.40); dry 0.853 g (0.80 to 0.95). Peak lateral acceleration
+    averaged over 0.5 s, speed raised at 0.1 m/s² on the 100 m circle.
+  - V7 snow: front saturates first, rear never; understeer gradient 1.52°/g up to 80 % of the
+    peak (0.81°/g over its lower half), with the path curvature r/V in place of the nominal 1/R
+    (PR #88 review; amends R17).
+  - V8 (lift and brake 0.3 from the steady state, ESC off): 3.69° within 2 s, not met (over 5°).
+  - V9 (same, ESC on): 2.77° (under 3°); ESC brakes the outer front wheel for 0.28 s, never the
+    inner front or the outer rear, and never brakes the inner rear harder than the pedal.
+  - Brake sweep (lift and brake from the steady state; largest body slip after the lift, ESC off
+    then on; asserted: on never more than off, within 0.05°):
+
+    | Brake            | ESC off                 | ESC on |
+    | ---------------- | ----------------------- | ------ |
+    | 0 (lift alone)   | 1.49°                   | 1.49°  |
+    | 0.2              | 2.34°                   | 2.24°  |
+    | 0.3              | 3.69°                   | 2.77°  |
+    | 0.4              | 8.39° (5.42° within 2 s) | 2.63°  |
+    | 0.5              | 2.74°                   | 2.55°  |
+
+  - Also: sine with dwell (CMVSS 126) passes at 90° to 270° (0 % yaw rate at +1 s and +1.75 s;
+    lateral 2.99 to 3.25 m at 1.07 s; at least 1.83 m). V4 0.0°, V5 35.4° and 5.71 m. V1 to V3
+    unchanged. In the 60 s worker drive (V11) ESC acts on 5033 steps (2882 before this PR), from
+    the narrower oversteer band and the body slip rule; steady cornering below the limit (dry 0.5
+    and 0.7 g, snow 0.25 g) still never wakes it (release-qa: ESC light activity).
+- **Owner question: restate V8 (and with it V9) from sources.** V8's thresholds are derived, not
+  sourced (spec 11), and the spec reads "throttle lifted in 0.1 s or brake 0.3 applied", which the
+  test reads as both at once. With the sourced tire shape a lift-off on packed snow at 0.25 g
+  barely moves the tail (1.5°), a brake application moves it more, and the response is not
+  monotonic in the brake (the table above: 3.7° at 0.3, 8.4° at 0.4, 2.7° at 0.5, where the
+  front axle saturates under braking and the car runs wide instead). The first round's shape gave,
+  with ESC off: 2.21° at 0.2, 6.64° at 0.3, 9.56° at 0.4, 2.85° at 0.5 (review). Proposal: restate
+  V8 from what a lift or a brake application in a snow curve really does to the body slip with a
+  winter tire, for example "lift alone: the body slip grows by less than 3°; brake 0.4 in the
+  curve: over 5° within 2 s", once a source (a vehicle test on packed snow with a lift or a brake
+  in a curve) supports the figures, or a lateral snow measurement supports a falling curve. V9
+  (ESC on, under 3°) is met today at brake 0.3; it should follow the restated V8's manoeuvre.
+  **Drill 6 (#42, lift-off and brake in a snow curve) depends on this answer:** with the current
+  tire a gentle lift does not step the tail out on snow, so the drill needs the brake, or a
+  higher speed, to produce the skid by physics.
+- **Alternatives:**
+  - **Reshape the snow tire to meet V8** (the first round: C 1.45 at 8°; or C 1.5 at 7°, C 1.4
+    at 8°): no source, and against Shoop and Coutermarsh 2006. Rejected by the lead.
+  - **Assert V8 and V9 on the 6 s lift**, as the merged run measured them: the result came from
+    the test driver's correction, not the car, so no.
+  - **Drop the yaw demand with nothing in its place** (the first round): leaves ESC idle from 3°
+    to 6° in a growing slide, worse than ESC off in the review's case. Replaced.
+  - **A body slip threshold that falls with the friction estimate** (van Zanten's rule that the
+    controllable body slip is smaller on low friction): it woke ESC in steady cornering at 0.33 g
+    on snow, where the body slip is already 3.2 to 3.5°. Gating on the slip's growth avoids that.
+  - **Braking the outer front sooner, without the rear release** (the narrow oversteer band
+    alone): the front tires are already at their limit under the pedal, and V9 stayed over 5°
+    in the first round.
+- **Why:** V8 and V9 are measured from the state the spec names; the tire keeps a sourced shape,
+  and the ESC changes are calibration of its own sensors (yaw rate, body slip and its rate,
+  its own friction estimate), never the surface. None adds force, grip or steering: the tire
+  curve and the aids' brake pressures do it.
+- **Where:** `src/physics/surfaces.ts` (`SNOW_LATERAL_PEAK`, the source),
+  `src/physics/aids/esc.ts` (`ESC_OVERSTEER_DEADBAND`, `ESC_OVERSTEER_DEADBAND_SHARE`,
+  `ESC_OVERSTEER_REAR_CEILING`, `ESC_BODY_SLIP_PRIORITY_SHARE`, `ESC_BODY_SLIP_GROWTH_MIN`),
+  spec 4.3 and 4.5, `tests/validation/liftOff.test.ts` (V8 `it.fails`, V9, the brake sweep),
+  `tests/validation/harness/driver.ts` (`releaseRamp`), `tests/validation/harness/metrics.ts`
+  (`understeerGradient`).
+- **To reverse:** put the ESC constants back (the oversteer band equal to the understeer one; the
+  ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on V9 and the sweep,
+  and `esc.test.ts` names each behaviour. Once V8 is restated, replace its `it.fails`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

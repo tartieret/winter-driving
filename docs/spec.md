@@ -54,9 +54,12 @@ A static single-page app. Two threads:
 - **Messages use `postMessage` with transferable buffers, not `SharedArrayBuffer`.** Shared memory
   needs cross-origin isolation headers (COOP and COEP); Netlify could set them (W13), but nothing
   needs shared memory at the snapshot rate (W8).
-- **Input is sampled on the main thread** once per animation frame (the Gamepad API is not
-  available in workers) and posted with a timestamp. The worker holds the latest input between
-  messages.
+- **Input is sampled on the main thread** (the Gamepad API is not available in workers) and posted
+  with a timestamp, once per animation frame or as every sample taken since the last frame. The
+  worker applies each input at its timestamp plus a fixed input latency (8 ms, two worker timer
+  periods, since the app posts each sample in the frame that takes it; never later than its arrival
+  plus the latency), mapped onto simulation time, and holds it until the next one; an input that
+  arrives after its step has run applies from the next step and is counted (W16).
 - **The worker loop** runs on a short timer, advances as many 1 ms steps as wall-clock time
   requires, and caps the catch-up at 100 ms. If it falls behind for more than a second, the
   simulation slows down rather than skipping steps, and the HUD shows a "running slow" warning.
@@ -117,9 +120,14 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
   `μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0)`, `Fz0` the static corner load and `kμ = 0.1`
   (calibration).
 - **Combined slip:** normalised slip vector. With `sx = κ/κpeak` and `sy = α/αpeak`, the total force
-  uses the Magic Formula at `s = |(sx, sy)|` and is split along `(sx, sy)`. Under pure longitudinal
-  or pure lateral slip this reduces to the pure-slip curve, which a unit test checks. The result
-  never exceeds the friction ellipse.
+  uses the Magic Formula at `s = |(sx, sy)|` and, up to the peak (`s ≤ 1`), is split along
+  `(sx, sy)`. Past the peak the contact patch slides, and a sliding patch pushes against its slide
+  velocity, which points along `(κ, α)` in the wheel frame (Pacejka, chapter 3, brush model in full
+  sliding): the force direction blends from the split to `(κ, α)` with the weight
+  `w = clamp(s - 1, 0, 1)`, its magnitude unchanged (W15). A locked wheel therefore gives no
+  steering force, whatever its steer angle. Under pure longitudinal or pure lateral slip this
+  reduces to the pure-slip curve, which a unit test checks. The result never exceeds the friction
+  ellipse.
 - **Aligning moment** is not modelled in the MVP (no force feedback to show it on).
 - **Rolling resistance** 0.012 on dry, 0.02 on packed snow (calibration).
 
@@ -128,7 +136,7 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
 | Surface     | μ0 (peak) | Longitudinal B, C, E       | Lateral (slip angle in rad)                 | Basis |
 | ----------- | --------- | -------------------------- | ------------------------------------------- | ----- |
 | Dry asphalt | 0.95      | 10, 1.9, 0.97 (peak κ ≈ 0.18) | C 1.3, E 0, B so the peak sits near 7°    | Longitudinal shape: MathWorks "dry tarmac" (sourced); μ0 calibrated to V1 |
-| Packed snow | 0.38      | 5, 2.0, 1.0 (peak κ ≈ 0.3)   | C 1.3, E 0, B so the peak sits near 10°   | Longitudinal shape: MathWorks "snow" (sourced); μ0 from Svendenius 2007, calibrated to V2 |
+| Packed snow | 0.38      | 5, 2.0, 1.0 (peak κ ≈ 0.3)   | C 1.3, E 0, B so the peak sits near 10°   | Longitudinal shape: MathWorks "snow" (sourced); μ0 from Svendenius 2007, calibrated to V2; lateral shape consistent with Shoop and Coutermarsh, SAE 2006-01-1627 (gradual rise, no drop to about 17°; owner-review R27) |
 
 The MathWorks table gives longitudinal shapes only, so the lateral shapes and peak slip angles are
 calibration values, checked against V4 to V9. The peak friction of packed snow on winter tires sits
@@ -171,8 +179,13 @@ its activity in the vehicle state for the HUD lights and telemetry.
 - **ESC:** compares the yaw rate with the intended yaw rate from a linear bicycle model,
   `r_target = Vx·δ / (L + K·Vx²)`, capped at `μ·g/Vx` with `μ` the car's own estimate from recent
   peak use (not the true surface value). Against oversteer it brakes the outer front wheel; against
-  understeer the inner rear, and cuts torque (Transport Canada, Electronic Stability Control). It
-  also acts on a body slip angle above a threshold (calibration: 6°).
+  understeer the inner rear, and cuts torque (Transport Canada, Electronic Stability Control).
+  While the driver brakes, against oversteer it also releases the inner rear wheel's brake. It
+  also acts on a body slip angle above a threshold (calibration: 6°). While the body slip grows
+  with the tail out past 35 % of that threshold (a slide, not a steady corner), it acts on it from
+  there and drops a demand that would add rotation (van Zanten, SAE 2000-01-1633: body slip and its
+  rate come first). Its yaw rate dead band is narrower against oversteer than against understeer
+  (calibration, owner-review R21 and R27).
 - **Off means off.** With an aid switched off, nothing replaces it.
 
 ## 5. Simulation loop
@@ -331,16 +344,16 @@ comment. A range is never widened without a source and a decision log entry.
 | V1  | Dry asphalt, ABS on, full brake from 100 km/h to 0           | 42 to 48 m                                                     | Sourced: Auto Bild 2024 winter tire test, dry braking 100 to 0 km/h, 43.0 to 46.4 m across winter tires |
 | V2  | Packed snow, ABS on, full brake from 50 km/h to 0            | 27 to 33 m                                                     | Sourced: same test, snow braking 50 to 0 km/h, 29.1 to 30.9 m |
 | V3  | Same stop from 50 km/h on dry and on snow                    | Snow distance 2 to 3.5 times dry                               | Derived from V1 and V2; ICBC asks for at least twice the normal braking distance |
-| V4  | Packed snow, ABS off, full brake from 50 km/h, steering 90° at the wheel | Heading change under 3° before stopping (locked wheels do not steer) | Combined slip; ICBC, Canada Safety Council |
-| V5  | Same as V4 with ABS on                                       | Heading change over 15°, and the car's path bends toward the steering | Combined slip; Canada Safety Council (ABS keeps steering) |
+| V4  | Packed snow, ABS off, full brake from 50 km/h, steering 90° at the wheel once all four wheels are locked (W15) | Heading change under 3° from the steering input to the stop (locked wheels do not steer) | Combined slip; ICBC, Canada Safety Council |
+| V5  | Same as V4 with ABS on, the steering applied at the same time after the pedal as in V4 | Heading change over 15°, and the car's path bends toward the steering | Combined slip; Canada Safety Council (ABS keeps steering) |
 | V6  | Steady state on a 100 m radius, speed raised slowly, ESC off | Max lateral acceleration 0.30 to 0.40 g on snow, 0.80 to 0.95 g on dry | Derived from μ of section 4.3 and V1 |
 | V7  | Same as V6 on snow                                           | Front axle saturates first: understeer gradient positive, front friction use reaches 1 before rear | FWD sedan with 61 % front load (Milliken, *Race Car Vehicle Dynamics*); concept drill 5 |
 | V8  | Snow, 100 m radius at 0.25 g, ESC off, throttle lifted in 0.1 s or brake 0.3 applied | Body slip angle exceeds 5° within 2 s (lift-off oversteer) | Weight transfer; ICBC rear-wheel skid; thresholds derived |
 | V9  | Same as V8 with ESC on                                       | Body slip angle stays under 3°; ESC braking on the outer front wheel | Transport Canada, Electronic Stability Control |
-| V10 | Snow, 8 % grade, start from rest                             | Gentle throttle (0.3) with TCS on: moves off; full throttle with TCS off: front slip over 0.3 and lower acceleration than gentle throttle | Concept drill 4; derived (`tan θ ≤ μ·front load share`) |
+| V10 | Snow, 8 % grade, start from rest                             | Gentle throttle (0.3) with TCS on: moves off; full throttle with TCS off: front slip over 0.3, and with the road wheels at 5° from 3 s (ESC off) a heading change per metre travelled under 85 % of that at gentle throttle with TCS on and at full throttle with TCS on (W17) | Concept drill 4; derived (`tan θ ≤ μ·front load share`); combined slip, friction ellipse (4.2; Pacejka, ch. 4); ICBC Learn to Drive Smart, ch. 8 ("Accelerate gently"); no drop past the peak on packed snow (Shoop, CRREL 93-9, 1993; Svendenius 2007, sect. 2.3) |
 | V11 | Any 60 s scripted run, twice                                 | Bit-identical final state                                      | Product Rule 4 |
 | V12 | Snow, 8 % grade, brake 0.5 held, 60 s                        | Drift under 1 cm, speed under 1 mm/s throughout                | Numerics |
-| V13 | Same 30 s scripted run with inputs delivered at 30 fps and at 144 fps | Same trajectory within 1 cm (only input timing differs) | Product Rule 4 |
+| V13 | Same 30 s scripted run with the same input samples delivered at 30 fps and at 144 fps | Same trajectory within 1 cm (same input samples, only their delivery differs) | Product Rule 4; W16 |
 
 V2 and V1 come from a European magazine test on prepared test tracks with current premium and
 mid-range tires; real BC roads vary more. They anchor the model to measured data; the closed beta

@@ -2,7 +2,9 @@
 
 The tests here check the vehicle model against the targets of `docs/spec.md`, section 11 (V1 to
 V13). Each runs a scripted manoeuvre on the model directly, at the production step (1 ms), without
-the worker, rendering or Rapier, and makes no network call (`CLAUDE.md`, Testing Guidelines).
+the worker, rendering or Rapier, and makes no network call (`CLAUDE.md`, Testing Guidelines). The
+exceptions are V11 and V13 (`determinism.test.ts`) and the step-cost benchmark
+(`physicsBudget.test.ts`), which are about the worker loop and the Rapier world themselves.
 
 `npm test` runs them with the unit tests (`vitest.config.ts` includes `tests/validation/**`).
 
@@ -23,7 +25,11 @@ Import everything from `./harness`.
   path (the circle) with a closed-loop steering law, and optionally a target speed with the
   throttle. It exists for the constant-radius runs only and is never shipped: the app never steers
   for the driver (Product Rule 2). `release` makes it let go and hold the steering wheel still
-  (the fixed-steer convention of the lift-off test, V8 and V9).
+  (the fixed-steer convention of the lift-off test, V8 and V9); `releaseRamp` then moves the pedals
+  from the driver's last values to the base input over that time ("throttle lifted in 0.1 s"). The
+  driver needs about 10 s to settle on the circle: act on the car (lift, brake) only once it is
+  steady, and check that it is (`liftOff.test.ts`), or the result measures the driver's correction
+  instead of the car.
 - **Runner** (`runner.ts`): `runManoeuvre({ world, input, speed?, aids?, startBrake?, duration,
   until?, recordEvery?, probes? })` builds the sedan, settles it on the ground, gives it its start
   speed and steps it. `aids` takes the `DriverAids` object (ABS, TCS and ESC once #15 to #17 merge;
@@ -32,6 +38,14 @@ Import everything from `./harness`.
 - **Trace** (`trace.ts`): the time series (position, heading, speed, velocities, accelerations,
   yaw rate, body slip, friction use per axle, road-wheel angle, and the input held from each
   sample on). `probes` add channels, such as one wheel's load, or ABS activity as 0 or 1.
+- **Worker runs** (`workerRun.ts`), for the targets about the worker loop rather than the model
+  alone (V11 and V13) and for the step-cost benchmark: `drivePadScenario()` (a 200 m wide test road
+  with a dry start, packed snow, a grade and a few objects), `scriptedDrive(t, out)` (a continuous
+  60 s driver that brings ABS, TCS and ESC into play), and `runThroughLoop({ scenario, seconds, fps,
+  sampleHz?, tickRhythm? })`, which runs the real `PhysicsLoop` on a fake clock and sends the
+  driver's input at a frame rate through its `input` message: one sample per frame, or with
+  `sampleHz` every sample taken since the last frame, each with its own timestamp. These use Rapier and the loop; the other tests do
+  not.
 - **Metrics** (`metrics.ts`): `stoppingDistance`, `headingChange`, `displacementFrom`,
   `maxLateralAcceleration`, `centripetalAcceleration`, `maxBodySlip`, `firstTimeAbsAtLeast`,
   `axleSaturation`, `understeerGradient`, `drift`, `maxTrajectoryDeviation`, `linearFit`. Each is

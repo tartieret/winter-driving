@@ -24,6 +24,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Collider, World } from '@dimforge/rapier3d-compat';
 import type { GroundHit, GroundQuery } from '../../physics/ground';
+import type { BodyBox } from '../../physics/vehicles/params';
+import { SEDAN_BODY_BOX } from '../../physics/vehicles/sedan';
 import { SURFACE_IDS, type SurfaceId, type Vec3 } from '../../physics/types';
 import {
   buildRoadGeometry,
@@ -33,7 +35,9 @@ import {
 } from '../../scenarios/geometry';
 import { buildTerrainMesh } from '../../scenarios/terrain';
 import type { Scenario } from '../../scenarios/types';
-import { objectShapes } from './objects';
+import { CarCollisions, type CollisionObject } from './carCollisions';
+import { ALL_GROUPS, collisionGroups, GROUP_GROUND, GROUP_OBJECT } from './groups';
+import { objectMass, objectShapes } from './objects';
 import { TriangleLocator } from './triangleLocator';
 
 let ready: Promise<void> | null = null;
@@ -44,14 +48,8 @@ export function loadRapier(): Promise<void> {
   return ready;
 }
 
-/**
- * Collision groups (Rapier's 16-bit membership and filter masks). The wheel rays see the ground
- * only: a wheel never rolls onto a cone or a guard rail (the body collider meets those, #19).
- */
-export const GROUP_GROUND = 0x0001;
-export const GROUP_OBJECT = 0x0002;
-const ALL_GROUPS = 0xffff;
-const groups = (membership: number, filter: number): number => (membership << 16) | filter;
+export { GROUP_CAR, GROUP_GROUND, GROUP_OBJECT } from './groups';
+const groups = collisionGroups;
 
 /** What a ground collider is, to turn a hit into a surface and a plane. */
 interface GroundCollider {
@@ -70,6 +68,8 @@ export interface RapierWorld {
   readonly ground: RapierGround;
   /** The objects' colliders (cones, stopped cars, guard rail pieces), in scenario order. */
   readonly objectColliders: readonly Collider[];
+  /** The car body's collisions with the objects. */
+  readonly collisions: CarCollisions;
   /** The road geometries, in scenario order. */
   readonly geometries: readonly RoadGeometry[];
   free(): void;
@@ -79,10 +79,12 @@ export interface RapierWorld {
  * Builds the Rapier world of a scenario. The scenario should have passed `validateScenario`.
  *
  * @param meshOptions road mesh options: pass the renderer's, so collider and render mesh match
+ * @param bodyBox the car body's collision box (default: the sedan's)
  */
 export async function createRapierWorld(
   scenario: Scenario,
   meshOptions: RoadMeshOptions = {},
+  bodyBox: Readonly<BodyBox> = SEDAN_BODY_BOX,
 ): Promise<RapierWorld> {
   await loadRapier();
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
@@ -109,7 +111,8 @@ export async function createRapierWorld(
 
   const byRoad = new Map(geometries.map((g) => [g.road.id, g]));
   const objectColliders: Collider[] = [];
-  for (const object of scenario.objects) {
+  const collisionObjects: CollisionObject[] = [];
+  for (const [index, object] of scenario.objects.entries()) {
     const geometry = byRoad.get(object.road);
     if (!geometry) throw new Error(`object on unknown road "${object.road}"`);
     for (const shape of objectShapes(object, geometry)) {
@@ -125,9 +128,12 @@ export async function createRapierWorld(
         .setTranslation(shape.position.x, shape.position.y, shape.position.z)
         .setRotation(shape.rotation)
         .setCollisionGroups(groups(GROUP_OBJECT, ALL_GROUPS));
-      objectColliders.push(world.createCollider(desc));
+      const collider = world.createCollider(desc);
+      objectColliders.push(collider);
+      collisionObjects.push({ collider, kind: object.kind, index, mass: objectMass(object.kind) });
     }
   }
+  const collisions = new CarCollisions(world, collisionObjects, bodyBox);
 
   // One step updates the broad phase so ray casts see the colliders. With no rigid body and no
   // gravity it moves nothing.
@@ -136,6 +142,7 @@ export async function createRapierWorld(
     world,
     ground,
     objectColliders,
+    collisions,
     geometries,
     free: () => world.free(),
   };

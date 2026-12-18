@@ -20,7 +20,9 @@
  *
  * `release`: once it holds, the driver lets go of the loop and holds the steering wheel where it
  * is (the fixed-steer convention of the lift-off test, ISO 9816), and the pedals come from the base
- * input from then on.
+ * input from then on. With `releaseRamp`, the throttle and brake move from the driver's last values
+ * to the base input's linearly over that time (V8's "throttle lifted in 0.1 s"); without it they
+ * jump to the base input in one step.
  */
 
 import type { DriverInput, VehicleState } from '../../../src/physics/types';
@@ -37,6 +39,11 @@ export interface PathDriverOptions {
   speed?: (t: number) => number;
   /** Let go of the loop the first step this holds (latched). */
   release?: (state: Readonly<VehicleState>) => boolean;
+  /**
+   * After `release`, time over which the throttle and brake move from the driver's last values to
+   * the base input's, s (default 0: a step).
+   */
+  releaseRamp?: number;
   /** Gains (defaults below). */
   gains?: Partial<PathDriverGains>;
 }
@@ -75,6 +82,8 @@ export class PathDriver implements InputSource {
   private speedIntegral = 0;
   private lastTime = 0;
   private steer = 0;
+  private throttle = 0;
+  private brake = 0;
 
   constructor(readonly options: PathDriverOptions) {
     this.gains = { ...DEFAULT_PATH_DRIVER_GAINS, ...options.gains };
@@ -87,6 +96,8 @@ export class PathDriver implements InputSource {
     this.speedIntegral = 0;
     this.lastTime = 0;
     this.steer = 0;
+    this.throttle = 0;
+    this.brake = 0;
   }
 
   sample(state: Readonly<VehicleState>, out: DriverInput): void {
@@ -98,6 +109,10 @@ export class PathDriver implements InputSource {
     if (this.releasedAt === undefined && o.release?.(state)) this.releasedAt = t;
     if (this.releasedAt !== undefined) {
       out.steer = this.steer;
+      const ramp = o.releaseRamp ?? 0;
+      const u = ramp > 0 ? Math.min(1, (t - this.releasedAt) / ramp) : 1;
+      out.throttle = this.throttle + (out.throttle - this.throttle) * u;
+      out.brake = this.brake + (out.brake - this.brake) * u;
       return;
     }
     const g = this.gains;
@@ -122,6 +137,8 @@ export class PathDriver implements InputSource {
       out.throttle = Math.max(0, Math.min(1, throttle));
       out.brake = 0;
     }
+    this.throttle = out.throttle;
+    this.brake = out.brake;
   }
 }
 

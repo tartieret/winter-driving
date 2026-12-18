@@ -11,6 +11,7 @@ import {
   createDriverAids,
   PhysicsLoop,
   RECORD_LIMIT_REASON,
+  timeLimitMonitor,
   type LoopWorld,
   type PhysicsLoopOptions,
 } from './loop';
@@ -18,6 +19,7 @@ import { placeVehicle, vehicleStartOnRoad } from './placement';
 import { isWorkerToMainMessage, PROTOCOL_VERSION, type WorkerToMainMessage } from './protocol';
 import { snapshotCount } from './recorder';
 import { decodeVehicleState, encodeVehicleState } from './stateCodec';
+import type { CollisionEvent } from './world/carCollisions';
 import { createRapierWorld } from './world/rapierWorld';
 
 interface Posted {
@@ -317,6 +319,63 @@ describe('PhysicsLoop: runs and replays', () => {
     expect(compared).toBe(record.snapshots.length - 1);
   });
 
+  it("resolves the body's collisions each step and passes their events to the run monitor", async () => {
+    // A stopped car across the start lane, 20 m ahead of a car starting at 50 km/h.
+    const scenario = scenarioWith((s) => {
+      s.run.timeLimit = 3;
+      s.start.speed = 50 / 3.6;
+      s.objects = [
+        {
+          kind: 'stoppedCar',
+          road: 'main',
+          station: 30,
+          offset: 1.75,
+          relativeHeading: Math.PI / 2,
+        },
+      ];
+    });
+    const events: CollisionEvent[] = [];
+    const h = await loaded(scenario, {
+      createRunMonitor: (sc: Scenario) => ({
+        check: timeLimitMonitor(sc).check,
+        collision: (e: CollisionEvent) => events.push(e),
+      }),
+    });
+    await h.send('start');
+    h.run(3100);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ object: 'stoppedCar', objectIndex: 0 });
+    const record = replayOf(h);
+
+    // The record re-simulates bit for bit with the same collision step after each vehicle step.
+    const world = await createRapierWorld(scenario);
+    const vehicle = placeVehicle(
+      SEDAN,
+      scenario.start,
+      world.geometries,
+      world.ground,
+      createDriverAids(),
+    );
+    world.collisions.reset(vehicle);
+    const again: CollisionEvent[] = [];
+    const bySteps = new Map(record.snapshots.map((s) => [s.step, s]));
+    for (let k = 1; k <= record.end.step; k++) {
+      stepVehicle(
+        vehicle,
+        inputAtStep(record.inputs, k) as DriverInput,
+        VEHICLE_STEP,
+        world.ground,
+      );
+      world.collisions.resolve(vehicle, (e) => again.push(e));
+      const recorded = bySteps.get(k);
+      if (recorded) expect(decodeVehicleState(encodeVehicleState(vehicle.state))).toEqual(recorded);
+    }
+    world.free();
+    expect(again).toEqual(events);
+    // The car stopped short of the stopped car and bounced back.
+    expect(vehicle.state.velocity.x).toBeLessThan(0.5);
+  });
+
   it('gives the same record for the same inputs and timing', async () => {
     const records: ArrayBuffer[] = [];
     for (let i = 0; i < 2; i++) {
@@ -401,5 +460,158 @@ describe('PhysicsLoop: runs and replays', () => {
     for (const m of h.messages('snapshot')) {
       expect(Number.isFinite(decodeVehicleState(m.state).position.y)).toBe(true);
     }
+  });
+});
+
+describe('PhysicsLoop: input timing (W16)', () => {
+  const START = 50_000;
+  /** Steer of the input the step from state `j` to `j + 1` applied, from the replay. */
+  const steerAt = (record: ReplayRecord, j: number): number =>
+    (inputAtStep(record.inputs, j + 1) as DriverInput).steer;
+
+  /** A started run on the same clock as the main thread's, with a 0.2 s time limit. */
+  async function timed(options: Partial<PhysicsLoopOptions> = {}, initFields = {}) {
+    const h = harness({ timeOrigin: 0, ...options });
+    await h.send('init', { timeOriginMs: 0, ...initFields });
+    await h.send('loadScenario', {
+      scenario: scenarioWith((s) => (s.run.timeLimit = 0.2)),
+      runId: 1,
+    });
+    await h.send('start');
+    return h;
+  }
+
+  it('applies an input from its sampling time plus the latency, mapped onto simulation time', async () => {
+    const h = await timed({ inputLatencyMs: 40 });
+    h.run(12);
+    // Sampled at 5 ms of the run, arrived at 12 ms: due at 45 ms.
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 5 });
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 44)).toBe(0);
+    expect(steerAt(record, 45)).toBeCloseTo(0.5, 4);
+    expect(h.loop.lateInputCount).toBe(0);
+    expect(h.messages('runEvent')).toEqual([]);
+  });
+
+  it('converts the main thread clock with the two time origins', async () => {
+    // The main thread's clock reads 300 ms more than the worker's at the same instant.
+    const h = await timed({ inputLatencyMs: 10, timeOrigin: 1_000 }, { timeOriginMs: 700 });
+    h.run(25);
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 300 + 20 });
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 29)).toBe(0);
+    expect(steerAt(record, 30)).toBeCloseTo(0.5, 4);
+  });
+
+  it('gives the same steps for the same samples whatever the batching and the timer', async () => {
+    const records: ReplayRecord[] = [];
+    for (const [frameMs, tick] of [
+      [7, 4],
+      [33, 17],
+    ] as const) {
+      const h = await timed({ inputLatencyMs: 40 });
+      const samples = Array.from({ length: 50 }, (_, n) => n * 3);
+      let sent = 0;
+      for (let t = 0; t < 300; t += tick) {
+        // Each frame posts every sample taken since the last one.
+        if (Math.floor((t + tick) / frameMs) > Math.floor(t / frameMs)) {
+          while (sent < samples.length && (samples[sent] as number) <= t) {
+            const at = samples[sent] as number;
+            await h.send('input', {
+              input: input({ steer: Math.sin(at / 20) }),
+              sampledAtMs: START + at,
+            });
+            sent++;
+          }
+        }
+        h.advance(tick);
+      }
+      expect(h.loop.lateInputCount).toBe(0);
+      records.push(replayOf(h));
+    }
+    expect(records[1]?.inputs).toEqual(records[0]?.inputs);
+    expect(records[1]?.end).toEqual(records[0]?.end);
+  });
+
+  it('never holds an input past its arrival plus the latency (a time origin 10 s off)', async () => {
+    // The main thread claims an origin 10 s later than its real one: every sample would look 10 s
+    // in the future and wait that long. The bound applies it at its arrival plus the latency.
+    const h = await timed({ inputLatencyMs: 10 }, { timeOriginMs: 10_000 });
+    h.run(12);
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 5 });
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 21)).toBe(0);
+    expect(steerAt(record, 22)).toBeCloseTo(0.5, 4);
+    expect(h.loop.lateInputCount).toBe(0);
+  });
+
+  it('applies a late input from the next step, counts it and reports it at the end', async () => {
+    const h = await timed({ inputLatencyMs: 4 });
+    h.run(20);
+    // Due at 5 ms, 15 steps ago.
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 1 });
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 19)).toBe(0);
+    expect(steerAt(record, 20)).toBeCloseTo(0.5, 4);
+    expect(h.loop.lateInputCount).toBe(1);
+    const events = h.messages('runEvent');
+    expect(events.length).toBe(1);
+    expect(events[0]).toMatchObject({ runId: 1, kind: 'lateInputs', value: 1 });
+    expect(events[0]?.time).toBeCloseTo(0.2, 9);
+    expect(record.events).toEqual([{ kind: 'lateInputs', time: events[0]?.time, value: 1 }]);
+    const types = h.posted.map((p) => p.message.type);
+    expect(types.indexOf('runEvent')).toBeLessThan(types.indexOf('runEnd'));
+  });
+
+  it('keeps the mapping when the clock drops time to catch up', async () => {
+    const h = await timed({ inputLatencyMs: 10 });
+    h.run(20);
+    // Due at 30 ms of wall time, which a 300 ms stall then drops: the clock runs 100 steps and
+    // drops 200 ms (MAX_CATCH_UP_MS), so this input applies late, from the first step it can.
+    await h.send('input', { input: input({ steer: 0.3 }), sampledAtMs: START + 20 });
+    h.advance(300);
+    // Sampled after the stall: due 10 ms after the simulation time of its sampling (120 ms).
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 320 });
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 19)).toBe(0);
+    expect(steerAt(record, 20)).toBeCloseTo(0.3, 4);
+    expect(steerAt(record, 129)).toBeCloseTo(0.3, 4);
+    expect(steerAt(record, 130)).toBeCloseTo(0.5, 4);
+    expect(h.loop.lateInputCount).toBe(1);
+  });
+
+  it('without the main thread time origin, applies the latest input from the next step', async () => {
+    const h = harness({ timeOrigin: 0 });
+    await h.send('init');
+    await h.send('loadScenario', {
+      scenario: scenarioWith((s) => (s.run.timeLimit = 0.2)),
+      runId: 1,
+    });
+    await h.send('start');
+    h.run(20);
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: 1 });
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 19)).toBe(0);
+    expect(steerAt(record, 20)).toBeCloseTo(0.5, 4);
+    expect(h.loop.lateInputCount).toBe(0);
+  });
+
+  it('applies the inputs held over a pause from the first step after resume', async () => {
+    const h = await timed({ inputLatencyMs: 40 });
+    h.run(20);
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 19 });
+    await h.send('pause');
+    h.run(500);
+    await h.send('resume');
+    h.run(300);
+    const record = replayOf(h);
+    expect(steerAt(record, 19)).toBe(0);
+    expect(steerAt(record, 20)).toBeCloseTo(0.5, 4);
   });
 });
