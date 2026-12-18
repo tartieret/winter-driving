@@ -19,6 +19,14 @@
  * run). Without the main thread's `timeOriginMs` (an older main thread), the latest input applies
  * from the next step.
  *
+ * Device input (owner review R45). The app posts the driver's devices raw (`deviceInput`: key
+ * events, and the gamepad and mouse every 4 ms), queued the same way. Each step then runs the
+ * input smoothing (`InputSmoother`, src/input/smoother.ts) for one step on simulation time, with
+ * the speed of the state it steps from, on the device state due at that step: the keyboard ramps
+ * and the speed-sensitive steering range no longer depend on the frame rate. The smoother
+ * restarts at each run's start and at `resume`. The snapshot carries what the smoothing showed
+ * (`inputDisplay`) for the HUD.
+ *
  * Each step, in order:
  * 1. Take the queued inputs due at this step, and record the applied input (quantised as the
  *    replay stores it, so the recorded input is exactly the one the physics used:
@@ -43,9 +51,12 @@
  * touched (Product Rule 2).
  */
 
+import { INPUT_TUNING, type InputTuning } from '../input/tuning';
+import type { InputDisplay } from '../input/mapping';
+import { InputSmoother, NEUTRAL_DEVICE_FRAME, type DeviceFrame } from '../input/smoother';
 import type { DriverAids } from '../physics/aids/hook';
 import type { GroundQuery } from '../physics/ground';
-import type { DriverInput, VehicleState } from '../physics/types';
+import type { AidSwitches, DriverInput, VehicleState } from '../physics/types';
 import { stepVehicle, VEHICLE_STEP, type Vehicle } from '../physics/vehicle';
 import type { VehicleParams } from '../physics/vehicles/params';
 import { createDriverAids as createAidsComposite } from '../physics/aids/driverAids';
@@ -59,6 +70,7 @@ import {
   isMainToWorkerMessage,
   isVersionMismatch,
   PROTOCOL_VERSION,
+  type DeviceInputMessage,
   type LoadScenarioMessage,
   type RecordLimitMode,
   type WorkerErrorCode,
@@ -129,11 +141,13 @@ export function timeLimitMonitor(scenario: Scenario): RunMonitor {
 export const RECORD_LIMIT_REASON = 'recordLimit';
 
 /**
- * Fixed delay from an input's sampling to the simulation time it is applied at, ms (W16). The app
- * posts one sample per frame, in the same callback that takes it, so a sample only needs to cross
- * to the worker and wait for its next timer tick: two worker timer periods (browsers clamp nested
- * timers to about 4 ms). An input that takes longer is applied late (see the module doc). A
- * sampler that batches the samples of a frame needs one frame more (V13 runs that case with 40 ms).
+ * Fixed delay from an input's sampling to the simulation time it is applied at, ms (W16, owner
+ * review R45). The app posts each sample as it takes it (a key event in its handler, the gamepad
+ * and mouse in their 4 ms timer callback), never batched per frame, so a sample only needs to
+ * cross to the worker and wait for its next timer tick: two worker timer periods (browsers clamp
+ * nested timers to about 4 ms). An input that takes longer (a key event whose dispatch waited for
+ * a long frame on the main thread) is applied late (see the module doc). A sampler that batches
+ * the samples of a frame would need one frame more (V13 runs that case with 40 ms).
  */
 export const INPUT_LATENCY_MS = 8;
 
@@ -147,6 +161,8 @@ export interface PhysicsLoopOptions {
   timeOrigin?: number;
   /** Input latency, ms (default `INPUT_LATENCY_MS`). */
   inputLatencyMs?: number;
+  /** The input smoothing's calibration for `deviceInput` (default `INPUT_TUNING`). */
+  inputTuning?: InputTuning;
   /** Sends a message to the main thread, with the buffers to transfer. */
   post: (message: WorkerToMainMessage, transfer: Transferable[]) => void;
   /** Sets up the engine before `ready` (default: compile Rapier). */
@@ -179,9 +195,14 @@ interface QueuedInput {
    * steps reach it, so time dropped by the catch-up cap moves every queued input alike.
    */
   dueWallMs: number | null;
-  /** The input as applied (quantised, aid switches per the scenario). */
-  input: DriverInput;
+  /** An `input` message: the input as applied (quantised, aid switches per the scenario). */
+  input?: DriverInput;
+  /** A `deviceInput` message: the parts it updates. */
+  device?: DeviceUpdate;
 }
+
+/** What a `deviceInput` message changes of the device state. */
+type DeviceUpdate = Pick<DeviceInputMessage, 'keys' | 'devices' | 'aids'>;
 
 /** Slack when rounding a due time up to a step, ms: absorbs float error at a step boundary. */
 const DUE_EPSILON_MS = 1e-6;
@@ -210,6 +231,15 @@ export class PhysicsLoop {
   });
   /** Inputs waiting for their step while running, in step order. */
   private pending: QueuedInput[] = [];
+  /** Whether the input comes as `deviceInput` (smoothed here) rather than `input`. */
+  private deviceMode = false;
+  /** The device state the steps smooth (`deviceInput`), the latest one due. */
+  private devices: DeviceFrame = NEUTRAL_DEVICE_FRAME;
+  /** The aid switches of the latest `deviceInput` due. */
+  private deviceAids: AidSwitches = { abs: true, tcs: true, esc: true };
+  private readonly smoother: InputSmoother;
+  /** What the smoothing showed at the last step (`deviceInput`), for the snapshots. */
+  private display: InputDisplay | null = null;
   /**
    * What to add to a main-thread `performance.now()` time to get the worker's `now()` time of the
    * same instant, ms, or null without the main thread's `timeOriginMs` (inputs then apply from the
@@ -228,6 +258,7 @@ export class PhysicsLoop {
 
   constructor(options: PhysicsLoopOptions) {
     this.options = options;
+    this.smoother = new InputSmoother(options.inputTuning ?? INPUT_TUNING);
   }
 
   /** Inputs of the current run applied later than due (see the module doc). */
@@ -299,8 +330,13 @@ export class PhysicsLoop {
       if (this.phaseValue === 'uninitialised') {
         // Inputs are held and `pause` and `resume` get no reply (./protocol.ts); the rest is
         // refused until `ready`.
-        if (data.type === 'input') this.latest = data.input;
-        else if (data.type !== 'pause' && data.type !== 'resume') {
+        if (data.type === 'input') {
+          this.latest = data.input;
+          this.deviceMode = false;
+        } else if (data.type === 'deviceInput') {
+          this.deviceMode = true;
+          this.applyDevice(data);
+        } else if (data.type !== 'pause' && data.type !== 'resume') {
           this.postError('notReady', `"${data.type}" before init`);
         }
         return;
@@ -331,14 +367,27 @@ export class PhysicsLoop {
           return;
         case 'input':
           this.latest = data.input;
-          if (this.phaseValue === 'running') this.enqueue(data.sampledAtMs);
-          else this.updateApplied();
+          this.deviceMode = false;
+          if (this.phaseValue === 'running') {
+            this.enqueue(data.sampledAtMs, { input: this.prepare(data.input) });
+          } else this.updateApplied();
           return;
+        case 'deviceInput': {
+          this.deviceMode = true;
+          const device: DeviceUpdate = { aids: data.aids };
+          if (data.keys !== undefined) device.keys = data.keys;
+          if (data.devices !== undefined) device.devices = data.devices;
+          if (this.phaseValue === 'running') this.enqueue(data.sampledAtMs, { device });
+          else this.applyDevice(device);
+          return;
+        }
         case 'pause':
           if (this.phaseValue === 'running') {
             this.phaseValue = 'paused';
             this.clock.stop();
-            // Held inputs apply from the first step after `resume` (./protocol.ts).
+            // Held inputs apply from the first step after `resume` (./protocol.ts): the device
+            // updates in order, so the latest of each part holds.
+            for (const queued of this.pending) if (queued.device) this.applyDevice(queued.device);
             this.pending = [];
             this.updateApplied();
           }
@@ -346,6 +395,8 @@ export class PhysicsLoop {
         case 'resume':
           if (this.phaseValue === 'paused') {
             this.phaseValue = 'running';
+            // The smoothing starts again from centre and released pedals, as at a run's start.
+            this.smoother.reset();
             this.startClock();
           }
           return;
@@ -396,6 +447,8 @@ export class PhysicsLoop {
     this.phaseValue = 'loading';
     this.recorder = null;
     this.pending = [];
+    this.smoother.reset();
+    this.display = null;
     this.clock.reset();
     // The runId just changed: tell the new run the warning is down.
     if (this.reportedSlow) this.reportSlow();
@@ -454,11 +507,10 @@ export class PhysicsLoop {
     this.wallAtSimZero = now - (this.vehicle as Vehicle).state.step * STEP_MS;
   }
 
-  /** Queues the latest input until it is due (see the module doc). */
-  private enqueue(sampledAtMs: number): void {
-    const input = this.prepare(this.latest as DriverInput);
+  /** Queues an input or a device update until it is due (see the module doc). */
+  private enqueue(sampledAtMs: number, entry: Omit<QueuedInput, 'dueWallMs'>): void {
     if (this.mainToWorkerMs === null) {
-      this.pending.push({ dueWallMs: null, input });
+      this.pending.push({ dueWallMs: null, ...entry });
       return;
     }
     const latency = this.options.inputLatencyMs ?? INPUT_LATENCY_MS;
@@ -471,7 +523,19 @@ export class PhysicsLoop {
     // Keep the order of the due times; one due with a queued one comes after it and wins.
     let i = this.pending.length;
     while (i > 0 && ((this.pending[i - 1] as QueuedInput).dueWallMs ?? -Infinity) > dueWallMs) i--;
-    this.pending.splice(i, 0, { dueWallMs, input });
+    this.pending.splice(i, 0, { dueWallMs, ...entry });
+  }
+
+  /** Updates the device state with the parts a `deviceInput` carries. */
+  private applyDevice(update: DeviceUpdate): void {
+    this.deviceAids = update.aids;
+    if (update.keys === undefined && update.devices === undefined) return;
+    this.devices = {
+      keyboard: update.keys ?? this.devices.keyboard,
+      gamepad: update.devices ? update.devices.gamepad : this.devices.gamepad,
+      mouse: update.devices ? update.devices.mouse : this.devices.mouse,
+      pageActive: update.devices ? update.devices.pageActive : this.devices.pageActive,
+    };
   }
 
   /**
@@ -489,7 +553,8 @@ export class PhysicsLoop {
         if (dueStep > step) return;
         if (dueStep < step) this.late += 1;
       }
-      this.applied = head.input;
+      if (head.input) this.applied = head.input;
+      if (head.device) this.applyDevice(head.device);
       pending.shift();
     }
   }
@@ -514,6 +579,16 @@ export class PhysicsLoop {
   private step(): void {
     const vehicle = this.vehicle as Vehicle;
     this.takeDueInputs(vehicle.state.step);
+    if (this.deviceMode) {
+      // One step of the input smoothing, on simulation time, with the speed it steps from.
+      const out = this.smoother.step(this.devices, vehicle.state.speed, VEHICLE_STEP);
+      this.display = out.display;
+      this.applied = this.prepare({
+        ...out.smoothed,
+        handbrake: false,
+        aids: { ...this.deviceAids },
+      });
+    }
     const input = this.applied;
     this.recorder?.recordInput(input);
     const world = this.world as LoopWorld;
@@ -590,6 +665,7 @@ export class PhysicsLoop {
         time: slots[0] as number,
         step: slots[1] as number,
         state,
+        ...(this.deviceMode && this.display !== null ? { inputDisplay: this.display } : {}),
       },
       [state],
     );

@@ -1793,6 +1793,64 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
   `absStopScoreOptions`; the validation test states the expected ranking.
 
+### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #100
+
+- **Decided:**
+  - **The main thread posts the devices raw**, as a new `deviceInput` message: each change of the
+    held driving keys as soon as its event is dispatched, stamped with the event's own time
+    (`KeyboardEvent.timeStamp`), and the gamepad and the mouse every **4 ms** on a main-thread
+    timer (the Gamepad API is not available in workers), stamped with the time each sample is
+    taken. Nothing is batched per frame. Nothing is posted outside a run (Product Rule 2).
+  - **The worker runs the input smoothing** of spec 7 (the keyboard ramps, the speed-sensitive
+    keyboard range, the gamepad and mouse rate limits, the device take-over rules, all unchanged
+    from R4 and R37) once per 1 ms physics step, on simulation time, with the speed of the
+    simulated state. The code stays in `src/input/` (`InputSmoother`), pure, and nothing new acts
+    on the car: it is the same smoothing, stepped by the physics clock instead of the display.
+  - **The HUD** shows the smoothed input from the snapshot's state, as before, and the driver's
+    request before smoothing (the line on each bar) from a new optional `inputDisplay` on the
+    snapshot, so the smoothing stays visible (Product Rule 2). The line now updates at 60 Hz with
+    the snapshots, up to one snapshot ahead of the bars.
+  - **Input latency stays 8 ms** (`INPUT_LATENCY_MS`, W16): each sample is posted in the callback
+    that takes it, so it only waits for the worker's next timer tick, as before. A key event
+    whose dispatch waited longer than the latency for main-thread work arrives after its step and
+    applies on arrival (a late input, counted, as in W16).
+  - **The smoothing restarts** from centre and released pedals at each run's start and at resume,
+    as the input layer did before (now in the worker).
+  - **Protocol:** `deviceInput` and `SnapshotMessage.inputDisplay` are added without a version
+    bump; `input` (already smoothed) stays valid for the tests and the dev rate check, and the
+    worker uses whichever of the two it received last.
+- **Measured** (worker-level test with timestamped key events, `tests/validation/determinism.test.ts`):
+  20 key changes over 30 s on the drive pad, at 30 fps with an irregular worker timer and 5 ms of
+  main-thread work per frame, and at 144 fps with 2 ms: the same run, gap 0.0 cm (target 1 cm), no
+  late input. The same presses smoothed once per frame (the app before this change): 69.1 cm
+  apart. With 20 ms of main-thread work per 30 fps frame, 6 of the 20 key changes arrive late and
+  the run moves by 3.7 m (information, the limit of an 8 ms latency).
+- **Not covered:** browsers deliver `pointermove` about once per frame, so the mouse position the
+  timer reads still moves at the frame rate (`getCoalescedEvents` could give sub-frame positions);
+  timer callbacks also wait for a busy main thread, so gamepad samples bunch after a long frame
+  (each still stamped with when it was read).
+- **Alternatives:** (1) a longer latency (25 to 40 ms) so a key event survives a long frame on a
+  slow laptop, at the cost of delay in every input (W16: transport delay destabilises the driver);
+  (2) keep the smoothing on the main thread, stepped at 1 ms from the timestamps, with the speed
+  read from the interpolated snapshots (not the simulated speed, about 17 ms old); (3) stamp a key
+  change with the handler's time rather than the event's (no late inputs from dispatch delay, but
+  the delay then shifts the press); (4) a shorter timer interval (browsers clamp timers to about
+  4 ms).
+- **Why:** with the smoothing in the worker, the same hands give the same inputs at any frame
+  rate, which W16 left open; the speed-sensitive range reads the simulated speed, not an
+  interpolated one; the timer is the only way to poll a gamepad off the frame loop.
+- **Where:** `src/input/sampler.ts` (`InputSampler`, `DEVICE_SAMPLE_INTERVAL_MS`),
+  `src/input/smoother.ts` (`InputSmoother`), `src/input/keyboard.ts` (change listener),
+  `src/worker/loop.ts` (device queue, per-step smoothing, `INPUT_LATENCY_MS`),
+  `src/worker/protocol.ts` (`DeviceInputMessage`, `SnapshotMessage.inputDisplay`),
+  `src/app/session.ts`, `docs/spec.md` (section 2), `tests/validation/harness/workerRun.ts`
+  (`runKeysThroughLoop`).
+- **To reverse:** change `INPUT_LATENCY_MS` or `DEVICE_SAMPLE_INTERVAL_MS`; to go back to
+  per-frame sampling, have the session smooth with `InputSmoother` each frame and post `input`
+  messages (the worker still accepts them).
+
 ## Blocked
 
 ### B1. Hosting for the public site
