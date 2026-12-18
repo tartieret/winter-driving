@@ -347,6 +347,40 @@ describe('skid technique checks', () => {
     ).toBe(1);
   });
 
+  it('lock added later in a front skid, after a correct first reaction, earns half (R42)', () => {
+    // Front skid to the left at 1 s, recovered at 3 s; the first reaction (1.2 s) lifts off.
+    const events: CoachEvent[] = [
+      onset(1, 0, 'front', 1),
+      reaction(1.2, 0, 1, true, [{ channel: 'throttle', delta: -0.3 }]),
+      recovery(3, 0, 1, 2),
+    ];
+    const s = drill(['noAddedLockInUndersteer']);
+    const score = (steer: (t: number) => number) =>
+      check(
+        scoreRun(
+          s,
+          synth(4, (t) => ({ steer: steer(t), throttle: t < 1.2 ? 0.3 : 0 })),
+          'completed',
+          {
+            events,
+          },
+        ),
+        'noAddedLockInUndersteer',
+      )?.score;
+    // Wheel held where it was: full marks.
+    expect(score(() => 0.1)).toBe(1);
+    // Still turning in within the reaction grace (0.7 s), then held: what was under way, not added.
+    expect(score((t) => 0.1 + 0.1 * Math.min(1, Math.max(0, (t - 1) / 0.5)))).toBe(1);
+    // A small correction toward the turn (under `addedLockSteer`, 0.05) later: not added lock.
+    expect(score((t) => (t < 2 ? 0.1 : 0.13))).toBe(1);
+    // More lock wound on 1 s into the skid: half credit.
+    expect(score((t) => (t < 2 ? 0.1 : 0.2))).toBe(0.5);
+    // After the skid recovered, steering into the curve is driving, not added lock.
+    expect(score((t) => (t < 3.1 ? 0.1 : 0.3))).toBe(1);
+    // Unwinding (away from the turn) is never added lock.
+    expect(score((t) => (t < 2 ? 0.1 : 0))).toBe(1);
+  });
+
   it('brake released in a rear skid: released earns 1, held or applied earns 0', () => {
     const events = [onset(1, 0, 'rear', 1), recovery(2, 0, 1, 6)];
     const s = drill(['brakeReleasedInRearSkid']);

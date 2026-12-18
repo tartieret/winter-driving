@@ -33,7 +33,9 @@
  *   at onset was eased off during the skid. Pedals held but not pressed harder, or a wrong first
  *   move that the driver then put right (a correct reaction followed), earn `correctedCredit`.
  * - `noAddedLockInUndersteer` (front skids): the first reaction added no steering lock toward the
- *   turn. Added lock then unwound earns `correctedCredit`.
+ *   turn, and none was added later in the skid (past the coach's reaction grace, by more than
+ *   `addedLockSteer` beyond the most lock held up to then). Added lock then unwound, or a correct
+ *   first reaction followed by added lock, earns `correctedCredit`.
  * - `brakeReleasedInRearSkid` (rear skids): a brake in use at onset was released (to
  *   `brakeReleased` or less) during the skid; a brake not in use was not applied.
  * - `steerTowardIntendedPath` (rear skids): the driver steered against the nose's swing (look and
@@ -131,6 +133,11 @@ export interface ScoringCalibration {
   steerAroundMin: number;
   /** How long that steering must last while braking to count, s (a tap is not steering around). */
   steerAroundTime: number;
+  /**
+   * Steering further toward the turn, past the reaction grace of a front skid, that counts as
+   * adding lock, normalised (`noAddedLockInUndersteer`).
+   */
+  addedLockSteer: number;
   /** Time from a front wheel locking to it rolling again that earns full marks, s. */
   lockReleaseFull: number;
   /** Time from a front wheel locking to it rolling again that earns nothing, s. */
@@ -173,6 +180,9 @@ export const SCORING_CALIBRATION: Readonly<ScoringCalibration> = {
   // About 26° of steering wheel on the sedan (full lock ±525°).
   steerAroundMin: 0.05,
   steerAroundTime: 0.3,
+  // About 26° of steering wheel on the sedan, as `steerAroundMin`: more than holding the wheel
+  // steady, or a small correction, moves it (owner-review R42).
+  addedLockSteer: 0.05,
   lockReleaseFull: 0.75,
   lockReleaseZero: 2.5,
   // 25 % over the safe speed is about 56 % more kinetic energy to lose.
@@ -481,19 +491,37 @@ function easeOffInSkid(run: Run): number | null {
   );
 }
 
+/**
+ * Whether the steering went further toward the turn later in a front skid: past the reaction
+ * grace after onset, by more than `addedLockSteer` beyond the most lock the driver held between
+ * onset and the end of the grace (what was already under way when the skid started).
+ */
+function lockAddedLater(run: Run, skid: SkidSpan): boolean {
+  const direction = skid.onset.direction;
+  const graceEnd = skid.onset.step + Math.round(run.t.reactionGrace / run.dt);
+  let base = direction * inputAtOnset(run, skid).steer;
+  let added = false;
+  forSkidSteps(run, skid, (k) => {
+    const lock = direction * (run.inputs.steer[k] ?? 0);
+    if (k <= graceEnd) base = Math.max(base, lock);
+    else if (lock > base + run.c.addedLockSteer) added = true;
+  });
+  return added;
+}
+
 function noAddedLockInUndersteer(run: Run): number | null {
   return perSkid(
     run,
     (s) => s.onset.type === 'front',
     (skid) => {
       const first = firstReaction(skid);
-      const addedLock =
+      const addedFirst =
         first !== undefined &&
         first.changes.some(
           (ch) => ch.channel === 'steer' && Math.sign(ch.delta) === skid.onset.direction,
         );
-      if (!addedLock) return 1;
-      return firstCorrect(skid) !== undefined ? run.c.correctedCredit : 0;
+      if (addedFirst) return firstCorrect(skid) !== undefined ? run.c.correctedCredit : 0;
+      return lockAddedLater(run, skid) ? run.c.correctedCredit : 1;
     },
   );
 }

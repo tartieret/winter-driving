@@ -392,6 +392,38 @@ describe('validateScenario: invalid data', () => {
     );
   });
 
+  it('accepts a heading tolerance on a crossed line only, in (0, π] rad (R29)', () => {
+    const ok = validateScenario(
+      tinyWith((d) => (d.run.endConditions[1].headingTolerance = Math.PI / 4)),
+    );
+    expect(ok.ok && ok.scenario.run.endConditions[1]).toEqual({
+      kind: 'crossedLine',
+      marker: 'finish',
+      outcome: 'completed',
+      headingTolerance: Math.PI / 4,
+    });
+    // Absent stays absent: old data reads the same.
+    const plain = validateScenario(tinyScenario);
+    expect(plain.ok && 'headingTolerance' in (plain.scenario.run.endConditions[1] ?? {})).toBe(
+      false,
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[1].headingTolerance = 0)),
+      'run.endConditions[1].headingTolerance',
+      'greater than 0',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[1].headingTolerance = 4)),
+      'run.endConditions[1].headingTolerance',
+      'at most',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[0].headingTolerance = 1)),
+      'run.endConditions[0].headingTolerance',
+      'unknown key',
+    );
+  });
+
   it('rejects an oversized list', () => {
     const errors = errorsOf(
       tinyWith(

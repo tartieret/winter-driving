@@ -1793,6 +1793,58 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
   `absStopScoreOptions`; the validation test states the expected ranking.
 
+### R42. Drill 5, too fast into a curve: start, finish with a heading check, scoring
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #41
+
+- **Decided:**
+  - **Set-up:** R31's drill 5 start unchanged: 75 km/h on the centreline, 60 m before the first
+    100 m curve (a left-hander), packed snow, all aids on and fixed. Nothing about the car changes
+    during the run (Product Rule 1): the slide comes from the entry speed alone.
+  - **End of the run:** fails on a collision (the cones on the inside of the arc) or when every
+    wheel leaves the road; completes when the car crosses a finish line 20 m past the end of the
+    curve, **heading within 45° of the road's direction**; fails at 40 s. A car that spun and slides
+    over the line tail first does not complete (R29).
+  - **Scenario format, a compatible addition (a contract change):** a "crossed a line" end
+    condition may carry an optional `headingTolerance` (rad, above 0 and at most π). Without it a
+    line counts at any heading, as before, so existing scenario data reads the same and the format
+    version stays 1. The crossing is still recorded as a run event either way.
+  - **Scoring options:** the two checks drill 5 teaches, ease off in the skid and do not add lock,
+    with **do not add lock weighted double** (it is the mistake the drill is about); safe speed
+    75 km/h (the start speed) on the approach, up to the arc. As in drill 2, the drill puts the
+    driver at a speed that is too fast, so arriving at it costs no prevention points; going faster
+    does.
+  - **A change to R30's measure of "do not add lock"** (every drill, only drill 5 uses it): it
+    judged the first reaction only, so a driver who lifted off first and then wound on more lock
+    scored full marks. Now lock added later in the front skid also counts: steering further toward
+    the turn, after the coach's reaction grace (0.7 s), by more than **0.05 of full lock (about 26°
+    of steering wheel)** beyond the most lock held up to then, earns half credit. Steering into the
+    curve after the skid has recovered is driving, not added lock.
+  - **Scored on the model** (tests/validation/understeerDrill.test.ts, a scripted driver feeling
+    the slide at front friction use 0.95 and lifting off 0.75 s later): lift off and add no lock
+    100 of 100, completed; keep the throttle and add lock 65.5 (still completes on the 12 m wide
+    curve, at the outer edge); lift off but add lock 90; keep the throttle without adding lock
+    about 84. Holding the speed with the same driver, no front skid at 55 to 65 km/h and a front
+    skid, front axle first, at 70 to 80 km/h.
+- **Alternatives:** a safe speed below the start speed (about 60 km/h, what the curve holds) over
+  the approach, so only a driver who slows before the curve keeps the prevention points ("next
+  time, slow down before entering curves", the drill's brief); it would cost every driver who
+  practises the slide 25 points. Completing on "stopped" after the curve (no format change, but
+  the brief does not ask the driver to stop). A heading check in the drill's scoring instead of the
+  run rules (the run would still say "completed").
+- **Why:** the drill should make the official technique (Manitoba Public Insurance: take your foot
+  off the accelerator, look and steer where you want to go; concept: do not add more steering)
+  clearly the best-scoring way through, and winding on more lock clearly worse, whenever it
+  happens in the slide.
+- **Where:** `src/scenarios/drill5Understeer.ts` (`UNDERSTEER_CALIBRATION`), `src/scenarios/drills.ts`,
+  `src/scenarios/types.ts` and `src/scenarios/validate.ts` (`headingTolerance`),
+  `src/worker/runRules.ts`, `src/coach/score.ts` (`addedLockSteer`, `noAddedLockInUndersteer`);
+  tests in `src/scenarios/drill5Understeer.test.ts`, `src/coach/score.test.ts`,
+  `src/worker/runRules.test.ts`, `src/scenarios/validate.test.ts`,
+  `tests/validation/understeerDrill.test.ts`, `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `UNDERSTEER_CALIBRATION` or `understeerScoreOptions`;
+  `addedLockSteer` in `SCORING_CALIBRATION`; drop `headingTolerance` from the finish condition.
+
 ### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #100

@@ -251,6 +251,13 @@ export interface CrossedLineCondition {
   /** Id of a marker. */
   marker: string;
   outcome: RunOutcome;
+  /**
+   * Optional heading check, rad, in (0, π]: the crossing meets the condition only when the car's
+   * heading is within this angle of the road's direction where it crosses, so a car that spun and
+   * slides over the line tail first does not (owner-review R29). The crossing is still a run event.
+   * Absent: any heading.
+   */
+  headingTolerance?: number;
 }
 
 /** Every wheel is beyond the road edges. */

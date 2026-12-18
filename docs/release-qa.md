@@ -16,6 +16,17 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Drill 5, too fast into a curve (issue #41, R42).** On `/`, Drills, Drill 5, with the keyboard
+  and then a gamepad, in Chrome and Firefox: keep the throttle into the curve and check that the
+  front of the car visibly slides wide (the nose points into the curve, the car goes straighter);
+  then, on the next run, take the foot off the accelerator as the front slides and hold the
+  steering where it is, and check that the car tightens its line and reaches the end of the curve
+  on the road; then wind on more lock instead and check the slide does not get better while the
+  front slides. Check that holding the left arrow key through the slide (the keyboard keeps
+  adding lock up to its speed-sensitive range) is not something a driver does without noticing.
+  Why: the tests judge scripted drivers; whether the slide is readable on screen and the cure
+  feels like the cure, with a keyboard's ramped steering, needs a person.
+
 - **Input sampled independently of the frame rate (#100, R45).** On the reference laptop, in
   Chrome, Firefox and Safari, drive free drive on packed snow with the keyboard, then a gamepad,
   then mouse steering, at the high quality preset and again at the low one (or with Chrome's

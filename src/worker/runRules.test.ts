@@ -141,6 +141,39 @@ describe('ScenarioRunMonitor: end conditions', () => {
     expect(jump.check(stateAt(2, 51, -1.75))).toBeNull();
   });
 
+  it('crossedLine with a heading tolerance: not for a car sliding over tail first (R29)', () => {
+    const tolerance = Math.PI / 4;
+    const lineWith = (relativeHeading: number) => {
+      const m = monitorFor(
+        straightScenario([
+          {
+            kind: 'crossedLine',
+            marker: 'line',
+            outcome: 'completed',
+            headingTolerance: tolerance,
+          },
+        ]),
+      );
+      expect(m.check(stateAt(1, 49.99, -1.75, 10, relativeHeading))).toBeNull();
+      const end = m.check(stateAt(2, 50.01, -1.75, 10, relativeHeading));
+      return { end, events: m.takeEvents().map((e) => e.kind) };
+    };
+    // Heading along the road, or turned by less than the tolerance either way: the line counts.
+    expect(lineWith(0).end).toBe('crossedLine');
+    expect(lineWith(0.7).end).toBe('crossedLine');
+    expect(lineWith(-0.7).end).toBe('crossedLine');
+    // Sideways or tail first (headings past ±π wrap): still a crossing, not the end condition.
+    for (const heading of [0.9, -Math.PI / 2, Math.PI, 3 * Math.PI]) {
+      expect(lineWith(heading)).toEqual({ end: null, events: ['markerCrossed'] });
+    }
+    // Without a tolerance, any heading counts (as before).
+    const any = monitorFor(
+      straightScenario([{ kind: 'crossedLine', marker: 'line', outcome: 'completed' }]),
+    );
+    expect(any.check(stateAt(1, 49.99, -1.75, 10, Math.PI))).toBeNull();
+    expect(any.check(stateAt(2, 50.01, -1.75, 10, Math.PI))).toBe('crossedLine');
+  });
+
   it('crossedLine: counts a crossing during the first step from the placed start state', () => {
     const scenario = straightScenario([
       { kind: 'crossedLine', marker: 'line', outcome: 'completed' },

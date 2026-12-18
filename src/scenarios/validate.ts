@@ -108,8 +108,13 @@ class Checker {
     this.errors.push({ path, message });
   }
 
-  /** A plain object with exactly the given keys (all required). */
-  object(value: unknown, path: string, keys: readonly string[]): Data | null {
+  /** A plain object with exactly the given keys (all required), and any of the `optional` ones. */
+  object(
+    value: unknown,
+    path: string,
+    keys: readonly string[],
+    optional: readonly string[] = [],
+  ): Data | null {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       this.fail(path, 'must be an object');
       return null;
@@ -122,7 +127,7 @@ class Checker {
     const data = value as Data;
     const own = Object.keys(data);
     for (const key of own) {
-      if (!keys.includes(key)) this.fail(join(path, key), 'unknown key');
+      if (!keys.includes(key) && !optional.includes(key)) this.fail(join(path, key), 'unknown key');
     }
     // Own keys only: `in` would also see inherited ones.
     for (const key of keys) {
@@ -651,7 +656,12 @@ function readEndCondition(
   if (kind === null) return null;
   const extra =
     kind === 'stopped' ? ['speedThreshold', 'holdTime'] : kind === 'crossedLine' ? ['marker'] : [];
-  const d = c.object(value, path, ['kind', 'outcome', ...extra]);
+  const d = c.object(
+    value,
+    path,
+    ['kind', 'outcome', ...extra],
+    kind === 'crossedLine' ? ['headingTolerance'] : [],
+  );
   const outcome = c.oneOf<RunOutcome>(d?.outcome, join(path, 'outcome'), RUN_OUTCOMES);
   switch (kind) {
     case 'stopped':
@@ -676,7 +686,14 @@ function readEndCondition(
       const marker = c.id(d?.marker, join(path, 'marker'));
       if (marker !== '' && !markerIds.has(marker))
         c.fail(join(path, 'marker'), `names no marker ("${marker}")`);
-      return { kind, marker, outcome };
+      if (d === null || d.headingTolerance === undefined) return { kind, marker, outcome };
+      const headingTolerance = c.positive(
+        d.headingTolerance,
+        join(path, 'headingTolerance'),
+        Math.PI,
+        ' rad',
+      );
+      return { kind, marker, outcome, headingTolerance };
     }
     case 'leftRoad':
     case 'collision':

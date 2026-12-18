@@ -9,7 +9,9 @@
  *      at or above the threshold during the run;
  *    - `crossedLine`: the centre of gravity crossed the marker's station in the direction of
  *      increasing station, between the marker's offsets (once, until the car has gone
- *      `MARKER_REARM_DISTANCE` back behind it);
+ *      `MARKER_REARM_DISTANCE` back behind it), and, with a `headingTolerance`, with the car's
+ *      heading within it of the road's direction there (a car sliding over tail first does not
+ *      meet it, owner-review R29);
  *    - `leftRoad`: no wheel is on any road (every wheel beyond the edges or the ends);
  *    - `collision`: the body started touching an object during the step (`CollisionEvent`).
  * 2. The run rules' time limit, counted in steps.
@@ -32,6 +34,7 @@
  */
 
 import type { ReplayEvent } from '../coach/replay';
+import { wrapAngle } from '../physics/frames';
 import type { VehicleState } from '../physics/types';
 import { VEHICLE_STEP } from '../physics/vehicle';
 import type { VehicleParams } from '../physics/vehicles/params';
@@ -273,7 +276,7 @@ export class ScenarioRunMonitor {
     condition: EndCondition,
     index: number,
     state: Readonly<VehicleState>,
-    crossed: ReadonlySet<string> | null,
+    crossed: ReadonlyMap<string, number> | null,
     hits: number,
   ): boolean {
     switch (condition.kind) {
@@ -288,8 +291,13 @@ export class ScenarioRunMonitor {
         s.stepsBelow += 1;
         return s.stepsBelow >= s.holdSteps;
       }
-      case 'crossedLine':
-        return crossed?.has(condition.marker) ?? false;
+      case 'crossedLine': {
+        const headingError = crossed?.get(condition.marker);
+        if (headingError === undefined) return false;
+        return (
+          condition.headingTolerance === undefined || headingError <= condition.headingTolerance
+        );
+      }
       case 'leftRoad':
         return !this.anyWheelOnRoad(state);
       case 'collision':
@@ -297,9 +305,12 @@ export class ScenarioRunMonitor {
     }
   }
 
-  /** Locates the car on each road; returns the ids of the markers crossed this step. */
-  private locate(state: Readonly<VehicleState>): Set<string> {
-    const crossed = new Set<string>();
+  /**
+   * Locates the car on each road; returns the markers crossed this step, by id, each with the
+   * angle between the car's heading and the road's direction there, rad, 0..π.
+   */
+  private locate(state: Readonly<VehicleState>): Map<string, number> {
+    const crossed = new Map<string, number>();
     // Every road may be searched whole on the same steps, so on those steps no road is lost.
     this.checksSinceSearch += 1;
     const search = this.checksSinceSearch >= FULL_SEARCH_INTERVAL;
@@ -326,7 +337,7 @@ export class ScenarioRunMonitor {
         const offset = track.previousOffset + (track.offset - track.previousOffset) * f;
         if (offset < marker.offsetMin || offset > marker.offsetMax) continue;
         entry.armed = false;
-        crossed.add(marker.id);
+        crossed.set(marker.id, Math.abs(wrapAngle(state.heading - track.sample.heading)));
         this.events.push({ kind: RUN_EVENT.markerCrossed, time: state.time, value: index });
       }
     }
