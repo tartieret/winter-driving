@@ -1946,10 +1946,13 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     the wheels as the car straightens (the technique this drill teaches) was scored as steering
     into the skid: no reaction-time marks and no `steerTowardIntendedPath` marks. Now a move
     toward the swing is taking back a counter-steer, and right, when the slide is no longer
-    growing (|body slip| did not grow between the last two snapshots) and the wheel is still
+    growing (|body slip| no larger than 3 snapshots, about 50 ms, earlier) and the wheel is still
     turned against the swing or straight; letting go while the slide still grows stays wrong. In
     `steerTowardIntendedPath`, a counter-steer held from before onset counts as counter-steering
-    when the wheel never turns toward the swing during the skid. Zero is the straight-ahead
+    when the skid recovers and the wheel never turns toward the swing during it. As before, the
+    coach stops looking at a skid after its first correct reaction, so a driver who straightens,
+    then turns past straight into the swing, is not reported a second time (the overcorrection
+    that follows still is). Zero is the straight-ahead
     wheel, so on a curve, easing the curve's steering while the nose swings out of the curve also
     counts as straightening (rare; a nose swinging into the curve is unaffected).
   - **Scored on the model** (`tests/validation/overcorrectionDrill.test.ts`, scripted lane

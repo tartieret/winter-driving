@@ -126,6 +126,23 @@ export interface CoachEventThresholds {
   minSpeed: number;
 }
 
+/**
+ * Snapshots back over which the coach judges whether the slide is still growing (owner-review
+ * R44): 3 at 60 Hz, about 50 ms.
+ */
+export const SLIP_TREND_SNAPSHOTS = 3;
+
+/**
+ * Whether |body slip angle| at the last of `slips` is above its value `SLIP_TREND_SNAPSHOTS`
+ * earlier (or the earliest one, with fewer); false with fewer than two.
+ */
+export function slipStillGrowing(slips: readonly number[]): boolean {
+  const n = slips.length;
+  if (n < 2) return false;
+  const back = slips[Math.max(0, n - 1 - SLIP_TREND_SNAPSHOTS)] as number;
+  return Math.abs(slips[n - 1] as number) > Math.abs(back);
+}
+
 /** Default calibration (owner-review R23). */
 export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   frontFrictionUse: 0.95,
@@ -238,7 +255,11 @@ export interface ReactionContext {
    * tell taking back a counter-steer from steering into a rear skid (see `classifyReaction`).
    */
   steer?: number;
-  /** Whether |body slip angle| grew between the last two snapshots (the slide still growing). */
+  /**
+   * Whether the slide is still growing: |body slip angle| at the last snapshot above its value
+   * `SLIP_TREND_SNAPSHOTS` snapshots earlier (about 50 ms at 60 Hz, so a one-sample plateau
+   * does not count as easing).
+   */
   slipGrowing?: boolean;
 }
 
@@ -255,7 +276,7 @@ export type ReactionRule = (context: ReactionContext) => boolean;
  * - rear-wheel skid: steering toward the nose's swing is wrong; steering against it (toward
  *   where the car is going) is right. Taking back a counter-steer as the car straightens is not
  *   steering into the skid: a move toward the swing while the slip is no longer growing
- *   (`slipGrowing` false) that leaves the wheel still turned against the swing, or straight
+ *   (`slipGrowing` false, over the last `SLIP_TREND_SNAPSHOTS` snapshots) that leaves the wheel still turned against the swing, or straight
  *   (`steer` on the far side of zero from the swing), is right (Manitoba Public Insurance, skid
  *   control: as the vehicle straightens out, straighten the front wheels; owner-review R44). Zero
  *   is the straight-ahead wheel, so on a curve a driver who eases the curve's own steering while
@@ -377,8 +398,8 @@ export class CoachEventDetector {
     brake: { time: -Infinity, sign: 0 },
   };
   private previousSlip: number | null = null;
-  /** Whether |body slip angle| grew between the last two snapshots. */
-  private slipGrowing = false;
+  /** Body slip angles of the last snapshots, oldest first (`SLIP_TREND_SNAPSHOTS` + 1). */
+  private readonly recentSlips: number[] = [];
   private speed = 0;
   private skids = 0;
   private active: ActiveSkid | null = null;
@@ -435,8 +456,8 @@ export class CoachEventDetector {
     this.speed = state.speed;
     if (state.aids.abs.active) this.lastAbsTime = this.step * this.physicsStep;
     if (this.step > 0) this.checkSkid(state, found);
-    this.slipGrowing =
-      this.previousSlip !== null && Math.abs(state.bodySlipAngle) > Math.abs(this.previousSlip);
+    this.recentSlips.push(state.bodySlipAngle);
+    if (this.recentSlips.length > SLIP_TREND_SNAPSHOTS + 1) this.recentSlips.shift();
     this.previousSlip = state.bodySlipAngle;
     return this.emit(found);
   }
@@ -611,7 +632,7 @@ export class CoachEventDetector {
       inputAtOnset: a.inputAtOnset,
       changes,
       steer: now.steer,
-      slipGrowing: this.slipGrowing,
+      slipGrowing: slipStillGrowing(this.recentSlips),
     });
     const first = !a.reacted;
     a.reacted = true;

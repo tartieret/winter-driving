@@ -11,6 +11,7 @@ import {
   CoachEventDetector,
   bicycleYawRate,
   classifyReaction,
+  slipStillGrowing,
   detectEvents,
   type CoachEvent,
   type CoachEventOptions,
@@ -563,6 +564,13 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
     expect(classifyReaction({ ...base, type: 'rear', steer: -0.05 })).toBe(false);
     // A front skid: more lock toward the turn is wrong wherever the wheel is.
     expect(classifyReaction({ ...base, ...easing, type: 'front', steer: -0.05 })).toBe(false);
+  });
+
+  it('judges the slide growing over about 50 ms, so a one-sample plateau is not easing', () => {
+    const d = DEG;
+    expect(slipStillGrowing([-4 * d, -5 * d, -5.1 * d, -5.1 * d])).toBe(true);
+    expect(slipStillGrowing([-6 * d, -5.5 * d, -5 * d, -4.5 * d])).toBe(false);
+    expect(slipStillGrowing([-4 * d])).toBe(false);
   });
 
   it('finds a counter-steer held at onset and taken back as the car straightens correct', () => {

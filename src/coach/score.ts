@@ -37,8 +37,8 @@
  * - `brakeReleasedInRearSkid` (rear skids): a brake in use at onset was released (to
  *   `brakeReleased` or less) during the skid; a brake not in use was not applied.
  * - `steerTowardIntendedPath` (rear skids): the driver steered against the nose's swing (look and
- *   steer where you want to go), or held a counter-steer from before onset without turning the
- *   wheel toward the swing during the skid, and the first steering move was not toward the swing.
+ *   steer where you want to go), or held a counter-steer from before onset through a skid that
+ *   recovered, without turning the wheel toward the swing during it, and the first steering move was not toward the swing.
  *   Taking back a counter-steer as the car straightens (the slide no longer growing, the wheel
  *   still turned against the swing or straight) is not a move toward the swing (owner-review
  *   R44). Steering the wrong way first, then right, earns `correctedCredit`. A skid that recovered
@@ -84,6 +84,8 @@ import type {
 import {
   COACH_EVENT_THRESHOLDS,
   detectEvents,
+  slipStillGrowing,
+  SLIP_TREND_SNAPSHOTS,
   type CoachEvent,
   type CoachEventOptions,
   type CoachEventThresholds,
@@ -549,11 +551,11 @@ function steerTowardIntendedPath(run: Run): number | null {
         Math.sign(firstSteer.delta) === direction &&
         (firstSteer.slipGrowing || direction * firstSteer.steer > 0);
       // Any counter-steer during the skid, against the steering held at onset; or one held at
-      // onset (the driver caught the slide before the coach called it a skid), as long as the
-      // wheel never turned toward the swing during the skid.
+      // onset (the driver caught the slide before the coach called it a skid), when the skid
+      // recovered and the wheel never turned toward the swing during it.
       const atOnset = inputAtOnset(run, skid).steer;
       let counter = steerMoves.some((ch) => Math.sign(ch.delta) === -direction);
-      if (-direction * atOnset > t.reactionSteer) {
+      if (skid.recovered && -direction * atOnset > t.reactionSteer) {
         let towardSwing = false;
         forSkidSteps(run, skid, (k) => {
           if (direction * (run.inputs.steer[k] ?? 0) > t.reactionSteer) towardSwing = true;
@@ -575,22 +577,21 @@ function steerTowardIntendedPath(run: Run): number | null {
 }
 
 /**
- * Whether |body slip angle| grew between the last two snapshots at or before step k (the slide
- * still growing), as the coach's reaction rule reads it (src/coach/events.ts).
+ * Whether the slide was still growing when the input of step k was judged, as the coach's
+ * reaction rule reads it (`slipStillGrowing`, src/coach/events.ts): from the snapshots before
+ * step k, since the detector judges the input of step k before it sees that step's snapshot.
  */
 function slipGrowingAt(snapshots: readonly VehicleState[], k: number): boolean {
+  // The number of snapshots with step < k (snapshots are in step order).
   let lo = 0;
-  let hi = snapshots.length - 1;
-  // The last snapshot at or before step k.
+  let hi = snapshots.length;
   while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if ((snapshots[mid] as VehicleState).step <= k) lo = mid;
-    else hi = mid - 1;
+    const mid = (lo + hi) >> 1;
+    if ((snapshots[mid] as VehicleState).step < k) lo = mid + 1;
+    else hi = mid;
   }
-  const now = snapshots[lo];
-  const before = snapshots[lo - 1];
-  if (now === undefined || before === undefined || now.step > k) return false;
-  return Math.abs(now.bodySlipAngle) > Math.abs(before.bodySlipAngle);
+  const from = Math.max(0, lo - 1 - SLIP_TREND_SNAPSHOTS);
+  return slipStillGrowing(snapshots.slice(from, lo).map((x) => x.bodySlipAngle));
 }
 
 function straightenAsCarRecovers(run: Run): number | null {
