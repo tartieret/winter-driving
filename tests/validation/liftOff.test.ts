@@ -7,9 +7,12 @@
  * throttle and applies the brake at 0.3, both moving over 0.1 s (`releaseRamp`): V8's "throttle
  * lifted in 0.1 s or brake 0.3 applied", read as both at once. ABS on, TCS off.
  *
- * - **V8**, ESC off: the body slip angle exceeds 5° within 2 s of the lift. Basis: weight transfer
- *   onto the front axle, ICBC's rear-wheel skid; the thresholds are derived (spec 11). Not met
- *   with the sourced snow tire shape (`it.fails`, owner-review R27).
+ * - **V8**, ESC off (restated, decisions W18): the lift alone makes the car tuck in, in ISO 9816's
+ *   characteristic values: yaw velocity ratio at t0 + 1 s above 1 and the body slip growing in the
+ *   tail-out direction (t0 + 1 s values averaged over ±0.1 s, steady values over t0 - 1.3 s to
+ *   t0 - 0.3 s, ISO 9816). Adding the brake (ISO 7975, braking in a turn) moves the tail more
+ *   than the lift alone. Basis: weight transfer onto the front axle, ICBC's rear-wheel skid. No
+ *   magnitude is asserted: no lift-off measurement on packed snow was found (W18).
  * - **V9**, ESC on: the body slip angle stays under 3° and ESC brakes the outer front wheel.
  *   Source: Transport Canada, "Electronic Stability Control" (against oversteer, ESC brakes the
  *   outer front wheel).
@@ -36,6 +39,7 @@ import {
   pathDriver,
   runManoeuvre,
   timeline,
+  type Trace,
 } from './harness';
 
 const FL = 0;
@@ -50,6 +54,15 @@ const LIFT_AT = 15;
 /** V8's lift and brake application time, s. */
 const LIFT_TIME = 0.1;
 const BRAKE = 0.3;
+
+/** Mean of `values` over [from, to], s. */
+function meanOver(trace: Trace, values: readonly number[], from: number, to: number): number {
+  const i0 = indexAt(trace, from);
+  const i1 = indexAt(trace, to);
+  let sum = 0;
+  for (let i = i0; i <= i1; i++) sum += values[i] ?? 0;
+  return sum / (i1 - i0 + 1);
+}
 
 const PROBES = {
   escFL: (s: Readonly<VehicleState>) => Number(s.aids.esc.wheels[FL]),
@@ -106,6 +119,12 @@ function liftOff(esc: boolean, brake = BRAKE) {
     lateralG: Math.abs(smoothed[before] ?? 0) / GRAVITY,
     radialError: maxAbs(tr, radial, LIFT_AT - 3, LIFT_AT),
     slipWithin2s: radiansToDegrees(maxBodySlip(tr, LIFT_AT, LIFT_AT + 2)),
+    // ISO 9816: steady values over t0 - 1.3 s to t0 - 0.3 s, values at t0 + 1 s over ±0.1 s.
+    slipSteady: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT - 1.3, LIFT_AT - 0.3)),
+    slipAt1s: radiansToDegrees(meanOver(tr, tr.bodySlip, LIFT_AT + 0.9, LIFT_AT + 1.1)),
+    yawRatioAt1s:
+      meanOver(tr, tr.yawRate, LIFT_AT + 0.9, LIFT_AT + 1.1) /
+      meanOver(tr, tr.yawRate, LIFT_AT - 1.3, LIFT_AT - 0.3),
     slipAfter: radiansToDegrees(maxBodySlip(tr, LIFT_AT)),
   };
 }
@@ -122,18 +141,17 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
     }
   });
 
-  // Not met (owner-review R27): with the sourced snow tire shape (C 1.3, peak 10°; Shoop and
-  // Coutermarsh, SAE 2006-01-1627) the lift and the brake at 0.3 give 3.7° within 2 s, the lift
-  // alone 1.5°. V8's thresholds are derived, not sourced (spec 11); R27 asks the owner to restate
-  // V8 from sources. `it.fails` until then: it turns red if the model starts meeting it.
-  it.fails('V8, ESC off: the body slip angle exceeds 5° within 2 s (not met, R27)', () => {
-    const liftAlone = liftOff(false, 0);
+  it('V8, ESC off: the lift alone tucks the car in (ISO 9816 yaw velocity ratio and body slip)', () => {
+    const lift = liftOff(false, 0);
     process.stdout.write(
-      `V8 lift + brake ${BRAKE} in ${LIFT_TIME} s from ${off.lateralG.toFixed(3)} g, ESC off: ` +
-        `body slip ${off.slipWithin2s.toFixed(2)}° within 2 s (the lift alone: ` +
-        `${liftAlone.slipWithin2s.toFixed(2)}°)\n`,
+      `V8 lift in ${LIFT_TIME} s from ${lift.lateralG.toFixed(3)} g, ESC off: yaw velocity ratio ` +
+        `at 1 s ${lift.yawRatioAt1s.toFixed(3)}, body slip ${lift.slipSteady.toFixed(2)}° -> ` +
+        `${lift.slipAt1s.toFixed(2)}° at 1 s, largest ${lift.slipAfter.toFixed(2)}°\n`,
     );
-    expect(off.slipWithin2s).toBeGreaterThan(5);
+    expect(lift.yawRatioAt1s).toBeGreaterThan(1);
+    // Tail-out: the body slip grows in the sign it has in the steady turn.
+    expect(Math.abs(lift.slipAt1s)).toBeGreaterThan(Math.abs(lift.slipSteady));
+    expect(Math.sign(lift.slipAt1s)).toBe(Math.sign(lift.slipSteady));
   });
 
   it('V9, ESC on: the body slip angle stays under 3°, with ESC braking the outer front wheel', () => {
@@ -160,13 +178,14 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
     expect(innerRearTorque).toBeLessThanOrEqual(pedalTorque * (1 + 1e-9));
   });
 
-  it('brake sweep: ESC on never ends with more body slip than ESC off', () => {
+  it('brake sweep: braking moves the tail more than the lift alone (V8), and ESC on never ends with more body slip than ESC off (V9)', () => {
     // The lift alone and the lift with each brake level; the largest body slip after the lift.
     // ESC acts while the test driver settles the car before the lift, so the two runs reach the
     // lift a few hundredths of a degree apart; where ESC does not act after the lift the two
     // passive runs may then differ by a few hundredths too, hence `SPREAD` (degrees).
     const SPREAD = 0.05;
     const rows: string[] = [];
+    const liftAlone = liftOff(false, 0).slipAfter;
     for (const brake of [0, 0.2, 0.3, 0.4, 0.5]) {
       const a = brake === BRAKE ? off : liftOff(false, brake);
       const b = brake === BRAKE ? on : liftOff(true, brake);
@@ -177,6 +196,8 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
           `${outerFront.toFixed(3)} s)`,
       );
       expect(b.slipAfter).toBeLessThanOrEqual(a.slipAfter + SPREAD);
+      // V8 (ISO 7975): any brake added to the lift moves the tail more than the lift alone.
+      if (brake > 0) expect(a.slipAfter).toBeGreaterThan(liftAlone);
     }
     process.stdout.write(`lift-off brake sweep on snow:\n  ${rows.join('\n  ')}\n`);
   });
