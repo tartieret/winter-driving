@@ -16,6 +16,19 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Mountain highway: frame rate on the reference laptop, and how it drives (#44, R32).** Once
+  free drive offers the highway (app shell, #113), drive its full length on the reference laptop
+  at the medium preset, with the keyboard and with a gamepad. Check that it holds 60 fps, in
+  particular at the bridge and the shaded corners (the frame cost was only measured in headless
+  Chromium with software rendering, which says nothing about a laptop GPU; #53 owns the
+  performance work). Until then, `/?scene&scenario=highway&quality=medium` shows the road with a
+  synthetic car and puts the frame cost on the page (`data-frame-ms`, `data-fps` on `#app`).
+  Also check: the grades and curves feel like an ordinary mountain highway at everyday speeds,
+  the shaded corners read as shade and not as a different surface, the rails and the bridge look
+  solid, and a reset after sliding into a snowbank puts the car back in its lane a little behind.
+  Why: the tests check the geometry, the colliders and the reset rules; they cannot judge the
+  frame rate on real hardware or how the road feels.
+
 - **Run score feels fair (#46, R30).** Once the drills and the post-run screen show the score,
   run each drill three ways with the keyboard and with a gamepad: calmly with the correct
   technique, with a panic reaction (brake hard, steer into the skid, saw at the wheel), and

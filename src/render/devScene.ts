@@ -6,10 +6,15 @@
  *
  * Keys: C cycles the camera (driver, chase, top-down), [ and ] narrow and widen the field of view.
  * URL parameters: `quality=low|medium|high` picks a preset, `camera=driver|chase|topDown` the
- * first camera, `station=120` where along the road the drive starts. The app shell replaces this
- * view.
+ * first camera, `station=120` where along the road the drive starts, `scenario=highway` the
+ * mountain highway (#44) instead of the tiny example. The app shell replaces this view.
+ *
+ * Frame cost: `#app` carries `data-frame-ms` (mean main-thread time of the frame callback, ms) and
+ * `data-fps` (frames per second), over the last `FRAME_WINDOW` frames, for the Playwright check
+ * that records them (tests/e2e/highway.spec.ts).
  */
 import { tinyScenario } from '../scenarios/examples/tiny';
+import { mountainHighway } from '../scenarios/highway';
 import { buildRoadGeometry } from '../scenarios/geometry';
 import { PROTOCOL_VERSION, type SnapshotMessage } from '../worker/protocol';
 import { encodeVehicleState } from '../worker/stateCodec';
@@ -35,6 +40,9 @@ import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
 /** Field of view change per key press, degrees. */
 const FOV_STEP_DEG = 5;
+
+/** Frames the frame-cost figures average over. */
+const FRAME_WINDOW = 120;
 
 export function startDevScene(host: HTMLElement, search: string): void {
   const params = new URLSearchParams(search);
@@ -63,15 +71,17 @@ export function startDevScene(host: HTMLElement, search: string): void {
 
   const winter = createWinterScene();
   const dims = GENERIC_SEDAN_DIMENSIONS;
-  const world = createScenarioWorld(tinyScenario);
+  const scenario = params.get('scenario') === 'highway' ? mountainHighway : tinyScenario;
+  host.dataset['scenario'] = scenario.id;
+  const world = createScenarioWorld(scenario);
   winter.scene.add(world.group);
   // The placeholder ground stays as a far snowfield, just under the lowest terrain.
   winter.ground.position.y = world.minY - 0.5;
 
   // The synthetic car drives the start road from the scenario's start (or `station`), at the
   // start's offset, along the road's heading, grade and bank.
-  const start = tinyScenario.start;
-  const startRoad = tinyScenario.roads.find((road) => road.id === start.road);
+  const start = scenario.start;
+  const startRoad = scenario.roads.find((road) => road.id === start.road);
   if (!startRoad) throw new Error(`no road "${start.road}"`);
   const road = buildRoadGeometry(startRoad);
   const stationParam = Number(params.get('station') ?? Number.NaN);
@@ -144,8 +154,20 @@ export function startDevScene(host: HTMLElement, search: string): void {
   window.setInterval(post, SNAPSHOT_INTERVAL_S * 1000);
 
   let lastS: number | undefined;
+  const costs: number[] = [];
+  const intervals: number[] = [];
+  const record = (list: number[], value: number): number => {
+    list.push(value);
+    if (list.length > FRAME_WINDOW) list.shift();
+    return list.reduce((a, b) => a + b, 0) / list.length;
+  };
   const frame = (timeMs: number): void => {
+    const began = performance.now();
     const nowS = timeMs / 1000;
+    if (lastS !== undefined) {
+      const interval = record(intervals, nowS - lastS);
+      host.dataset['fps'] = (1 / interval).toFixed(1);
+    }
     const dtS = lastS === undefined ? 0 : nowS - lastS;
     lastS = nowS;
     const state = buffer.sample(nowS);
@@ -155,6 +177,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
       rig.update(state, dtS);
       renderer.render(winter.scene, winter.camera);
       host.dataset['scene'] = 'ready';
+      host.dataset['frameMs'] = record(costs, performance.now() - began).toFixed(2);
     }
     requestAnimationFrame(frame);
   };

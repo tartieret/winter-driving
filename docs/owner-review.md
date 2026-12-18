@@ -1281,6 +1281,62 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
   measure's function in `src/coach/score.ts`; the tests state the expected ranking.
 
+### R32. Mountain highway: layout, scenery and the reset to a safe point
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #44 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Layout:** a fictional road (W11) of about 8.8 km, two 3.6 m lanes (7.2 m paved, no paved
+    shoulder), packed snow end to end (spec 6.1: one surface per road outside drill 1). Twelve
+    curves of 150 m to 600 m radius, each with spiral transitions of 50 m to 90 m, alternating left
+    and right so the road winds up a valley and never comes back within 350 m of itself. Grades
+    from -7 % to +7 %, changing by at most 2 % between legs (the road builder blends a change over
+    20 m, so a bigger step would make a crest that lightens the car). The road climbs about 100 m
+    and comes back down.
+  - **Superelevation:** 0.06 rad on curves of 200 m or less, 0.05 up to 350 m, 0.04 up to 500 m,
+    0.03 beyond, half of it on the spirals. 0.06 is the usual maximum on rural roads where snow and
+    ice are common (TAC Geometric Design Guide), so a car stopped on a curve does not slide inward.
+  - **Bridge:** one 140 m level bridge on a straight, a third of the way along; the terrain drops
+    8 m under it (as the terrain builder does). Drawn with a concrete deck, piers about every 35 m
+    and a frozen creek bed. The car drives on the road surface and meets the rails, as elsewhere.
+  - **Guard rails:** on both sides of the bridge and 30 m beyond each end, and on the outside of
+    six curves (20 m beyond each end), 0.6 m beyond the paved edge, drawn as a W-beam on posts
+    every 2 m from the same pieces the car collides with.
+  - **Shaded corners:** four curves, 30 m beyond each end, drawn darker and bluer (colour
+    multiplier 0.72, 0.77, 0.88, fading over 20 m). Visual only: the grip is the same (spec 6.2).
+  - **Snowbanks:** 0.9 m high along both edges, terrain 60 m out from each edge.
+  - **Start:** at rest, 20 m from the start, in the right-hand lane, aids on, the driver may switch
+    them. An invisible line 40 m before the end posts a marker crossing, so the app can say the
+    driver reached the end. Past either end of the road there is no ground.
+  - **Reset to a safe point:** after leaving the road or a collision, the car goes back to the
+    nearest road, 30 m behind where it is along the road, in the centre of the right-hand lane for
+    the way it was moving (from its velocity, or its heading under 1 m/s, so a car sliding tail
+    first keeps its lane), facing along the road, at rest, keeping the driver's aid switches. A
+    station is safe 10 m or more from either end of the road with no cone, stopped car or rail
+    across the lane within 15 m; the search steps back 5 m at a time, then forward.
+  - **Ground rays on a mesh edge:** a wheel ray that lands exactly on an edge shared by two road
+    triangles can miss both in Rapier's single precision (found by the full-length check of this
+    PR, at one point in 2 million). The ground query now casts once more from 2 mm away when the
+    first cast misses, and still measures the contact on the true ray: a missed wheel contact for
+    one step becomes a normal one.
+- **Alternatives:** a dry or bare-pavement patch in the sunny wheel tracks (realistic, but the spec
+  keeps one surface per road in the MVP); a real BC highway profile (W11 rules it out); resetting
+  to the scenario's start (loses the driver's progress on a 9 km road); resetting at the point
+  where the car left the road (the driver would start facing the same hazard at rest); 0.08
+  superelevation (allowed on some rural roads, but a stopped car on packed snow is closer to
+  sliding inward).
+- **Why:** the issue and spec 6.2 set the length, lanes, grades, radii, bridge and shaded corners;
+  the rest follows common Canadian rural highway practice so the road feels ordinary, which is the
+  point: the skills are tested when the driver is not expecting a skid.
+- **Where:** `src/scenarios/highway.ts` (`HIGHWAY_LEGS`, `superelevation`, rail and shade
+  run-outs), `src/scenarios/safeReset.ts` (`RESET_*`), `src/render/shade.ts`,
+  `src/render/guardRail.ts`, `src/render/bridge.ts`, `src/worker/world/rapierWorld.ts`
+  (`EDGE_NUDGE`).
+- **To reverse:** edit a leg or a constant; the tests in `src/scenarios/highway.test.ts`,
+  `src/scenarios/safeReset.test.ts` and `src/worker/world/highway.test.ts` check the spec's limits,
+  the reset rules and that the full length has ground and no rail in a lane.
+
 ## Blocked
 
 ### B1. Hosting for the public site

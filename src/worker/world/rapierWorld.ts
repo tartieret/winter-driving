@@ -22,7 +22,7 @@
  */
 
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { Collider, World } from '@dimforge/rapier3d-compat';
+import type { Collider, RayColliderIntersection, World } from '@dimforge/rapier3d-compat';
 import type { GroundHit, GroundQuery } from '../../physics/ground';
 import type { BodyBox } from '../../physics/vehicles/params';
 import { SEDAN_BODY_BOX } from '../../physics/vehicles/sedan';
@@ -49,6 +49,14 @@ export function loadRapier(): Promise<void> {
 }
 
 export { GROUP_CAR, GROUP_GROUND, GROUP_OBJECT } from './groups';
+
+/**
+ * Plan offset of the second ray cast when the first misses, m (x and z each; see
+ * `RapierGround.castRay`). Rapier stores the ray in single precision, so the offset must be at
+ * least two float32 steps at the coordinates of a scenario (0.98 mm between 8 and 16 km from the
+ * origin) to leave the edge; the hit is still traced to its triangle from the true ray.
+ */
+export const EDGE_NUDGE = 2e-3;
 const groups = collisionGroups;
 
 /** What a ground collider is, to turn a hit into a surface and a plane. */
@@ -206,24 +214,20 @@ export class RapierGround implements GroundQuery {
     ray.dir.x = dirWorld.x;
     ray.dir.y = dirWorld.y;
     ray.dir.z = dirWorld.z;
-    const world = this.world;
     // Rapier's distances are single precision: look a little past the end, then decide on the
     // exact plane below.
-    const hit = world.broadPhase.castRayAndGetNormal(
-      world.narrowPhase,
-      world.bodies,
-      world.colliders,
-      ray,
-      maxDistance + 0.01,
-      true,
-      undefined,
-      this.rayGroups,
-      undefined,
-      undefined,
-      undefined,
-      this.target,
-    );
-    if (!hit) return false;
+    let hit = this.rapierCast(maxDistance + 0.01);
+    if (!hit) {
+      // A ray exactly on an edge shared by two triangles can miss both in single precision (a
+      // wheel crossing a mesh row at the wrong instant). Cast once more from a point
+      // `EDGE_NUDGE` away to learn the distance; the triangle is then found from the true ray
+      // (the locator's slack covers a point on an edge) and the hit measured on its exact plane,
+      // so the nudge never moves the contact point.
+      ray.origin.x = originWorld.x + EDGE_NUDGE;
+      ray.origin.z = originWorld.z + EDGE_NUDGE;
+      hit = this.rapierCast(maxDistance + 0.01);
+      if (!hit) return false;
+    }
     let info = this.colliders.get(hit.collider.handle);
     if (!info) return false;
     const approx = this.approx;
@@ -268,5 +272,24 @@ export class RapierGround implements GroundQuery {
       ? (SURFACE_IDS[info.triangleSurfaces[triangle] as number] as SurfaceId)
       : info.surface;
     return true;
+  }
+
+  /** Rapier's nearest ground hit along `this.ray`, or null. */
+  private rapierCast(maxDistance: number): RayColliderIntersection | null {
+    const world = this.world;
+    return world.broadPhase.castRayAndGetNormal(
+      world.narrowPhase,
+      world.bodies,
+      world.colliders,
+      this.ray,
+      maxDistance,
+      true,
+      undefined,
+      this.rayGroups,
+      undefined,
+      undefined,
+      undefined,
+      this.target,
+    );
   }
 }
