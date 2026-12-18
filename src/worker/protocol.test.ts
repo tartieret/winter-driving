@@ -49,8 +49,18 @@ const NOT_MESSAGES: readonly unknown[] = [undefined, null, 0, 'init', [], [{ typ
 const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
   init: {
     guard: isInitMessage,
-    valid: [{ type: 'init', v }],
-    invalid: [{ type: 'init' }, { type: 'init', v: v + 1 }, { type: 'start', v }],
+    valid: [
+      { type: 'init', v },
+      { type: 'init', v, timeOriginMs: 1_766_000_000_000.25 },
+    ],
+    invalid: [
+      { type: 'init' },
+      { type: 'init', v: v + 1 },
+      { type: 'start', v },
+      { type: 'init', v, timeOriginMs: -1 },
+      { type: 'init', v, timeOriginMs: Number.NaN },
+      { type: 'init', v, timeOriginMs: '0' },
+    ],
   },
   loadScenario: {
     guard: isLoadScenarioMessage,

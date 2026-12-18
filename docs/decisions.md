@@ -212,3 +212,47 @@ technical spec is `docs/spec.md`.
   not steer, so the model must not let them.
 - **Where:** `src/physics/tire.ts` (`slideWeight`, `FULL_SLIDE_SLIP_NORM`), `docs/spec.md`
   sections 4.2 and 11, `tests/validation/braking.test.ts`; values in owner-review R24.
+
+## W16. V13 compares the same input samples; the worker applies each input at its timestamp
+
+**Date:** 2026-12-18 · **Status:** Decided by the lead, pending owner review (`docs/owner-review.md`,
+R25)
+
+- **Decided:** Product Rule 4 is about the frame rate not changing the handling, so V13 (spec 11)
+  compares runs fed the same input samples (the same driver signal sampled at the same instants)
+  while the rate that delivers them differs (30 and 144 fps, with an irregular worker timer). Its
+  1 cm is unchanged. The worker applies each `input` at its `sampledAtMs`, converted to its own
+  clock with the main thread's `performance.timeOrigin` (an optional `timeOriginMs` on `init`, so
+  the protocol version stays 1), plus a fixed input latency, mapped onto simulation time, but never
+  later than its arrival plus that latency (so a wrong time origin cannot freeze the controls). An
+  input that arrives after its step has run applies from the next step, never retroactively, and
+  is counted (a `lateInputs` run event at the end of the run, also in the replay). The applied
+  input of every step is still recorded, so replays re-simulate bit for bit (V11). A pause
+  collapses the queued samples to the latest one, which applies from the first step after
+  `resume`; the replay (W6) records the applied inputs, not the samples.
+- **Latency:** the app's default is 8 ms (`INPUT_LATENCY_MS`, two worker timer periods): the app
+  posts one sample per frame, in the same callback that takes it, so a sample only waits for its
+  delivery and the worker's next tick. A sampler that takes samples at a fixed rate and posts a
+  frame's samples together at the frame's end needs one 30 fps frame more: V13 runs that case with
+  40 ms (`V13_SAMPLER_LATENCY_MS`), the parameter for that future sampler.
+- **What V13 covers, and what not:** V13 tests the worker's delivery path: the same samples give
+  the same steps whatever the frame rate and timer that deliver them. The app's own input layer
+  still samples once per frame, with keyboard ramps stepped per frame and a speed-sensitive range
+  read from the interpolated snapshot, so a 30 fps driver and a 144 fps driver with the same hands
+  still get different samples (about 70 cm apart on the V13 drive). "V13 passes" does not cover
+  the input layer: making input sampling independent of the frame rate is a follow-up issue that
+  the lead opens.
+- **Alternatives:** keep 40 ms in the app (about half the input-to-photon time at 60 fps, for no
+  gain with one sample per frame); input sampled at a fixed rate in the input layer (the follow-up,
+  R25 alternative 2); a wider tolerance, which would need a source.
+- **Why:** with one sample per frame, 30 fps takes other samples than 144 fps and the run moves by
+  about 70 cm: a different input, not different handling. A 1 ms shift of the input already moves
+  the V13 drive by 1.9 cm, so 1 cm holds only when both runs apply every sample on the same step.
+  Transport delay destabilises a driver in the loop, so the app keeps it as short as its delivery
+  allows.
+- **Where:** `src/worker/loop.ts` (`INPUT_LATENCY_MS`, the input queue), `src/worker/protocol.ts`
+  (`InitMessage.timeOriginMs`, `InputMessage`), `tests/validation/determinism.test.ts`
+  (`V13_SAMPLER_LATENCY_MS`).
+- **To reverse:** change `INPUT_LATENCY_MS`, or drop `timeOriginMs` from `init` to apply inputs on
+  arrival; V13 then fails at 30 fps.
+

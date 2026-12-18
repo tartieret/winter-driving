@@ -2,7 +2,9 @@
 
 The tests here check the vehicle model against the targets of `docs/spec.md`, section 11 (V1 to
 V13). Each runs a scripted manoeuvre on the model directly, at the production step (1 ms), without
-the worker, rendering or Rapier, and makes no network call (`CLAUDE.md`, Testing Guidelines).
+the worker, rendering or Rapier, and makes no network call (`CLAUDE.md`, Testing Guidelines). The
+exceptions are V11 and V13 (`determinism.test.ts`) and the step-cost benchmark
+(`physicsBudget.test.ts`), which are about the worker loop and the Rapier world themselves.
 
 `npm test` runs them with the unit tests (`vitest.config.ts` includes `tests/validation/**`).
 
@@ -32,6 +34,14 @@ Import everything from `./harness`.
 - **Trace** (`trace.ts`): the time series (position, heading, speed, velocities, accelerations,
   yaw rate, body slip, friction use per axle, road-wheel angle, and the input held from each
   sample on). `probes` add channels, such as one wheel's load, or ABS activity as 0 or 1.
+- **Worker runs** (`workerRun.ts`), for the targets about the worker loop rather than the model
+  alone (V11 and V13) and for the step-cost benchmark: `drivePadScenario()` (a 200 m wide test road
+  with a dry start, packed snow, a grade and a few objects), `scriptedDrive(t, out)` (a continuous
+  60 s driver that brings ABS, TCS and ESC into play), and `runThroughLoop({ scenario, seconds, fps,
+  sampleHz?, tickRhythm? })`, which runs the real `PhysicsLoop` on a fake clock and sends the
+  driver's input at a frame rate through its `input` message: one sample per frame, or with
+  `sampleHz` every sample taken since the last frame, each with its own timestamp. These use Rapier and the loop; the other tests do
+  not.
 - **Metrics** (`metrics.ts`): `stoppingDistance`, `headingChange`, `displacementFrom`,
   `maxLateralAcceleration`, `centripetalAcceleration`, `maxBodySlip`, `firstTimeAbsAtLeast`,
   `axleSaturation`, `understeerGradient`, `drift`, `maxTrajectoryDeviation`, `linearFit`. Each is

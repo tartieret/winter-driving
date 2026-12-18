@@ -959,6 +959,43 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants or the rule there; `src/coach/events.test.ts` checks each
   threshold with a positive and a negative case.
 
+### R25. V13: the same input samples at 30 and 144 fps, inputs applied at their timestamp
+
+**Status:** Decided by the lead (option 1), pending owner review · **Date:** 2026-12-18 ·
+**Issue:** #25 · **PR:** #99
+
+- **Decided (W16):** V13 (spec 11) compares runs fed the same input samples, delivered at 30 and at
+  144 fps, within the unchanged 1 cm. The worker applies each input at its sampling time
+  (`sampledAtMs`, converted with the main thread's time origin, a new optional field of `init`)
+  plus a fixed input latency, mapped onto simulation time, and never later than its arrival plus
+  that latency. A late input applies from the next step and is counted (a `lateInputs` run event).
+  On the V13 drive, with the driver sampled at 240 Hz and each frame posting every sample taken
+  since the last one (latency 40 ms for this batched case), 30 fps with an irregular worker timer
+  (stalls up to 33 ms) and 144 fps give the same run bit for bit (gap 0.0 cm, no late input). V11
+  still passes, through the loop and in re-simulation.
+- **Latency in the app:** 8 ms (`INPUT_LATENCY_MS`). The app posts one sample per frame in the
+  same callback that takes it, so the 40 ms of the batched case would add delay for nothing (about
+  half the input-to-photon time at 60 fps). The 40 ms stays as V13's parameter for a future
+  sampler that batches a frame's samples (`V13_SAMPLER_LATENCY_MS`).
+- **Not covered by V13 (printed by the test, as information):** V13 tests the worker's delivery
+  path, not the app's input layer, which still samples once per frame: 30 fps then takes other
+  samples than 144 fps (69.0 cm apart). The same input 1 ms later moves the drive by 1.9 cm. Input
+  sampling independent of the frame rate is a follow-up issue that the lead opens.
+- **Alternatives:** (2) sample the input at a fixed rate whatever the display rate (keyboard ramps
+  from the key events' timestamps or in the worker, the gamepad polled on a timer), the follow-up;
+  (3) compare paths rather than positions at the same time, which forgives a time shift but not a
+  later turn-in; (4) widen the 1 cm, which would need a source; (5) keep 40 ms in the app.
+- **Also decided:** the step-cost benchmark (spec 5) fails CI only above twice the 0.1 ms budget,
+  since the CI runner is not the reference laptop; it prints whether the figure is under the
+  0.1 ms target, so the lead reads the CI figure before merging. It measured about 19 µs per step
+  as the worker runs it (model, aids, Rapier ground and collisions, recorder).
+- **Where:** `src/worker/loop.ts` (`INPUT_LATENCY_MS`), `src/worker/protocol.ts`,
+  `tests/validation/determinism.test.ts`, `tests/validation/physicsBudget.test.ts`,
+  `tests/validation/harness/workerRun.ts`.
+- **To reverse:** change `INPUT_LATENCY_MS`, or drop `timeOriginMs` from `init` in
+  `src/app/preview.ts` to apply inputs on arrival; for the benchmark, change the factor in
+  `physicsBudget.test.ts`.
+
 ## Blocked
 
 ### B1. Hosting for the public site
