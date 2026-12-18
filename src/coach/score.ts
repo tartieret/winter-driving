@@ -46,7 +46,9 @@
  * Action checks (zero when the driver never did the action the drill teaches):
  *
  * - `progressiveBraking`: share of the braking time with no wheel locked (slip ratio at or below
- *   -`wheelLockSlip`).
+ *   -`wheelLockSlip`) and, when the drill sets `thresholdBrakingUse` above 0 (threshold braking,
+ *   drill 3), the front axle's friction use at or over it: the brake uses most of the front tires'
+ *   grip without locking them.
  * - `gentleThrottle`: share of the time on the throttle with no wheel spinning (slip ratio at or
  *   above `wheelSpinSlip`). It never rewards climbing time or distance (W17).
  * - `pressAndHoldWithAbs`: from the first firm application with ABS switched on until the car
@@ -114,6 +116,12 @@ export interface ScoringCalibration {
   quickRecovery: number;
   /** A wheel with a slip ratio at or below minus this is locked. */
   wheelLockSlip: number;
+  /**
+   * Front axle friction use (`VehicleState.frontFrictionUse`) at or over which braking counts as
+   * at the threshold for `progressiveBraking`, 0..1. 0 (the default): any braking with no wheel
+   * locked counts. Drill 3 sets it (owner-review R40) to reward a pedal near the tires' peak.
+   */
+  thresholdBrakingUse: number;
   /** A wheel with a slip ratio at or above this is spinning (spec 11, V10: 0.3). */
   wheelSpinSlip: number;
   /** Brake pedal at or over which the brake is pressed firmly (press and hold). */
@@ -157,6 +165,7 @@ export const SCORING_CALIBRATION: Readonly<ScoringCalibration> = {
   quickRecovery: 0.75,
   // Well past the peak of the slip curve on every surface (0.1 to 0.2): the wheel is sliding.
   wheelLockSlip: 0.5,
+  thresholdBrakingUse: 0,
   wheelSpinSlip: 0.3,
   firmBrake: 0.8,
   // About 26° of steering wheel on the sedan (full lock ±525°).
@@ -564,7 +573,7 @@ function progressiveBraking(run: Run): number | null {
   return shareGood(
     run,
     (s) => s.input.brake > t.brakeReleased && s.speed >= t.minSpeed,
-    (s) => anyWheel(s, (k) => k <= -c.wheelLockSlip),
+    (s) => anyWheel(s, (k) => k <= -c.wheelLockSlip) || s.frontFrictionUse < c.thresholdBrakingUse,
   );
 }
 

@@ -253,3 +253,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
   under scrub and ABS) and the loudness feel right. Why: the tests check the mappings, that no
   audio starts before a gesture and that settings persist; they cannot hear the sound or feel a
   pad.
+
+- **Drill 3, braking without ABS (#39, R40).** From Drills, run drill 3 with the keyboard and with
+  a gamepad. With the brake held down, turn the steering: the car should go straight on, and the
+  HUD grip meter should show the front tires sliding. Then brake firmly with the gamepad trigger
+  short of the lock and steer: the car should turn. With the keyboard, try to brake without
+  locking (short presses on the brake key) and note whether a keyboard driver can do it at all:
+  the pedal reaches full in 0.5 s and the wheels lock past about a third of it, so a keyboard
+  driver may only manage a series of presses, which the smoothness score counts against. Check
+  that the run ends with "The drill has ended" once the car stops, and that R restarts it. Why:
+  the tests drive the model with scripted pedals; they cannot judge whether threshold braking is
+  learnable on a keyboard or a trigger, or how the lock feels.

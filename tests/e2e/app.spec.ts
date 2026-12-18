@@ -136,16 +136,42 @@ test('pause: restart is instant, resume and back to the menu work', async ({ pag
   expect(errors).toEqual([]);
 });
 
-test('the drill list shows drills 1 to 7, coming soon', async ({ page }) => {
+test('the drill list shows drills 1 to 7, the ones not in yet coming soon', async ({ page }) => {
   const errors = collectErrors(page);
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'drills');
   await expect(page.locator('.drill-item')).toHaveCount(7);
-  await expect(page.locator('.drill-item.coming-soon')).toHaveCount(7);
+  const soon = await page.locator('.drill-item.coming-soon').count();
+  await expect(page.locator('.drill-start')).toHaveCount(7 - soon);
   await expect(page.getByText('ABS emergency stop')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
+  expect(errors).toEqual([]);
+});
+
+test('drill 3 (braking without ABS) runs from the drill list to its end (issue #39)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-3-abs-off"]');
+  await expect(item).not.toHaveClass(/coming-soon/);
+  await item.locator('.drill-start').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // The drill starts at 50 km/h with ABS off; holding the brake stops the car and ends the run.
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  await page.keyboard.down('ArrowDown');
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 20_000 });
+  await page.keyboard.up('ArrowDown');
+  await expect(page.getByText('The drill has ended.')).toBeVisible();
+  // R tries again from the start.
+  await page.keyboard.press('r');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
   expect(errors).toEqual([]);
 });
 

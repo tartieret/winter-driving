@@ -73,7 +73,7 @@ import type { WebGLRenderer } from 'three';
 
 /** What the session tells the app shell. */
 export interface SessionEvents {
-  /** The run reached its end (today only the worker's recording limit, in free drive). */
+  /** A drill run reached its end (an end condition, the time limit or the recording limit). */
   onRunEnd: () => void;
   /** Free drive put the car back on the road (a new run starts after `RESET_DELAY_MS`). */
   onReset: (reason: ResetReason) => void;
@@ -401,7 +401,10 @@ export class DriveSession {
         this.running = false;
         this.syncFeedback();
         this.ended = true;
-        this.notice.textContent = STRINGS.drive.recordingLimit;
+        this.notice.textContent =
+          message.reason === 'recordLimit'
+            ? STRINGS.drive.recordingLimit
+            : STRINGS.drive.drillEnded;
         this.notice.hidden = false;
         this.events.onRunEnd();
         return;

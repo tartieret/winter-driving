@@ -15,6 +15,7 @@
  */
 
 import type { DrillTitleKey } from '../ui/strings';
+import { absOffDrillScenario } from './absOffDrill';
 import type { EndCondition, Scenario, ScoringHooks, StationRange } from './types';
 import { formatScenarioErrors, validateScenario } from './validate';
 
@@ -114,7 +115,9 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
 }
 
 /** The drills of the MVP, in order. Drills 1 to 7 add themselves here (#36 to #43). */
-export const DRILL_SOURCES: readonly DrillSource[] = [];
+export const DRILL_SOURCES: readonly DrillSource[] = [
+  { scenario: absOffDrillScenario(), titleKey: 'absOff' },
+];
 
 /** The app's drill registry. */
 export const DRILLS: DrillRegistry = createDrillRegistry(DRILL_SOURCES);

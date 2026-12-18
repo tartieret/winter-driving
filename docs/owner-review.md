@@ -1664,6 +1664,53 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** each level, threshold and tone is a named constant in `src/feedback/cues.ts` or
   `MIX` in `src/feedback/audio.ts`; the defaults are in `defaultSettings`.
 
+### R40. Drill 3 (braking without ABS): run rules, safe speed and the threshold-braking measure
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #39 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Set-up:** drill 2's stop with ABS off and fixed (`TRAINING_STARTS.drill3`, R31): 50 km/h in
+    the right lane, 70 m before the braking line, cones across the right lane 35 m after it. TCS
+    and ESC stay on (they do not act on a straight stop). The drill's prompt and feedback are the
+    merged coaching text (`STRINGS.coach.drills.absOff`, R34), no new wording.
+  - **Run rules:** hitting a cone or leaving the road fails the run (listed first, so they win a
+    tie); stopping (under 0.5 m/s for 1 s) completes it; 25 s time limit (the approach takes 5 s
+    and a stop about 4 s). No line completes it: a car with locked wheels could cross one sliding
+    sideways (R29). With a firm pedal at the line the car stops short of the cones, locked or not
+    (about 28 m locked, 30 to 32 m at the threshold, cones at 35 m), so the outcome alone does not
+    separate the two; the technique does.
+  - **Prevention:** safe speed 55 km/h (the start speed plus 5 km/h for a driver holding it by eye)
+    over the approach, from the start to the braking line.
+  - **Technique:** two checks, equal weight: `progressiveBraking` and
+    `releaseLockedBrakesToSteer` (R30). Not `steerAroundObstacle`: its feedback speaks of ABS.
+  - **Threshold braking measure:** a new calibration, `thresholdBrakingUse` (default 0, which keeps
+    drill 1's measure unchanged). Drill 3 sets it to 0.8: a braking moment counts only when no
+    wheel is locked and the front axle uses at least 80 % of its grip. On the model, pedals of
+    0.26 to 0.30 score 0.86 to 0.97, a light 0.2 pedal scores 0 (it uses about 70 % of the grip
+    and stops several metres later), and a locked pedal (0.35 and up) scores under 0.05.
+  - **Score on the model** (worker loop, replay, 60 fps): threshold braking with steering scores
+    85 to 100, the brake stamped down and held with steering 55, locked then eased off to 0.25
+    about 92 (`tests/validation/absOffDrill.test.ts`).
+  - **App shell:** a drill run that ends shows "The drill has ended. Press R to try again, or Esc
+    for the menu." instead of the 10 minute recording-limit notice, until the post-run screen
+    (#48). `absOffRunReport` (and the generic `runReport`, `src/coach/runReport.ts`) builds the run
+    result, coach events, score and feedback lines from the replay for #48.
+- **Alternatives:** a reference stopping distance (on packed snow a locked stop is about as short
+  as a threshold stop in this model, so it would reward locking or nothing); a slip-ratio window
+  around the tire's peak slip (packed snow's curve is flat near its peak at slip 0.31, and the
+  wheels lock before the slip gets there under steady braking, so friction use reads "near the
+  peak" better); moving the cones closer so a locked stop hits them (changes drill 2's set-up and
+  R31).
+- **Why:** the issue asks the score to reward a pedal that keeps the tires near their peak, and
+  ICBC Learn to Drive Smart (p. 116) asks to "press down hard on the brake pedal, but not hard
+  enough to lock the wheels": a light pedal is not that.
+- **Where:** `src/scenarios/absOffDrill.ts` (`ABS_OFF_SAFE_SPEED`, `ABS_OFF_TIME_LIMIT`,
+  `ABS_OFF_THRESHOLD_USE`, `ABS_OFF_SCORE_OPTIONS`), `src/coach/score.ts`
+  (`thresholdBrakingUse`), `src/app/session.ts`, `src/ui/strings.ts` (`drive.drillEnded`).
+- **To reverse:** change the constants in `src/scenarios/absOffDrill.ts`; set
+  `ABS_OFF_THRESHOLD_USE` to 0 for the plain "no wheel locked" measure.
+
 ## Blocked
 
 ### B1. Hosting for the public site

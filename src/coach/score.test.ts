@@ -33,6 +33,8 @@ interface Frame {
   wheelSlip?: number;
   /** Slip ratio of the front wheels (overrides `wheelSlip` there). */
   frontSlip?: number;
+  /** Front axle friction use, 0..1 (default 0). */
+  frontUse?: number;
   collision?: boolean;
 }
 
@@ -67,6 +69,7 @@ function synth(duration: number, at: (t: number) => Frame): ReplayRecord {
       w.surface = 'packedSnow';
       w.slipRatio = i < 2 ? (f.frontSlip ?? f.wheelSlip ?? 0) : (f.wheelSlip ?? 0);
     });
+    s.frontFrictionUse = f.frontUse ?? 0;
     s.collision = f.collision ?? false;
     s.input = inputOf(f);
     return s;
@@ -482,6 +485,32 @@ describe('action technique checks', () => {
     const score = check(scoreRun(s, locked, 'completed', { events: [] }), 'progressiveBraking');
     expect(score?.score).toBeGreaterThan(0.4);
     expect(score?.score).toBeLessThan(0.6);
+  });
+
+  it('threshold braking: with thresholdBrakingUse set, a light pedal does not count', () => {
+    const s = drill(['progressiveBraking']);
+    // Braking from 1 s: light (front use 0.6) for 1 s, then near the peak (0.9) for 1 s.
+    const run = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3, frontUse: t < 2 ? 0.6 : 0.9 }));
+    const at = (use: number) =>
+      check(
+        scoreRun(s, run, 'completed', { events: [], calibration: { thresholdBrakingUse: use } }),
+        'progressiveBraking',
+      )?.score;
+    // The default (0) keeps the drill 1 measure: no wheel locked is enough.
+    expect(check(scoreRun(s, run, 'completed', { events: [] }), 'progressiveBraking')?.score).toBe(
+      1,
+    );
+    expect(at(0.8)).toBeGreaterThan(0.4);
+    expect(at(0.8)).toBeLessThan(0.6);
+    expect(at(0.95)).toBe(0);
+    // A locked wheel never counts, whatever its friction use.
+    const locked = synth(2, (t) => ({ brake: t < 1 ? 0 : 1, frontUse: 1, frontSlip: -1 }));
+    expect(
+      check(
+        scoreRun(s, locked, 'completed', { events: [], calibration: { thresholdBrakingUse: 0.8 } }),
+        'progressiveBraking',
+      )?.score,
+    ).toBe(0);
   });
 
   it('gentle throttle: wheel spin costs marks, distance or climb time earns none (W17)', () => {

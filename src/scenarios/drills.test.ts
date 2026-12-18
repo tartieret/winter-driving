@@ -69,7 +69,8 @@ describe('drill registry', () => {
     ).toThrow(/listed twice/);
   });
 
-  it('starts empty: the drills come with their scenarios', () => {
-    expect(DRILLS.drills).toEqual([]);
+  it('holds the drills of the app, each a validated drill', () => {
+    expect(DRILLS.drills.length).toBeGreaterThan(0);
+    for (const drill of DRILLS.drills) expect(drill.scenario.kind).toBe('drill');
   });
 });

@@ -234,6 +234,11 @@ export const STRINGS = {
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
     /**
+     * A drill run ended on one of its end conditions (src/app/session.ts), until the post-run
+     * screen (#48) shows the result. A plain statement, not coaching.
+     */
+    drillEnded: 'The drill has ended. Press R to try again, or Esc for the menu.',
+    /**
      * Shown while free drive puts the car back on the road (src/app/session.ts), by why the run
      * ended. Plain statements of what happens, not coaching.
      */
