@@ -25,7 +25,9 @@ the checks under `Unreleased`, then rename that heading to the release version.
   passes from the full model to the flat far version (about 80 m at medium, 160 m at high: drive
   past a stand and watch it); the needles' edges do not crawl or shimmer while driving; trees in
   the shaded curve look darker and bluer like the ground there; at low, the far versions alone
-  still look like trees. Right after a first load, the trees may appear a moment after the road:
+  still look like trees. Far stands near the vanishing point show no pale or white specks, and
+  the snow on far trees fades out gradually rather than at one distance (on a real GPU with
+  MSAA, at 1280x800 and 1920x1080). Right after a first load, the trees may appear a moment after the road:
   check it is not noticeable once a drive starts. Why: the tests check the models, textures,
   placement and the gathering of near trees, not how the forest looks or what it costs on a real
   GPU (the software renderer used in the tests draws the alpha-tested cards slower than a GPU).

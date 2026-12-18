@@ -2873,7 +2873,8 @@ R40, R43 and R44
   - **Snow:** on the upper side of every branch and in clumps on the branchlets, from 75 % to
     110 % of the textures' snow per tree. Trees in a shaded corner (spec 6.2) are darker and bluer
     by the same factor as the ground there. The snow fades out of a tree's texture as it shrinks
-    into the smallest mipmaps (from about 150 m for the far versions), so distant trees read as dark
+    into the smallest mipmaps (from about 180 m at 1280x800 and 250 m at 1920x1080 for the far versions, since it depends on
+    the window size), so distant trees read as dark
     green-grey shapes softened by the fog rather than pale specks; the far versions also fill in
     at a distance, so a far stand is a solid silhouette.
   - **Textures:** generated at load (W19), painted in a worker so the page does not stall while

@@ -270,7 +270,8 @@ vMapUv = vec2( ( aTree.x + clamp( uv.x, 0.004, 0.996 ) ) * 0.25, uv.y );
 /**
  * Mip levels over which the snow fades out (from the first to the second; see `MAP_FRAGMENT`).
  * The impostors' tiles are small (128 x 256 texels a tree), so their snow starts fading at about
- * 150 m for a 12 m tree; the near trees' branch cards keep theirs out to the detail distance.
+ * 180 m for a 12 m tree at 1280x800 (more in a larger window); the near trees' branch cards keep
+ * theirs out to the detail distance.
  */
 export const TREE_SNOW_MIP = {
   near: [4, 6.5],
