@@ -378,6 +378,10 @@ export interface TerrainMesh {
   indices: Uint32Array;
   /** Horizontal distance of each vertex from the paved edge it starts at, m. */
   edgeDistances: Float32Array;
+  /** Index (in the geometries passed) of the road whose ribbon holds each vertex. */
+  roadIndices: Uint16Array;
+  /** Station of each vertex's ribbon row on that road, m (for scenery by station range). */
+  stations: Float32Array;
 }
 
 /**
@@ -403,6 +407,8 @@ export function buildTerrainMesh(
   );
   const positions = new Float32Array(3 * vertexCount);
   const edgeDistances = new Float32Array(vertexCount);
+  const roadIndices = new Uint16Array(vertexCount);
+  const vertexStations = new Float32Array(vertexCount);
   const indices = new Uint32Array(3 * triangleCount);
   let v = 0;
   let t = 0;
@@ -462,6 +468,8 @@ export function buildTerrainMesh(
           positions[3 * v + 1] = height;
           positions[3 * v + 2] = z;
           edgeDistances[v] = d;
+          roadIndices[v] = own;
+          vertexStations[v] = station;
           v++;
         }
       }
@@ -481,5 +489,5 @@ export function buildTerrainMesh(
       }
     }
   }
-  return { positions, indices, edgeDistances };
+  return { positions, indices, edgeDistances, roadIndices, stations: vertexStations };
 }

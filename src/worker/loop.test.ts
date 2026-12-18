@@ -417,6 +417,64 @@ describe('PhysicsLoop: runs and replays', () => {
     expect(h.messages('snapshot').every((m) => m.runId === 2)).toBe(true);
   });
 
+  it('reset with a start state starts the new run there, and records that start', async () => {
+    const h = await loaded(scenarioWith((s) => (s.run.timeLimit = 0.5)));
+    await h.send('start');
+    h.run(200);
+    h.take();
+    const start = { ...tinyScenario.start, station: 80, offset: 1.75, relativeHeading: Math.PI };
+    await h.send('reset', { runId: 2, start });
+    expect(h.loop.phase).toBe('waiting');
+    const snap = h.messages('snapshot')[0] as { state: ArrayBuffer; runId: number };
+    expect(snap.runId).toBe(2);
+    const state = decodeVehicleState(snap.state);
+    const world = await createRapierWorld(tinyScenario);
+    const expected = vehicleStartOnRoad(start, world.geometries, SEDAN.cgHeight);
+    world.free();
+    expect(state.position.x).toBeCloseTo(expected.position.x, 6);
+    expect(state.position.z).toBeCloseTo(expected.position.z, 6);
+    expect(state.heading).toBeCloseTo(expected.heading, 6);
+    await h.send('start');
+    h.run(1000);
+    expect(replayOf(h).header.start).toEqual(start);
+    // A plain reset goes back to the scenario's own start.
+    h.take();
+    await h.send('reset', { runId: 3 });
+    const back = decodeVehicleState((h.messages('snapshot')[0] as { state: ArrayBuffer }).state);
+    expect(back.position.z).not.toBeCloseTo(expected.position.z, 0);
+  });
+
+  it('refuses a reset start state that fails validation and leaves the car where it is', async () => {
+    const h = await loaded();
+    h.take();
+    await h.send('reset', { runId: 2, start: { ...tinyScenario.start, station: 1e6 } });
+    expect(h.messages('error').map((m) => m.code)).toEqual(['invalidScenario']);
+    expect(h.messages('snapshot')).toEqual([]);
+    expect(h.loop.phase).toBe('waiting');
+  });
+
+  it("with recordLimit 'continue', stops recording at the cap and drives on", async () => {
+    const h = harness({ maxRecordedSteps: 300 });
+    await h.send('init');
+    await h.send('loadScenario', {
+      scenario: rateCheckScenario(),
+      runId: 1,
+      recordLimit: 'continue',
+    });
+    await h.send('start');
+    h.run(1000);
+    expect(h.loop.phase).toBe('running');
+    expect(h.messages('runEnd')).toEqual([]);
+    expect(h.messages('replay')).toEqual([]);
+    expect(h.messages('snapshot').at(-1)?.step).toBeGreaterThan(900);
+    // A reset starts a new run that records again (and continues past the cap again).
+    await h.send('reset', { runId: 2 });
+    await h.send('start');
+    h.run(500);
+    expect(h.loop.phase).toBe('running');
+    expect(h.messages('error')).toEqual([]);
+  });
+
   it('applies the scenario aid switches when the drill fixes them, the driver’s otherwise', async () => {
     const off = { abs: false, tcs: false, esc: false };
     for (const mayChange of [false, true]) {

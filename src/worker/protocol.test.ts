@@ -68,6 +68,8 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
       { type: 'loadScenario', v, scenario: { id: 'drill1' }, runId: 0 },
       // The envelope guard leaves the content to #6's validator.
       { type: 'loadScenario', v, scenario: 'anything', runId: 7 },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: 'end' },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: 'continue' },
     ],
     invalid: [
       { type: 'loadScenario', v, runId: 1 },
@@ -76,6 +78,8 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
       { type: 'loadScenario', v, scenario: {} },
       { type: 'loadScenario', v, scenario: {}, runId: -1 },
       { type: 'loadScenario', v, scenario: {}, runId: 1.5 },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: 'restart' },
+      { type: 'loadScenario', v, scenario: {}, runId: 2, recordLimit: null },
     ],
   },
   start: {
@@ -104,8 +108,14 @@ const mainToWorker: Record<MainToWorkerMessage['type'], Case> = {
   },
   reset: {
     guard: isResetMessage,
-    valid: [{ type: 'reset', v, runId: 3 }],
+    valid: [
+      { type: 'reset', v, runId: 3 },
+      // The worker validates the start state against the loaded scenario.
+      { type: 'reset', v, runId: 3, start: { station: 40 } },
+    ],
     invalid: [
+      { type: 'reset', v, runId: 3, start: null },
+      { type: 'reset', v, runId: 3, start: 'here' },
       { type: 'reset', runId: 3 },
       { type: 'pause', v, runId: 3 },
       { type: 'reset', v },

@@ -24,6 +24,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
   a jolt from keys held before the pause. Switch to another tab while driving: the pause menu
   should be showing on return. Why: the Playwright tests check the screens and the timings, not
   how the menus feel or how they read on a small laptop screen.
+
+- **Mountain highway: frame rate on the reference laptop, and how it drives (PR #117, R32).** In
+  free drive, choose "Mountain highway" and drive its full length on the reference laptop at the
+  medium preset, with the keyboard and with a gamepad. Check that it holds 60 fps, in particular
+  at the bridge and the shaded corners (the frame cost was only measured in headless Chromium
+  with software rendering, which says nothing about a laptop GPU; #53 owns the performance work).
+  `/?scene&scenario=highway&quality=medium` also shows the road and puts the frame cost on the
+  page (`data-frame-ms`, `data-fps` on `#app`). Also check: the grades and curves feel like an
+  ordinary mountain highway at everyday speeds, the shaded corners read as shade and not as a
+  different surface, the rails and the bridge look solid; sliding off the road and into a rail
+  each put the car back in its lane a little behind, after a short pause with a line saying why,
+  and the pause feels neither too short nor too long; crossing the end puts the car back at the
+  start; Esc during that pause, then Resume, drives on from the reset point; a car nosed into a
+  snowbank can be steered out (or R). Drive more than 10 minutes without leaving the road (the
+  loop is easiest): the drive must go on. Why: the tests check the geometry, the colliders, the
+  reset rules and one scripted reset; they cannot judge the frame rate on real hardware or how
+  the road and the resets feel.
+
 - **Run score feels fair (#46, R30).** Once the drills and the post-run screen show the score,
   run each drill three ways with the keyboard and with a gamepad: calmly with the correct
   technique, with a panic reaction (brake hard, steer into the skid, saw at the wheel), and
