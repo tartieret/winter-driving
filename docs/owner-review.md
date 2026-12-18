@@ -706,6 +706,67 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** the app shell (#31) replaces `startPreview` in `src/main.ts`; delete `src/app/preview*`
   and `tests/e2e/preview.spec.ts`.
 
+### R20. TCS: what it reads, its threshold, and how it splits the work between brakes and engine
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #16
+
+- **Decided:**
+  - **What TCS reads.** The four wheel speed sensors (without direction), the yaw rate sensor and
+    the accelerator pedal, with the car's wheelbase and track, as a production unit sharing the ABS
+    sensors does. It never reads the body's speed, the tire model's slip or the surface's friction.
+  - **Reference speed.** Each front (driven) wheel is compared with the rear wheel on its own side,
+    corrected for the turn: the front axle moves at sqrt(v_rear² + (yaw rate × wheelbase)²) (at
+    full lock in a car park the inner front wheel rolls about 45 % faster than the rear wheel
+    behind it with no spin at all). If that rear wheel is braked slower than the other rear wheel
+    by more than a turn can explain (yaw rate × track), the other one is used.
+  - **Threshold.** Slip 0.15 (spec 4.5), measured against the reference speed, but never against
+    less than 0.5 m/s: pulling away from rest, a front wheel may run 0.075 m/s faster than the rear
+    before TCS acts.
+  - **Engine torque cut on the common spin.** When both front wheels spin past the threshold, a
+    proportional-integral controller cuts engine torque (0.5 per m/s of excess, 4 per m) until the
+    slower wheel is back at the threshold. The cut removes combustion torque only (R12).
+  - **Brake on the wheel that spins more.** When one front wheel spins past the threshold and
+    faster than the other by more than slip 0.05, TCS brakes it (0.3 per m/s, 2 per m, at most 60 %
+    of full pressure). The brake torque comes back through the open differential as drive on the
+    other wheel: the limited-slip effect on a split surface. The 0.05 band leaves an even spin to
+    the engine cut, so the brakes do not hand the spin from one wheel to the other.
+  - **When it acts.** Only with the accelerator pressed. Lifting the pedal or switching TCS off
+    ends the cut and the brake requests at once; the brake pressure then falls at its hydraulic
+    rate (full to zero in 0.15 s). ABS, when on, caps a TCS brake like any other source (R18).
+  - **HUD and telemetry.** `aids.tcs.active` while it cuts torque or brakes a wheel,
+    `aids.tcs.wheels` for the braked wheels, `aids.tcs.torqueCut` for the cut.
+- **Measured (`src/physics/aids/tcs.test.ts`, `tests/validation/hillStart.test.ts`):**
+  - Full throttle from rest on packed snow, TCS on: the largest front slip after the first second
+    is 0.143 on the 8 % grade and 0.147 on the level, alike at 1 ms and 2 ms steps (issue #16
+    asks under 0.25). TCS off: the front wheels spin to the tire model's bound (slip 5).
+  - Spec 11 V10 (8 % snow grade, 8 s from rest): 0.3 throttle with TCS on, 26.5 m and 0.78 m/s²
+    mean acceleration, TCS idle; full throttle with TCS off, 31.5 m and 1.05 m/s²; full throttle
+    with TCS on, 29.1 m and 0.97 m/s².
+  - Split surface (dry left, snow right), full throttle: 7.5 m/s after 2.5 s with TCS, 4.5 m/s
+    without; the snow wheel takes almost all of the braking.
+- **Still open, for the tire calibration (not TCS):** the second half of V10 (full throttle with
+  TCS off accelerates less than 0.3) does not hold, as R15 found: the snow curve of spec 4.3
+  (B 5, C 2, E 1) keeps about 91 % of its peak at full spin. The test is marked as a known
+  failure. With the same curve, the 0.15 threshold sits well below the snow peak (slip 0.31) and
+  also gives about 91 % of the peak, so TCS on costs a little acceleration against free spin; a
+  production TCS targets close to the peak. If the tire curve changes, revisit the threshold.
+- **Observation for the gearbox (R12, not changed here):** with TCS holding the front wheels at
+  15 % slip on level snow at full throttle, first gear runs into the rev limiter before the
+  gearbox, which reads the rear wheels, sees the upshift point; it upshifts once the limiter fades
+  the drive (about 8 s, 13 m/s).
+- **Alternatives:** a reference from the rear wheels corrected by 1/cos of the steering angle
+  (the first version: at full lock the inner front wheel of a car whose front wheels steer by the
+  same angle rolls faster than that, and read as spinning); a threshold on slip alone with no
+  floor speed (undefined at rest); brakes and engine on the same error (they hand the spin from
+  one front wheel to the other, at about 8 Hz with both on snow); braking both wheels for an even
+  spin (wastes the drive the engine cut can remove).
+- **Why:** the textbook split of a production traction control (engine for the common spin,
+  brakes for the difference), with only the sensors a real car has.
+- **Where:** `src/physics/aids/tcs.ts` (the `TCS_*` constants), the TCS slot in
+  `src/physics/aids/driverAids.ts`.
+- **To reverse:** change the constants there; `tcs.test.ts` and `hillStart.test.ts` check each
+  behaviour.
+
 ## Blocked
 
 ### B1. Hosting for the public site

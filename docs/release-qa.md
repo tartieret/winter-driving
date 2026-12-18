@@ -26,6 +26,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
   test only checks that the speed rises; how it drives and looks needs a person. Also brake hard
   on packed snow from 50 km/h: the ABS light should come on and the car should still steer.
 
+- **Traction control (#16).** In the drivable preview (`/`), start on packed snow and press the
+  throttle fully from rest, on the keyboard and on a gamepad: the car should pull away without the
+  engine flaring or the front wheels howling, with no surging or shuddering as TCS holds the
+  wheels; ease off and press again, and the pull should come back smoothly. Then try a gentle
+  throttle from rest: TCS should stay out of it. Why: the tests check the slip and that the cut
+  settles without oscillating; whether the pull feels steady, and whether a driver notices the
+  intervention, needs a person (no TCS light on the preview HUD yet).
+
 - **Physics worker rate (#20).** On the reference laptop in Chrome, Firefox and Safari, open
   `/?worker&seconds=30` (on a build: `npm run build && npm run preview`) and wait for the result
   line. It should read 990 to 1010 steps per second, with no running-slow report. Repeat with
