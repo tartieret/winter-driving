@@ -10,6 +10,8 @@ import type { AidSwitches, SurfaceId, Vec3 } from '../physics/types';
 import { SURFACE_IDS } from '../physics/types';
 import type {
   EndCondition,
+  LeftRoadCondition,
+  LeftRoadWheels,
   Marker,
   Road,
   RoadSegment,
@@ -29,6 +31,7 @@ import type {
 } from './types';
 import {
   END_CONDITION_KINDS,
+  LEFT_ROAD_WHEELS,
   OBJECT_KINDS,
   RUN_OUTCOMES,
   SCENARIO_FORMAT_VERSION,
@@ -69,6 +72,8 @@ export const SCENARIO_LIMITS = {
   maxTimeLimit: 3600,
   /** Longest stopped-condition hold time, s (sanity). */
   maxHoldTime: 60,
+  /** Largest `leftRoad` edge margin, m (sanity: past the snowbank's top). */
+  maxEdgeMargin: 10,
   /** Highest snowbank, m (sanity). */
   maxSnowbankHeight: 5,
   /** Furthest the terrain reaches beyond a road edge, m (sanity). */
@@ -108,8 +113,13 @@ class Checker {
     this.errors.push({ path, message });
   }
 
-  /** A plain object with exactly the given keys (all required). */
-  object(value: unknown, path: string, keys: readonly string[]): Data | null {
+  /** A plain object with exactly the given keys (all required), and any of the `optional` ones. */
+  object(
+    value: unknown,
+    path: string,
+    keys: readonly string[],
+    optional: readonly string[] = [],
+  ): Data | null {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       this.fail(path, 'must be an object');
       return null;
@@ -122,7 +132,7 @@ class Checker {
     const data = value as Data;
     const own = Object.keys(data);
     for (const key of own) {
-      if (!keys.includes(key)) this.fail(join(path, key), 'unknown key');
+      if (!keys.includes(key) && !optional.includes(key)) this.fail(join(path, key), 'unknown key');
     }
     // Own keys only: `in` would also see inherited ones.
     for (const key of keys) {
@@ -651,7 +661,16 @@ function readEndCondition(
   if (kind === null) return null;
   const extra =
     kind === 'stopped' ? ['speedThreshold', 'holdTime'] : kind === 'crossedLine' ? ['marker'] : [];
-  const d = c.object(value, path, ['kind', 'outcome', ...extra]);
+  const d = c.object(
+    value,
+    path,
+    ['kind', 'outcome', ...extra],
+    kind === 'crossedLine'
+      ? ['headingTolerance']
+      : kind === 'leftRoad'
+        ? ['wheels', 'edgeMargin']
+        : [],
+  );
   const outcome = c.oneOf<RunOutcome>(d?.outcome, join(path, 'outcome'), RUN_OUTCOMES);
   switch (kind) {
     case 'stopped':
@@ -676,9 +695,33 @@ function readEndCondition(
       const marker = c.id(d?.marker, join(path, 'marker'));
       if (marker !== '' && !markerIds.has(marker))
         c.fail(join(path, 'marker'), `names no marker ("${marker}")`);
-      return { kind, marker, outcome };
+      if (d === null || d.headingTolerance === undefined) return { kind, marker, outcome };
+      const headingTolerance = c.positive(
+        d.headingTolerance,
+        join(path, 'headingTolerance'),
+        Math.PI,
+        ' rad',
+      );
+      return { kind, marker, outcome, headingTolerance };
     }
-    case 'leftRoad':
+    case 'leftRoad': {
+      const condition: LeftRoadCondition = { kind, outcome };
+      if (d !== null && d.wheels !== undefined)
+        condition.wheels = c.oneOf<LeftRoadWheels>(
+          d.wheels,
+          join(path, 'wheels'),
+          LEFT_ROAD_WHEELS,
+        );
+      if (d !== null && d.edgeMargin !== undefined)
+        condition.edgeMargin = c.number(
+          d.edgeMargin,
+          join(path, 'edgeMargin'),
+          0,
+          SCENARIO_LIMITS.maxEdgeMargin,
+          ' m',
+        );
+      return condition;
+    }
     case 'collision':
       return { kind, outcome };
   }
