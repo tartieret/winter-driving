@@ -24,9 +24,17 @@ function collectErrors(page: Page): string[] {
 
 /**
  * The longest time without a drawn frame allowed in the first 1.5 s after a run starts, ms, on
- * the software renderer of the tests (a frame there takes up to about 150 ms).
+ * the software renderer of the tests, in the `FRAME_GAP_VIEWPORT` (a frame there takes up to about
+ * 200 ms at medium; compiling the scene's shaders at the start took 630 to 810 ms).
  */
 const START_MAX_GAP_MS = 400;
+
+/**
+ * Viewport of the start-gap checks. The software renderer's cost grows with the pixels drawn: at
+ * 1280x800 a steady frame with the physically based ground takes about 420 ms, as long as the
+ * stall the check looks for, while compiling shaders costs the same at any size.
+ */
+const FRAME_GAP_VIEWPORT = { width: 640, height: 400 };
 
 async function speed(page: Page): Promise<number> {
   return Number(await page.locator('[data-testid="speed"]').textContent());
@@ -290,6 +298,7 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   await page.getByRole('button', { name: 'Drills' }).click();
   const item = page.locator('.drill-item[data-drill="drill-2-abs-stop"]');
   await armBrakeAtDistance(page, 10);
+  await page.setViewportSize(FRAME_GAP_VIEWPORT);
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
@@ -305,6 +314,7 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   await expect(view).toHaveAttribute('data-start-max-gap-ms', /^\d+$/);
   const startGapMs = Number(await view.getAttribute('data-start-max-gap-ms'));
   expect(startGapMs).toBeLessThan(START_MAX_GAP_MS);
+  await page.setViewportSize({ width: 1280, height: 800 });
   // The run ends on the post-run screen (issue #48): a score and at least one event with a time.
   await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');
@@ -592,6 +602,7 @@ test('a quality change from the pause menu does not freeze the resumed run', asy
   test.setTimeout(90_000);
   const errors = collectErrors(page);
   await openHome(page);
+  await page.setViewportSize(FRAME_GAP_VIEWPORT);
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByLabel('Low').check();
   await page.getByRole('button', { name: 'Back' }).click();
