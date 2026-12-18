@@ -536,6 +536,35 @@ describe('action technique checks', () => {
     expect(score(around)).toBe(1);
     const hitInZone = synth(3, (t) => ({ brake: 1, steer: t > 1.6 ? 0.1 : 0, collision: t > 2.5 }));
     expect(score(hitInZone)).toBe(0.5);
+    // A tap of the steering in the zone (0.1 s, under steerAroundTime) is not steering around.
+    const tap = synth(3, (t) => ({ brake: 1, steer: t > 1.6 && t < 1.7 ? 0.1 : 0 }));
+    expect(score(tap)).toBe(0);
+  });
+
+  it('stopping distance: a long release starts a new stop, pumping does not', () => {
+    const s = drill(['pressAndHoldWithAbs']);
+    // 14 m/s, stopped (speed 0) from 2.5 s on.
+    const speed = (t: number) => (t < 2.5 ? 14 : 0);
+    const distance = (brake: (t: number) => number) =>
+      scoreRun(
+        s,
+        synth(3, (t) => ({ brake: brake(t), speed: speed(t) })),
+        'completed',
+        { events: [] },
+      )?.stoppingDistance;
+    const held = distance((t) => (t >= 1.5 ? 1 : 0));
+    // A touch from 0 to 0.2 s, released 1.3 s (under the 2 s pumping window): one stop from 0.
+    const touched = distance((t) => (t < 0.2 || t >= 1.5 ? 1 : 0));
+    expect(held).toBeCloseTo(14, 0);
+    expect(touched).toBeCloseTo(14 * 2.5, 0);
+    // The same touch with the run 3 s longer before the stop: a new stop at the last application.
+    const long = scoreRun(
+      s,
+      synth(6, (t) => ({ brake: t < 0.2 || t >= 4.5 ? 1 : 0, speed: t < 5.5 ? 14 : 0 })),
+      'completed',
+      { events: [] },
+    )?.stoppingDistance;
+    expect(long).toBeCloseTo(14, 0);
   });
 
   it('release locked brakes to steer: quick release 1, slow less, never 0, no lock 1', () => {

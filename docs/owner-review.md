@@ -1686,6 +1686,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     counts (issue #115, item 3, a new `obstacleZone` scoring option); a
     reference stopping distance of **33 m**, V2's upper bound, for the outcome part; safe speed
     50 km/h (the start speed) up to the braking line.
+  - **Two changes to R30's measures** (every drill): steering around an obstacle now needs the
+    steering held at 5 % of lock or more, while braking, for **0.3 s** in all (a tap of a key is
+    not steering around); and the stopping distance starts at the brake application that ends in
+    the stop, so a touch of the brake followed by more than 2 s off (the coach's pumping window)
+    no longer counts the coast in between, while pumping still counts from its first press.
   - **Scored on the model** (tests/validation/absStopDrill.test.ts, scripted driver reacting
     0.75 s after the line): press hard, hold and steer into the left lane 97 of 100, completed;
     the same without steering 93 (stops just short of the cones); pumping without steering 63
@@ -1711,7 +1716,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   Canada Safety Council) clearly the best-scoring way through, and the classic wrong one (pumping)
   clearly worse, with a stop the driver can only just make by braking.
 - **Where:** `src/scenarios/drill2AbsStop.ts` (`ABS_STOP_CALIBRATION`), `src/scenarios/drills.ts`
-  (`scoreOptions`), `src/coach/score.ts` (`ScoreOptions.obstacleZone`), `src/coach/drillReport.ts`,
+  (`scoreOptions`), `src/coach/score.ts` (`ScoreOptions.obstacleZone`, `steerAroundTime`,
+  `stoppingDistance`), `src/coach/drillReport.ts`,
   `src/app/session.ts`, `src/ui/strings.ts` (`drive.drillEnded`); tests in
   `src/scenarios/drill2AbsStop.test.ts`, `tests/validation/absStopDrill.test.ts`,
   `tests/e2e/app.spec.ts`.

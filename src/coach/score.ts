@@ -53,7 +53,8 @@
  *   stops, the share of the time the pedal stayed at `firmBrake` or more.
  * - `noAbsPumping`: no pumping event (zero after any pumping); full marks when the brake was never
  *   applied with ABS on (nothing to judge).
- * - `steerAroundObstacle`: the driver steered by `steerAroundMin` or more while braking, and hit
+ * - `steerAroundObstacle`: the driver steered by `steerAroundMin` or more while braking, for
+ *   `steerAroundTime` in all (a tap does not count), and hit
  *   nothing (half credit when it steered but hit something). With `ScoreOptions.obstacleZone`
  *   (drill 2), only braking, steering and hits while the centre of gravity is in that station range
  *   count (issue #115): a steering wobble far from the obstacle, or a cone hit elsewhere, does not.
@@ -128,6 +129,8 @@ export interface ScoringCalibration {
   firmBrake: number;
   /** Steering that counts as steering around an obstacle, normalised (1 = full lock). */
   steerAroundMin: number;
+  /** How long that steering must last while braking to count, s (a tap is not steering around). */
+  steerAroundTime: number;
   /** Time from a front wheel locking to it rolling again that earns full marks, s. */
   lockReleaseFull: number;
   /** Time from a front wheel locking to it rolling again that earns nothing, s. */
@@ -169,6 +172,7 @@ export const SCORING_CALIBRATION: Readonly<ScoringCalibration> = {
   firmBrake: 0.8,
   // About 26° of steering wheel on the sedan (full lock ±525°).
   steerAroundMin: 0.05,
+  steerAroundTime: 0.3,
   lockReleaseFull: 0.75,
   lockReleaseZero: 2.5,
   // 25 % over the safe speed is about 56 % more kinetic energy to lose.
@@ -633,15 +637,14 @@ function hitSomething(run: Run): boolean {
 function steerAroundObstacle(run: Run): number | null {
   const { c, t, inputs } = run;
   let braked = false;
-  let steered = false;
-  for (let k = 1; k <= inputs.steps; k++) {
+  let steering = 0;
+  const needed = Math.max(1, Math.round(c.steerAroundTime / run.dt));
+  for (let k = 1; k <= inputs.steps && steering < needed; k++) {
     if ((inputs.brake[k] ?? 0) < t.brakeApplied || !run.inObstacleZone(k)) continue;
     braked = true;
-    if (Math.abs(inputs.steer[k] ?? 0) >= c.steerAroundMin) {
-      steered = true;
-      break;
-    }
+    if (Math.abs(inputs.steer[k] ?? 0) >= c.steerAroundMin) steering++;
   }
+  const steered = steering >= needed;
   if (!braked) return null;
   if (!steered) return 0;
   return hitSomething(run) ? 0.5 : 1;
@@ -757,24 +760,34 @@ function obstacleZoneTest(
 }
 
 /**
- * Stopping distance from the first firm brake application (`brakeApplied` or more, the car above
- * `stopSpeed`) to the first snapshot under `stopSpeed`, in plan, m; null when there was none.
+ * Stopping distance from the start of the stop's brake application (`brakeApplied` or more, the
+ * car above `stopSpeed`) to the first snapshot under `stopSpeed`, in plan, m; null when there was
+ * none. Releases shorter than the coach's `pumpingWindow` (pumping) belong to the same stop; a
+ * longer one starts a new stop at the next application.
  */
 function stoppingDistance(run: Run): number | null {
   const { c, t, inputs } = run;
   const at = snapshotIndexer(run.record.snapshots);
   let start: VehicleState | null = null;
+  /** Step at which the brake was last released (at or under `brakeReleased`), or -1. */
+  let releasedAt = -1;
+  const window = Math.round(t.pumpingWindow / run.dt);
   for (let k = 1; k <= inputs.steps; k++) {
     const s = at(k);
-    if ((inputs.brake[k] ?? 0) >= t.brakeApplied && s !== null && s.speed >= c.stopSpeed) {
-      start = s;
-      break;
+    if (s === null) continue;
+    if (start !== null && s.step > start.step && s.speed < c.stopSpeed) {
+      return Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z);
     }
-  }
-  if (start === null) return null;
-  for (const s of run.record.snapshots) {
-    if (s.step <= start.step || s.speed >= c.stopSpeed) continue;
-    return Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z);
+    const brake = inputs.brake[k] ?? 0;
+    if (brake <= t.brakeReleased) {
+      if (releasedAt < 0) releasedAt = k;
+    } else if (brake >= t.brakeApplied) {
+      // A brake released for longer than the pumping window and applied again starts a new stop:
+      // a touch of the brake long before the stop does not count the coast in between.
+      const fresh = start === null || (releasedAt >= 0 && k - releasedAt > window);
+      if (fresh && s.speed >= c.stopSpeed) start = s;
+      releasedAt = -1;
+    }
   }
   return null;
 }
