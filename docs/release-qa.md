@@ -16,6 +16,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Run score feels fair (#46, R30).** Once the drills and the post-run screen show the score,
+  run each drill three ways with the keyboard and with a gamepad: calmly with the correct
+  technique, with a panic reaction (brake hard, steer into the skid, saw at the wheel), and
+  doing nothing. The calm run should score clearly highest even when it ends off the road; note
+  any part of the breakdown that looks unfair. In particular, tap the arrow keys to steer (as many
+  keyboard drivers do) and check that smoothness does not drop for ordinary tapping. Why: the
+  tests check the ranking on scripted runs; they cannot tell whether the numbers make sense to a
+  driver or whether keyboard tapping counts as sawing at the wheel.
 - **Handling on snow: understeer at the limit, lift-off, and ESC catching it (PR #102, R27).** In
   the drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend
   faster and faster with ESC off; the front should wash wide first, progressively. Then, in the

@@ -1180,6 +1180,47 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on V9 and the sweep,
   and `esc.test.ts` names each behaviour. Once V8 is restated, replace its `it.fails`.
 
+### R30. Run score: how each component is measured, and its calibration
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #46 ·
+**PR:** (this PR)
+
+- **Decided:** the score out of 100 keeps the W12 weights (technique 30, prevention 25, reaction
+  time 15, smoothness 15, overcorrection 10, outcome 5) and measures each part from the replay
+  record and the coach events only:
+  - **Technique:** the mean of the drill's checks (R2). Skid checks judge the first reaction the
+    coach saw: a wrong first move then put right earns half; holding the pedals in a skid without
+    pressing harder earns half of "ease off". Action checks: braking time with no wheel locked
+    (slip ratio past -0.5), throttle time with no wheel spinning (slip ratio past 0.3, V10), the
+    share of an ABS stop with the pedal at 80 % or more, steering by 5 % of lock while braking
+    (half credit after a hit), and a locked front wheel rolling again within 0.75 s (nothing at
+    2.5 s or if the car stops locked).
+  - **Prevention:** the highest speed in the drill's safe-speed zone; full marks at the safe speed,
+    nothing at 25 % over (about 56 % more energy), nothing if the car never reaches the zone.
+  - **Reaction time:** onset to the first correct input, full marks at 0.75 s, nothing at 2.5 s or
+    without a correct input (Green 2000: about 0.75 s for an alert driver).
+  - **Smoothness:** steering reversals of more than 5 % of lock beyond 2 plus 2 per skid cost 10 %
+    each; on-off cycles of a pedal beyond one per pedal cost 15 % each.
+  - **Overcorrection:** the worst secondary skid's peak body slip, nothing at 15°.
+  - **Outcome:** run completed; with a drill reference stopping distance, half for completing and
+    half for stopping within it (nothing at 50 % longer).
+  - A run with no skid earns the skid checks, reaction time and overcorrection in full (the
+    driver prevented the skid); an action check the driver never did earns nothing.
+  - Nothing rewards climb time, distance, or spinning the wheels (W17).
+- **Alternatives:** score technique only from the coach's reaction classification (misses pedals
+  held through a skid and actions outside skids); compare inputs with the drill's reference trace
+  (no trace is recorded yet); measure smoothness by steering rate (the keyboard ramp and the
+  gamepad rate limit already cap it, so it would not separate a calm driver from a panicked one).
+- **Why:** spec 8.4 names the components but not how to measure them; these measures follow the
+  official technique (ICBC Learn to Drive Smart, Canada Safety Council on ABS) and make correct
+  technique outrank survival (tested on synthetic runs and on recorded runs of the model).
+- **Where:** `src/coach/score.ts` (`SCORE_WEIGHTS`, `SCORING_CALIBRATION`), tests in
+  `src/coach/score.test.ts` and `tests/validation/scoring.test.ts`. Per-drill weights, check
+  weights and a reference stopping distance go through `ScoreOptions`; the scenario format does
+  not carry them yet.
+- **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
+  measure's function in `src/coach/score.ts`; the tests state the expected ranking.
+
 ## Blocked
 
 ### B1. Hosting for the public site
