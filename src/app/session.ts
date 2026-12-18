@@ -511,7 +511,7 @@ export class DriveSession {
     this.cancelWarm();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
     if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, true);
-    this.go('start');
+    this.goWarm('start');
     // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
     if (this.drill) this.startDrill();
   }
