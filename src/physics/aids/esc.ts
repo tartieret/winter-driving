@@ -1,6 +1,6 @@
 /**
  * ESC: electronic stability control (docs/spec.md, section 4.5; Transport Canada, "Electronic
- * Stability Control"; owner-review R20). It compares the car's yaw rate with the yaw rate the
+ * Stability Control"; owner-review R21). It compares the car's yaw rate with the yaw rate the
  * driver asks for and brakes single wheels to bring them together, as Transport Canada describes
  * it: against oversteer it brakes the outer front wheel, against understeer the inner rear wheel,
  * and cuts engine torque. It also acts when the body slip angle passes a threshold.
