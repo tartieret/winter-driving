@@ -50,6 +50,7 @@ import {
 } from '../render/scene';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from '../render/sedan';
 import { buildRoadGeometry, type RoadGeometry } from '../scenarios/geometry';
+import { RUN_EVENT } from '../scenarios/run';
 import { safeResetStart } from '../scenarios/safeReset';
 import type { Scenario, StartState } from '../scenarios/types';
 import { Hud } from '../ui/hud';
@@ -320,6 +321,8 @@ export class DriveSession {
     this.controller.reset();
     this.hud.setRunningSlow(false);
     this.hud.reset();
+    // Knocked-away cones come back with a new run (owner-review R22).
+    this.world?.objects.restore();
     return this.runId;
   }
 
@@ -369,11 +372,16 @@ export class DriveSession {
         this.notice.hidden = false;
         this.events.onRunEnd();
         return;
+      case 'runEvent':
+        // A cone the car hit leaves the world until the run is reset (owner-review R22).
+        if (message.runId === this.runId && message.kind === RUN_EVENT.collision)
+          this.world?.objects.knockAway(message.value ?? -1);
+        return;
       case 'error':
         this.fail('workerError', `${message.code}: ${message.message}`);
         return;
       default:
-        // ready, runEvent and replay: not used by the shell yet (coach, #45 and #46).
+        // ready and replay: not used by the shell yet (coach, #45 and #46).
         return;
     }
   }

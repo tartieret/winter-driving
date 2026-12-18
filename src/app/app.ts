@@ -30,7 +30,7 @@ import {
 import { STRINGS } from '../ui/strings';
 import { DRILLS, type DrillRegistry } from '../scenarios/drills';
 import { drillSlots } from './drills';
-import { FREE_DRIVE_CHOICES, freeDriveChoice } from './freeDrive';
+import { FREE_DRIVE_CHOICES, freeDriveChoice, type FreeDriveChoiceId } from './freeDrive';
 import { DriveSession, NoWebglError } from './session';
 
 export type Screen = MenuId | 'driving' | 'ended' | 'error' | 'no-webgl';
@@ -68,7 +68,10 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   const drillScreen = buildDrills(drillRows);
   const freeDrive = buildFreeDrive(
     FREE_DRIVE_CHOICES.map((c) => c.id),
-    Object.fromEntries(FREE_DRIVE_CHOICES.map((c) => [c.id, c.label])),
+    Object.fromEntries(FREE_DRIVE_CHOICES.map((c) => [c.id, c.label])) as Record<
+      FreeDriveChoiceId,
+      string
+    >,
   );
   const pause = buildPause();
   const settingsScreen = buildSettings({
