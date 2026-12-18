@@ -108,14 +108,22 @@ const REACTION_DISTANCE = 12.9 * REACTION;
  * over `length` m, from where it reacts to the braking line (the app never steers for the driver,
  * Product Rule 2).
  */
-function steerAround(pedals: InputSource, length = 15): InputSource {
+function steerAround(
+  pedals: InputSource,
+  length = 15,
+  release?: (state: Readonly<VehicleState>) => boolean,
+): InputSource {
   const offset = (station: number) => {
     const from = brakeStation + REACTION_DISTANCE;
     const u = Math.min(1, Math.max(0, (station - from) / length));
     const smooth = u * u * (3 - 2 * u);
     return TRAINING_LANES.laneRight + (LANE_LEFT - TRAINING_LANES.laneRight) * smooth;
   };
-  return pathDriver({ path: new RoadPath(geometry, offset), base: pedals });
+  return pathDriver({
+    path: new RoadPath(geometry, offset),
+    base: pedals,
+    ...(release && { release }),
+  });
 }
 
 interface DrillRun {
@@ -293,9 +301,18 @@ describe('drill 2, ABS emergency stop, scored on recorded runs of the model', ()
  * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
  * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
  */
+/** Speed below which the reference driver holds the steering wheel still, m/s. */
+const REFERENCE_RELEASE_SPEED = 2;
+
 describe.runIf(WRITE_REFERENCE_TRACES)('drill 2, reference trace', () => {
   it('writes the correct technique', async () => {
-    const run = await runDrill(steerAround(pedalsAtLine(hold(1))));
+    // Below REFERENCE_RELEASE_SPEED the driver holds the wheel where it is: the path driver's
+    // cross-track term, atan(k_e e / (v + 1)), grows as the car stops and would turn the wheel
+    // over a full turn in the last metre, which no driver does and the strip would show as
+    // technique (PR #144 review).
+    const run = await runDrill(
+      steerAround(pedalsAtLine(hold(1)), 15, (s) => s.speed < REFERENCE_RELEASE_SPEED),
+    );
     expect(run.result.outcome).toBe('completed');
     writeReferenceTrace(drill.id, SINGLE_PART_ID, run.record);
   }, 120_000);

@@ -18,6 +18,17 @@ import { referenceTraceInput, referenceTracePath, runRecordedDrill } from './har
 const MIN_SCORE = 85;
 /** Largest size of a stored trace, bytes (issue #51). */
 const MAX_BYTES = 200 * 1024;
+/**
+ * Largest steering change in one 1 ms step of a trace driven again, steering units. A 60 Hz frame
+ * of a fast, practised hand (REFERENCE_STEER_RATE, 2/s) moves about 0.033; drill 3's 60 Hz driver
+ * moves 0.0095 a frame. A scripted driver that changes control law in one step moves far more
+ * (0.12 in drill 7 before the rate limit; PR #144 review).
+ */
+const MAX_STEER_STEP = 0.035;
+/** Below this speed, m/s, a reference driver holds the wheel nearly still (PR #144 review). */
+const LOW_SPEED = 2;
+/** Largest steering range while the car is below LOW_SPEED, steering units (about 50 deg at the wheel). */
+const MAX_LOW_SPEED_STEER_RANGE = 0.1;
 
 describe('reference input traces of drills 1 to 7 (issue #51)', () => {
   it('every part of every drill has a trace, in a file under 200 KB', () => {
@@ -58,6 +69,28 @@ describe('reference input traces of drills 1 to 7 (issue #51)', () => {
         );
         expect(run.result.outcome).toBe('completed');
         expect(s.total).toBeGreaterThanOrEqual(MIN_SCORE);
+        // Hands, not a controller: no steering jump in one step, no wheel-cranking as the car stops.
+        let maxStep = 0;
+        let lowMin = Infinity;
+        let lowMax = -Infinity;
+        run.states.forEach((state, i) => {
+          const steer = state.input.steer;
+          if (i > 0)
+            maxStep = Math.max(
+              maxStep,
+              Math.abs(steer - (run.states[i - 1]?.input.steer ?? steer)),
+            );
+          if (state.speed < LOW_SPEED) {
+            lowMin = Math.min(lowMin, steer);
+            lowMax = Math.max(lowMax, steer);
+          }
+        });
+        expect(maxStep, 'steering change in one step').toBeLessThanOrEqual(MAX_STEER_STEP);
+        if (lowMax >= lowMin) {
+          expect(lowMax - lowMin, 'steering range below 2 m/s').toBeLessThanOrEqual(
+            MAX_LOW_SPEED_STEER_RANGE,
+          );
+        }
         // The run driven again is the run the trace was made from, to within the tolerance: its
         // own trace is the stored one, give or take a sample at the tolerance's edge.
         const again = referenceSamplesFromRecord(run.record);

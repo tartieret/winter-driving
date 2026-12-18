@@ -556,7 +556,8 @@ export const STRINGS = {
       yawRate: 'actual',
       yawTarget: 'target',
       yawEscTarget: 'ESC target',
-      reference: 'reference',
+      // "scripted" until a person records the traces (owner review R48; #57).
+      reference: 'reference (scripted)',
     },
     /** The scale of a row: its top value. */
     scale: (value: number): string => `±${value < 10 ? value.toFixed(1) : Math.round(value)}`,

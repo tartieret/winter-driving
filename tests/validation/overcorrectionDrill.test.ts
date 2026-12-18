@@ -56,7 +56,11 @@ import type { Scenario } from '../../src/scenarios/types';
 import { encodeInto, isSnapshotStep, ReplayRecorder } from '../../src/worker/recorder';
 import { STATE_SLOT_COUNT } from '../../src/worker/stateCodec';
 import { driveScenario, steerForSteeringWheelDeg, type InputSource } from './harness';
-import { WRITE_REFERENCE_TRACES, writeReferenceTrace } from './harness/referenceTrace';
+import {
+  steerRateLimited,
+  WRITE_REFERENCE_TRACES,
+  writeReferenceTrace,
+} from './harness/referenceTrace';
 import { runRecordedDrill } from './harness/drillRun';
 
 const drill = DRILLS.get(OVERCORRECTION_ID) as DrillEntry;
@@ -337,9 +341,11 @@ describe('drill 7, overcorrection, scored on recorded runs of the model', () => 
  */
 describe.runIf(WRITE_REFERENCE_TRACES)('drill 7, reference trace', () => {
   it('writes the correct technique', async () => {
+    // Steering rate limited as a person's hands are (REFERENCE_STEER_RATE): the scripted driver
+    // switches from its planned sine to path-following in one step when the car starts to slide.
     const run = await runRecordedDrill(
       drill,
-      laneChangeDriver(SWERVES[0] as LaneChange, 'straighten'),
+      steerRateLimited(laneChangeDriver(SWERVES[0] as LaneChange, 'straighten')),
     );
     expect(run.result.outcome).toBe('completed');
     writeReferenceTrace(drill.id, SINGLE_PART_ID, run.record);

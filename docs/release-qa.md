@@ -18,10 +18,11 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 - **Reference input traces (issue #51, R48).** On `/`, Drills, at 1280x800: run drills 1 to 7
   once each, press Replay, and check that the dashed reference lines (steering, throttle, brake)
-  are readable under your own inputs and do not hide them, that the legend shows "reference", and
-  that each reference looks like the technique the drill teaches (drill 2: brake down and held;
-  drill 5: off the throttle as the front slides; drill 6: off the brake as the rear slides). End a
-  run early (off the road) and check that the reference stops at the run's end. Why: the tests
+  are readable under your own inputs and do not hide them, that the legend shows "reference
+  (scripted)", and that each reference looks like the technique the drill teaches (drill 2: brake
+  down and held, the wheel still as the car stops; drill 5: off the throttle as the front slides;
+  drill 6: off the brake as the rear slides). End a run early (off the road) and check that the
+  reference stops at the run's end. Why: the tests
   check that each trace scores well when driven again; whether it helps a driver compare needs a
   person.
 

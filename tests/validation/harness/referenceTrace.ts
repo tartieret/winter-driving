@@ -78,3 +78,36 @@ export function referenceTraceInput(
     },
   };
 }
+
+/**
+ * Fastest steering movement of a reference driver, steering units (-1..1) per second. With the
+ * sedan's 15:1 ratio and 35 deg of road-wheel lock (src/physics/vehicles/sedan.ts), 2/s is about
+ * 1050 deg/s at the steering wheel: a fast, practised hand-over-hand movement (centre to full lock
+ * in 0.5 s, lock to lock in 1 s), well under one full steering range in 0.3 s. A scripted driver
+ * that changes control law can otherwise move the wheel tens of degrees in one 1 ms step, which no
+ * hands do and which the strip would show as part of the technique (PR #144 review).
+ */
+export const REFERENCE_STEER_RATE = 2;
+
+/**
+ * `source` with its steering moved toward the value it asks for at most `rate` per second (the
+ * pedals and aids unchanged): a person's hands on the wheel.
+ */
+export function steerRateLimited(source: InputSource, rate = REFERENCE_STEER_RATE): InputSource {
+  let steer = 0;
+  let time = 0;
+  return {
+    reset() {
+      steer = 0;
+      time = 0;
+      source.reset();
+    },
+    sample(state, out: DriverInput) {
+      source.sample(state, out);
+      const max = rate * Math.max(0, state.time - time);
+      steer += Math.max(-max, Math.min(max, out.steer - steer));
+      out.steer = steer;
+      time = state.time;
+    },
+  };
+}

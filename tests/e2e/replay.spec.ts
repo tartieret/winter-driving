@@ -56,7 +56,9 @@ test('a drill run replays from the post-run screen and returns to it', async ({ 
   await expect(viewer).toHaveAttribute('data-camera', 'chase');
   await expect(page.locator('[data-testid="telemetry"]')).toBeVisible();
   // Drill 2's reference input trace (issue #51): its legend entry shows only when the drill has one.
-  await expect(page.locator('.telemetry-key', { hasText: /^reference$/ })).toBeVisible();
+  await expect(
+    page.locator('.telemetry-key', { hasText: /^reference \(scripted\)$/ }),
+  ).toBeVisible();
 
   // Pause, slow motion, top-down camera.
   await viewer.getByRole('button', { name: 'Pause' }).click();

@@ -2483,8 +2483,20 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     brake 0.5 at the cue, then off the brake and steer where you want to go. Drill 7: the lane
     change, then straighten as the car straightens.
   - **On which input device:** synthetic analog input: continuous steering and pedal values, as
-    a gamepad or wheel gives, some of it closed-loop (the path-following drivers of drills 2, 5, 6
-    and 7). Not keyboard-equivalent: a keyboard driver's ramps would look different.
+    a gamepad or wheel gives. Drills 2, 4, 5, 6 and 7 are driven at the 1 ms step, and the
+    closed-loop drivers among them (drills 2, 5, 6 and 7) adjust their inputs every step (1 kHz).
+    Drills 1 and 3 are driven through the worker loop at 60 Hz frames, so their inputs change at
+    most once a frame (drill 3's steering moves in 16.7 ms stairs). A later recording by a person
+    on a 60 Hz gamepad should be compared with the 60 Hz traces, not judged against a 1 kHz
+    controller. Not keyboard-equivalent: a keyboard driver's ramps would look different.
+  - **Like a person's hands:** the drill 2 driver holds the wheel still once the car is below
+    2 m/s (its path-following gain grows as the speed falls and would otherwise turn the wheel
+    over a full turn in the last metre), and the drill 7 driver's steering moves at most 2 units
+    a second (about 1050 deg/s at the steering wheel: centre to full lock in 0.5 s, a fast,
+    practised movement), so its switch from the planned lane change to the counter-steer is not
+    a reversal in one step. Every trace, driven again, moves the steering at most 0.035 in one
+    step and at most 0.1 while the car is below 2 m/s.
+  - **Labelled:** the strip's legend reads "reference (scripted)" until a person records them.
   - **To be re-recorded by a skid-course driver in the beta (#57):** a skilled human recording,
     on a gamepad, is the later improvement; the scripted traces show the technique, not a
     person's hands. Each trace's `note` says so.
@@ -2495,8 +2507,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     as the strip draws them, the trace stays within 0.002 of every recorded step on every
     channel. The traces are 2 to 94 samples, 0.4 to 7 KB each.
   - **Checked:** each trace, driven again open loop through the model, completes its drill and
-    scores at least 85 (all score 99.5 to 100), every part of drills 1 to 7 has one, and every
-    file is under 200 KB (`tests/validation/referenceTraces.test.ts`).
+    scores at least 85 (all score 99.5 to 100) and moves the steering as hands do (above), every
+    part of drills 1 to 7 has one, and every file is under 200 KB (`tests/validation/referenceTraces.test.ts`).
     `scripts/generate-reference-traces.sh` writes them again after a change to the model, a drill
     or a driver.
   - **One hook, not two:** the scenario format's unused `ScoringHooks.referenceTraceId` (null in
@@ -2512,11 +2524,14 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   gives a reference that is correct, reproducible and regenerated whenever the physics changes.
 - **Where:** `src/coach/referenceTrace.ts`, `src/scenarios/referenceTraces.ts`,
   `src/scenarios/referenceTraces/`, `src/scenarios/drills.ts` (`withReferenceTraces`),
-  `src/ui/telemetry.ts`, `tests/validation/harness/referenceTrace.ts`, the `reference trace`
+  `src/ui/telemetry.ts`, `src/ui/strings.ts` (`STRINGS.telemetry.legend.reference`),
+  `tests/validation/harness/referenceTrace.ts` (`steerRateLimited`), the `reference trace`
   test of each drill test, `tests/validation/referenceTraces.test.ts`,
   `scripts/generate-reference-traces.sh`.
 - **To reverse:** delete a drill's entry in `REFERENCE_TRACES` to show no reference for it; the
-  tolerance is `REFERENCE_TRACE_TOLERANCE`; the note is `REFERENCE_TRACE_NOTE`.
+  tolerance is `REFERENCE_TRACE_TOLERANCE`; the note is `REFERENCE_TRACE_NOTE`; the steering rate
+  limit is `REFERENCE_STEER_RATE`; drill 2's hold speed is `REFERENCE_RELEASE_SPEED`
+  (`tests/validation/absStopDrill.test.ts`).
 
 ## Blocked
 
