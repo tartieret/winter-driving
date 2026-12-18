@@ -57,6 +57,7 @@ npm run lint         # ESLint + Prettier check (npm run format fixes formatting)
 npm run typecheck    # tsc --noEmit
 npm test             # Vitest, including the physics validation suite
 npm run build        # typecheck, then the production build into dist/
+npm run size         # compressed size of dist/ (after the build), fails over 10 MB (spec 10)
 npm run test:e2e     # Playwright smoke tests against a production preview (PREVIEW_PORT in .env, default 4173)
 ```
 

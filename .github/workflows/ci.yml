@@ -67,3 +67,8 @@ jobs:
       - name: Build
         if: steps.pkg.outputs.present == 'true'
         run: npm run build
+
+      # Spec 10: under 10 MB compressed for the first drill (the whole build is measured)
+      - name: Download size
+        if: steps.pkg.outputs.present == 'true'
+        run: npm run size

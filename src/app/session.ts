@@ -54,6 +54,11 @@
  * and fall silent in the menus, paused and after a run ends. The audio context is created by the
  * first `drive`, `restart` or `resume`, which the app calls only from a click or a key press, so
  * nothing plays before a user gesture.
+ *
+ * Frame cost (spec 10, issue #53): with `perf` in the page's URL (`/?perf`), a readout at the top of
+ * the view shows the frame rate and the main-thread time of each frame callback while a run goes
+ * on the road (src/render/frameStats.ts), and the view's (`.scene-view`) data attributes carry them.
+ * It is for the reference-laptop check (docs/release-qa.md): nothing changes without the flag.
  */
 
 import {
@@ -85,6 +90,7 @@ import {
 } from '../render/cameras';
 import type { CameraMode } from '../render/cameras';
 import type { ReplayFrame } from '../ui/replayViewer';
+import { FrameStats, formatFrameStats, writeFrameStats } from '../render/frameStats';
 import { SnapshotBuffer } from '../render/interpolation';
 import { ReplayFramer, type ReplayScene } from '../render/replayView';
 import { renderSettingsFor } from '../render/quality';
@@ -177,6 +183,11 @@ export class DriveSession {
   private readonly prompts = new DrillPrompts();
   /** The low-frame-rate warning (spec 10), fed only while a run goes on the road. */
   private readonly frameRate = new LowFrameRateMonitor();
+  /**
+   * The frame-cost readout and its figures, with `perf` in the URL (module doc), or null. The
+   * figures go on the view's data attributes (`data-fps`, `data-frame-ms`, ...).
+   */
+  private readonly perf: { stats: FrameStats; readout: HTMLElement; frames: number } | null;
   /** The road shows (no menu over it). */
   private onRoad = false;
   private readonly cameraLabel: HTMLElement;
@@ -259,6 +270,15 @@ export class DriveSession {
     this.notice.hidden = true;
     this.mouseMark = buildMouseMark();
     this.mouseMark.hidden = true;
+    if (new URLSearchParams(window.location.search).has('perf')) {
+      const readout = document.createElement('p');
+      readout.className = 'perf-readout';
+      readout.textContent = STRINGS.drive.perfWaiting;
+      this.view.append(readout);
+      this.perf = { stats: new FrameStats(), readout, frames: 0 };
+    } else {
+      this.perf = null;
+    }
     this.view.append(
       this.hud.root,
       this.cameraLabel,
@@ -789,6 +809,7 @@ export class DriveSession {
 
   /** The frame loop: interpolated state in, draw (the input goes out on its own timer). */
   private readonly frame = (timeMs: number): void => {
+    const began = this.perf ? performance.now() : 0;
     const nowS = timeMs / 1000;
     const dtS = this.lastS === undefined ? 0 : nowS - this.lastS;
     this.lastS = nowS;
@@ -810,10 +831,37 @@ export class DriveSession {
       this.rig.update(state, dtS);
       this.hud.update(state, this.inputDisplay);
       this.prompts.update(state.time);
+      const renderBegan = this.perf ? performance.now() : 0;
       this.renderer.render(this.winter.scene, this.winter.camera);
+      if (this.perf) this.recordFrameCost(this.perf, dtS, began, renderBegan);
     }
     requestAnimationFrame(this.frame);
   };
+
+  /**
+   * Records one drawn frame's cost (`?perf`, module doc): only while a run goes on the road, so the
+   * figures are those of driving, not of a menu or a pause.
+   */
+  private recordFrameCost(
+    perf: NonNullable<DriveSession['perf']>,
+    dtS: number,
+    began: number,
+    renderBegan: number,
+  ): void {
+    if (!this.running || !this.onRoad) {
+      perf.stats.reset();
+      return;
+    }
+    const ended = performance.now();
+    perf.stats.record(dtS > 0 ? dtS : undefined, ended - began, ended - renderBegan);
+    const summary = perf.stats.summary();
+    // Refreshed twice a second at 60 fps, so the readout stays legible.
+    if (summary && perf.frames++ % 30 === 0) {
+      const { calls, triangles } = this.renderer.info.render;
+      writeFrameStats(this.view, summary, { calls, triangles });
+      perf.readout.textContent = formatFrameStats(summary, { calls, triangles });
+    }
+  }
 
   /** What the replay's frames are put on: this view, its car, camera and current objects. */
   private get replayScene(): ReplayScene {

@@ -2467,6 +2467,44 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   `DEFAULT_REPLAY_CAMERA`; the rows, colours and scale floors are at the top of
   `src/ui/telemetry.ts`; the texts are in `STRINGS.replay` and `STRINGS.telemetry`.
 
+### R50. Reference laptop for the frame-rate and physics budgets, and how they are measured
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #53 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Reference laptop:** a 2021 business laptop with an 11th generation Intel Core i5-1135G7
+    (4 cores, 8 threads) and its **Intel Iris Xe** integrated graphics (80 execution units), 8 GB
+    of **dual-channel** memory (Iris Xe falls back to the slower "UHD Graphics" mode with a single
+    memory stick), a 1920x1080 60 Hz display, Windows 11 and current Chrome, on mains power.
+    Examples: Dell Latitude 5420, Lenovo ThinkPad T14 Gen 2 (Intel), HP EliteBook 840 G8. Any of
+    them, borrowed or second-hand, will do; the run records the exact model.
+  - **What passes (spec 10):** free drive on the mountain highway at the medium preset, browser
+    full screen at 1920x1080: the `/?perf` readout shows at least 59 fps and a mean main-thread
+    time per frame under 12 ms on the straight at the start, on the bridge and in the shaded curve;
+    the low-frame-rate and "running slow" warnings never show; in a 10 s DevTools performance
+    recording, no main-thread frame goes over 16.7 ms more than occasionally and the physics
+    worker's busy time is under 10 % of the recording (1 s of busy time per 10 s). The steps are in
+    `docs/release-qa.md` (issue #53 entry).
+  - **The `/?perf` readout:** the app's driving view shows, only with `perf` in the URL, the frame
+    rate, the mean and 95th percentile main-thread time of the frame callback, the share of it in
+    the `renderer.render` call, and the draw calls and triangles of the last frame. Drivers never
+    see it.
+- **Alternatives:** (1) an AMD laptop of the same year (Ryzen 5 5500U, Radeon Vega 7), similar
+  graphics, a good second reference; (2) an older 8th generation Intel laptop with UHD Graphics 620 (2018 to 2019), a harder
+  target that would push the medium preset down; (3) an Apple M1 laptop, too strong to stand for a
+  five-year-old laptop; (4) measuring the frame rate only with DevTools, without a readout (harder
+  to repeat for a tester who is not a developer).
+- **Why:** spec 10 asks for "a five-year-old laptop with integrated graphics (Intel Iris Xe class
+  or equivalent)"; the i5-1135G7 was a very common chip in 2021 business and consumer laptops, so
+  many drivers own one or something close, and it is cheap second-hand. Dual-channel memory is named because a
+  single-stick laptop of the same model has a markedly weaker GPU and would fail for a reason
+  that is not ours.
+- **Where:** `docs/release-qa.md` (steps), `docs/reports/mvp.md` (Performance), `src/app/session.ts`
+  and `src/render/frameStats.ts` (the `?perf` readout).
+- **To reverse:** name another machine here and in the release QA entry; the readout stays useful
+  on any machine.
+
 ## Blocked
 
 ### B1. Hosting for the public site

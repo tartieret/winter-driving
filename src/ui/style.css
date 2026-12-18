@@ -49,6 +49,24 @@ body.scene-mode #app {
   font-size: 0.85rem;
 }
 
+/* Frame-cost readout (src/render/frameStats.ts): the ?scene view, and the app with ?perf. */
+.perf-readout {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.3rem;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  font:
+    0.8rem/1.3 ui-monospace,
+    monospace;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Menus of the app shell (src/ui/menus.ts, src/app/app.ts). */
 .menu-layer {
   position: absolute;
