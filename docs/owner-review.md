@@ -857,6 +857,50 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants there; `collision.test.ts` and `carCollisions.test.ts`
   check each behaviour.
 
+### R22. V13 (same drive at 30 and 144 fps within 1 cm) is missed: why, and how it is tested
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #25 ·
+**PR:** see the issue
+
+- **Decided:** V13 is kept as the spec writes it and runs as a test marked "expected to fail"
+  (`it.fails`), which prints the measured gap and turns red the day the target is met. On a 30 s
+  drive with smooth steering and pedals (pulling away with TCS, two curves, a lane change with ESC,
+  a full stop with ABS), sending the driver's input at 30 fps instead of 144 fps moves the car by
+  up to about 70 cm. A second test splits that gap and checks the split:
+  - **Frame-rate sampling of the input, about 70 cm.** A 30 fps input layer reads the steering wheel
+    and pedals every 33 ms and holds each reading until the next one, so on average the car gets
+    the driver's input about 13 ms later than at 144 fps. With every input applied exactly at its
+    frame time, without the worker, the gap is the same 70 cm. This is the input changing, not the
+    handling: given the same input, the model gives the same drive (V11).
+  - **Why 1 cm is so tight:** shifting the whole input by 1 ms already moves this drive by about
+    2 cm, because the car is then simply 1 ms behind (18 m/s is 1.8 cm per ms). Meeting 1 cm needs
+    both frame rates to put every input change on the same millisecond, which a 30 fps sample
+    cannot do.
+  - **The worker timer, about 5 cm, up to 40 cm with stalls.** The worker applies the latest input
+    to all the steps a timer tick runs, including steps whose time was before the input arrived
+    (the open question of PR #89). With a regular 4 ms timer this moves the drive by about 5 cm;
+    with stalls of up to 33 ms, by up to 40 cm at 30 fps.
+- **Alternatives:** (1) change V13 to what can hold: "the same input samples, delivered at 30 or
+  144 fps, give the same trajectory within 1 cm", which also needs the worker to apply each input
+  from its `sampledAtMs` time (the protocol already carries it; the loop would map the main thread's
+  clock to its own and run one tick behind, about 4 ms more input latency); (2) sample the input at
+  a fixed rate independent of the display (keyboard ramps computed at a fixed rate from the key
+  events' timestamps, the gamepad polled on a timer), so the frame rate no longer changes the input
+  at all; (3) compare paths rather than positions at the same time, which forgives a time shift but
+  not a later turn-in; (4) widen the 1 cm, which would need a source.
+- **Why:** a validation range is never widened without a source (spec 11), and the brief for #25
+  asked for the miss to be reported with numbers rather than for the protocol to change. The test
+  that passes checks what Product Rule 4 is about: the same input gives the same drive, bit for
+  bit (V11), and the gap comes from the input's sampling, not from the physics.
+- **Also decided:** the step-cost benchmark (spec 5) fails CI only above twice the 0.1 ms budget,
+  since the CI runner is not the reference laptop; it measured about 19 µs per step as the worker
+  runs it (model, aids, Rapier ground and collisions, recorder).
+- **Where:** `tests/validation/determinism.test.ts`, `tests/validation/physicsBudget.test.ts`,
+  `tests/validation/harness/workerRun.ts`.
+- **To reverse:** pick an alternative above: (1) or (2) is an issue of its own (worker loop or input
+  layer), after which `it.fails` becomes `it`; for the benchmark, change the factor in
+  `physicsBudget.test.ts`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

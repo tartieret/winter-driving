@@ -16,6 +16,11 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Physics step cost on the reference laptop (#25).** On the reference laptop, plugged in and on
+  battery, run `npx vitest run tests/validation/physicsBudget.test.ts` and read the
+  `physics budget:` line. It should stay under 100 µs per step (spec 5). Why: CI prints the figure
+  on its own runner, which is faster than a five-year-old laptop.
+
 - **Electronic stability control (#17).** In the drivable preview (`/`) on packed snow and on the
   dry road, with a keyboard and, if available, a gamepad: corner briskly at a steady speed and
   check that ESC never brakes (no tug, no loss of speed you did not ask for). Then swerve hard left
