@@ -16,6 +16,22 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Mouse steering and key bindings (PR #122, R37).** On `/`, open Settings, Controls, tick "Steer
+  with the mouse", then drive free drive on packed snow with a real mouse and with a laptop
+  trackpad, in Chrome, Firefox and Safari. Check that the centre mark at the bottom of the screen
+  is easy to see on the snow and on the road; that the pointer over the mark drives straight; that
+  steering feels proportional and reaches full lock near the end marks without having to leave the
+  window; that holding a lane at 60 to 80 km/h is possible (mouse steering is linear, with no
+  speed-sensitive range, so small hand moves matter at speed); that the pedal keys and Shift work
+  alongside it; that an arrow key takes the steering back and a mouse move takes it again; and
+  that after Esc and Resume, or switching to another window and back, the car does not swerve
+  toward where the pointer was left. Then remap a key or two (including one taken from another
+  action), reload, drive with the new keys, and use "Reset to defaults"; with an arrow key moved
+  to another action, check that Tab, Enter, Space and the arrows still work every menu. Why: the tests check the
+  mapping, the take-over rules and that bindings are stored; they cannot judge how mouse steering
+  feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
+  visible on every surface and camera.
+
 - **Drill 2, ABS emergency stop (#38, R39).** On `/`, Drills, start "ABS emergency stop" with the
   keyboard, then with a gamepad. Brake hard at the painted line and hold it: the ABS light, the
   pedal pulse (rumble) and the ABS sound should be clear, and steering into the left lane while

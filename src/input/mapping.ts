@@ -10,8 +10,11 @@
 import type { InputTuning } from './tuning';
 import { steeringWheelRateToSteerPerS } from './tuning';
 
-/** Which device the driver is using. */
-export type InputSource = 'keyboard' | 'gamepad';
+/**
+ * Which device the driver is using. `mouse` steers with the mouse and takes the pedals from the
+ * keyboard (spec 7: mouse steering is optional, the pedals stay on their keys).
+ */
+export type InputSource = 'keyboard' | 'gamepad' | 'mouse';
 
 /** Keyboard state for one frame: which bound actions are held. */
 export interface KeyboardFrame {
@@ -32,10 +35,23 @@ export interface GamepadFrame {
   brake: number;
 }
 
-/** The raw device state for one frame. `gamepad` is null when none is connected. */
+/** The mouse pointer for one frame (only while mouse steering is switched on). */
+export interface MouseFrame {
+  /**
+   * Horizontal distance of the pointer from the centre of the view, share of half the view's
+   * width: -1 at the left edge, 0 at the centre, +1 at the right edge (screen sign).
+   */
+  x: number;
+}
+
+/**
+ * The raw device state for one frame. `gamepad` is null when none is connected; `mouse` is null or
+ * absent while mouse steering is off (or the pointer has not been over the view yet).
+ */
 export interface RawFrame {
   keyboard: KeyboardFrame;
   gamepad: GamepadFrame | null;
+  mouse?: MouseFrame | null;
 }
 
 /** The smoothed inputs the physics receives, in `DriverInput` units and signs. */
@@ -57,7 +73,7 @@ export interface InputDisplay {
   smoothed: SmoothedInput;
   /** Keyboard steering range at the current speed, share of full lock, 0.25..1. */
   keyboardSteerRange: number;
-  /** Whether the Shift cap is active (keyboard only). */
+  /** Whether the Shift cap is active (keyboard pedals: the keyboard or the mouse drives). */
   halfPedal: boolean;
 }
 
@@ -72,6 +88,13 @@ export interface InputState {
    * connected (counts as neutral).
    */
   padBaseline: SmoothedInput | null;
+  /**
+   * Mouse steering request the next one is compared with to detect a move, as `padBaseline` is for
+   * the gamepad: while the mouse drives, the previous frame's; otherwise the value saved when
+   * another device took over. Null when there was no pointer: the next pointer value becomes the
+   * baseline without counting as a move, so a pointer resting off centre never takes over.
+   */
+  mouseBaseline: number | null;
   /** Previous frame's held keys, to detect a newly pressed key. */
   prevKeys: KeyboardFrame;
 }
@@ -90,6 +113,7 @@ export const INITIAL_INPUT_STATE: InputState = {
   source: 'keyboard',
   smoothed: NEUTRAL,
   padBaseline: null,
+  mouseBaseline: null,
   prevKeys: NO_KEYS,
 };
 
@@ -140,6 +164,17 @@ export function mapGamepad(pad: GamepadFrame, tuning: InputTuning): SmoothedInpu
     throttle: Math.max(0, shape(clamp(pad.throttle, 0, 1))),
     brake: Math.max(0, shape(clamp(pad.brake, 0, 1))),
   };
+}
+
+/**
+ * Mouse steering request, in `DriverInput` units and signs (+1 full left): linear in the pointer's
+ * distance from the centre, full lock at `fullLockShareOfHalfWidth`, clamped beyond it. No dead
+ * zone and no curve (spec 7).
+ */
+export function mapMouseSteer(mouse: MouseFrame, tuning: InputTuning): number {
+  const x = Number.isFinite(mouse.x) ? mouse.x : 0;
+  // Pointer right of centre (x > 0) steers right, which is negative in ISO 8855.
+  return 0 - clamp(x / tuning.mouse.fullLockShareOfHalfWidth, -1, 1);
 }
 
 /** Keyboard request: steering at the edge of the current range, pedals at full or the Shift cap. */
@@ -199,6 +234,11 @@ export function keyNewlyPressed(prev: KeyboardFrame, keys: KeyboardFrame): boole
   );
 }
 
+/** Whether a steering key was pressed this frame (takes the steering back from the mouse). */
+export function steerKeyNewlyPressed(prev: KeyboardFrame, keys: KeyboardFrame): boolean {
+  return (keys.steerLeft && !prev.steerLeft) || (keys.steerRight && !prev.steerRight);
+}
+
 /**
  * Keyboard steering step: toward the held direction at the ramp rate, back toward centre at the
  * return rate (also when the range shrinks with speed, or the other key is pressed), both relative
@@ -247,6 +287,11 @@ export function stepKeyboardPedal(
  * (the values saved when the keyboard took over), the keyboard when a driving key is newly pressed; otherwise the source stays (the keyboard if the
  * gamepad disconnects). Smoothing continues from the current smoothed values, so the steering
  * continues without a jump; the gamepad pedals are not ramped, so they follow the triggers at once.
+ *
+ * Mouse steering (when `frame.mouse` is given): the mouse takes the steering when its request
+ * moves by more than `mouse.switchEpsilon` from its baseline, and keeps it until a steering key is
+ * pressed or the gamepad moves (a pedal key does not take it back: with the mouse, the pedals are
+ * on the keyboard). It is rate limited like the gamepad, never shaped.
  */
 export function stepInput(
   state: InputState,
@@ -258,12 +303,23 @@ export function stepInput(
   const h = clamp(Number.isFinite(dt) ? dt : 0, 0, tuning.maxFrameIntervalS);
   const range = keyboardSteerRange(speed, tuning);
   const padRaw = frame.gamepad ? mapGamepad(frame.gamepad, tuning) : null;
+  const mouseRaw = frame.mouse ? mapMouseSteer(frame.mouse, tuning) : null;
+  const mouseMoved =
+    mouseRaw !== null &&
+    state.mouseBaseline !== null &&
+    Math.abs(mouseRaw - state.mouseBaseline) > tuning.mouse.switchEpsilon;
 
   let source = state.source;
+  const keyTakesOver =
+    source === 'mouse'
+      ? steerKeyNewlyPressed(state.prevKeys, frame.keyboard)
+      : keyNewlyPressed(state.prevKeys, frame.keyboard);
   if (padRaw && gamepadMoved(state.padBaseline, padRaw, tuning.gamepad.switchEpsilon)) {
     source = 'gamepad';
-  } else if (keyNewlyPressed(state.prevKeys, frame.keyboard)) source = 'keyboard';
+  } else if (mouseMoved) source = 'mouse';
+  else if (keyTakesOver) source = 'keyboard';
   else if (source === 'gamepad' && !padRaw) source = 'keyboard';
+  else if (source === 'mouse' && mouseRaw === null) source = 'keyboard';
 
   const prev = state.smoothed;
   let raw: SmoothedInput;
@@ -276,6 +332,15 @@ export function stepInput(
       // Triggers are analog: the driver's foot sets the rate, so no pedal ramp.
       throttle: raw.throttle,
       brake: raw.brake,
+    };
+  } else if (source === 'mouse' && mouseRaw !== null) {
+    const pedals = mapKeyboard(frame.keyboard, range, tuning);
+    raw = { steer: mouseRaw, throttle: pedals.throttle, brake: pedals.brake };
+    const steerRate = steeringWheelRateToSteerPerS(tuning.mouse.steeringWheelRateDegPerS);
+    smoothed = {
+      steer: moveToward(prev.steer, raw.steer, steerRate * h),
+      throttle: stepKeyboardPedal(prev.throttle, raw.throttle, h, tuning),
+      brake: stepKeyboardPedal(prev.brake, raw.brake, h, tuning),
     };
   } else {
     raw = mapKeyboard(frame.keyboard, range, tuning);
@@ -293,15 +358,23 @@ export function stepInput(
     padBaseline =
       source === 'gamepad' || state.source === 'gamepad' ? padRaw : (state.padBaseline ?? NEUTRAL);
   }
+  // The same for the mouse; a pointer seen for the first time becomes the baseline as it is.
+  let mouseBaseline: number | null = null;
+  if (mouseRaw !== null) {
+    mouseBaseline =
+      source === 'mouse' || state.source === 'mouse' || state.mouseBaseline === null
+        ? mouseRaw
+        : state.mouseBaseline;
+  }
 
   return {
-    state: { source, smoothed, padBaseline, prevKeys: { ...frame.keyboard } },
+    state: { source, smoothed, padBaseline, mouseBaseline, prevKeys: { ...frame.keyboard } },
     display: {
       source,
       raw,
       smoothed,
       keyboardSteerRange: range,
-      halfPedal: source === 'keyboard' && frame.keyboard.halfPedal,
+      halfPedal: source !== 'gamepad' && frame.keyboard.halfPedal,
     },
   };
 }

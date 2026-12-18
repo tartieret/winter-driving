@@ -9,6 +9,8 @@ import {
   keyboardSteerRange,
   mapGamepad,
   mapKeyboard,
+  mapMouseSteer,
+  steerKeyNewlyPressed,
   moveToward,
   stepInput,
   stepKeyboardPedal,
@@ -394,6 +396,116 @@ describe('stepInput', () => {
         const frame = seq[i % seq.length];
         if (frame) s = stepInput(s, frame, kmh(i * 3), 1 / 60, T).state;
       }
+      return s;
+    };
+    expect(once()).toEqual(once());
+  });
+});
+
+describe('mouse steering (spec 7: horizontal position maps linearly to steering)', () => {
+  const lock = T.mouse.fullLockShareOfHalfWidth;
+  /** Steering rate of the mouse, normalised units per second. */
+  const rate = T.mouse.steeringWheelRateDegPerS / FULL_LOCK_STEERING_WHEEL_DEG;
+  const at = (x: number, k: Partial<KeyboardFrame> = {}): RawFrame => ({
+    keyboard: keys(k),
+    gamepad: null,
+    mouse: { x },
+  });
+
+  it('is zero at the centre and full lock at the full-lock distance, ISO sign', () => {
+    expect(mapMouseSteer({ x: 0 }, T)).toBe(0);
+    expect(mapMouseSteer({ x: lock }, T)).toBe(-1); // right of centre steers right
+    expect(mapMouseSteer({ x: -lock }, T)).toBe(1);
+  });
+
+  it('is linear in between, with no dead zone and no curve', () => {
+    for (const share of [0.01, 0.1, 0.25, 0.5, 0.75, 0.99]) {
+      expect(mapMouseSteer({ x: share * lock }, T)).toBeCloseTo(-share, 12);
+      expect(mapMouseSteer({ x: -share * lock }, T)).toBeCloseTo(share, 12);
+    }
+    // Equal steps of the pointer give equal steps of steering.
+    const a = mapMouseSteer({ x: 0.1 }, T) - mapMouseSteer({ x: 0 }, T);
+    const b = mapMouseSteer({ x: 0.6 }, T) - mapMouseSteer({ x: 0.5 }, T);
+    expect(a).toBeCloseTo(b, 12);
+  });
+
+  it('stays at full lock beyond it, and reads a non-finite position as centre', () => {
+    expect(mapMouseSteer({ x: 1 }, T)).toBe(-1);
+    expect(mapMouseSteer({ x: -3 }, T)).toBe(1);
+    expect(mapMouseSteer({ x: Number.NaN }, T)).toBe(0);
+  });
+
+  it('does not take over from a pointer resting off centre, only from a move', () => {
+    let s = stepInput(INITIAL_INPUT_STATE, at(0.5), 0, 1 / 60, T).state;
+    expect(s.source).toBe('keyboard');
+    expect(s.smoothed.steer).toBe(0);
+    s = run(s, at(0.5), 0, 1 / 60, 10);
+    expect(s.source).toBe('keyboard');
+    // A move smaller than the switch threshold does not either.
+    s = stepInput(s, at(0.5 + 0.5 * T.mouse.switchEpsilon * lock), 0, 1 / 60, T).state;
+    expect(s.source).toBe('keyboard');
+    s = stepInput(s, at(0.6), 0, 1 / 60, T).state;
+    expect(s.source).toBe('mouse');
+  });
+
+  it('follows the pointer at the steering wheel rate limit, shown raw and smoothed', () => {
+    let s = stepInput(INITIAL_INPUT_STATE, at(0), 0, 1 / 60, T).state;
+    const out = stepInput(s, at(-lock / 2), 0, 0.1, T);
+    expect(out.display.source).toBe('mouse');
+    expect(out.display.raw.steer).toBeCloseTo(0.5, 12);
+    expect(out.display.smoothed.steer).toBeCloseTo(rate * 0.1, 12);
+    s = run(out.state, at(-lock / 2), 0, 0.1, 10);
+    expect(s.smoothed.steer).toBeCloseTo(0.5, 12);
+  });
+
+  it('takes the pedals from the keyboard, ramped, with the Shift cap', () => {
+    let s = stepInput(INITIAL_INPUT_STATE, at(0), 0, 1 / 60, T).state;
+    s = stepInput(s, at(0.2), 0, 1 / 60, T).state;
+    const out = stepInput(s, at(0.2, { throttle: true, halfPedal: true }), 0, 0.1, T);
+    expect(out.display.source).toBe('mouse');
+    expect(out.display.raw.throttle).toBe(T.keyboard.shiftCap);
+    expect(out.display.halfPedal).toBe(true);
+    expect(out.display.smoothed.throttle).toBeCloseTo(0.1 / T.keyboard.pedalApplyTimeS, 12);
+  });
+
+  it('gives the steering back on a steering key, the gamepad, or when switched off', () => {
+    let s = stepInput(INITIAL_INPUT_STATE, at(0), 0, 1 / 60, T).state;
+    s = stepInput(s, at(0.3), 0, 1 / 60, T).state;
+    expect(s.source).toBe('mouse');
+    // A pedal key keeps the mouse steering.
+    s = stepInput(s, at(0.3, { brake: true }), 0, 1 / 60, T).state;
+    expect(s.source).toBe('mouse');
+    // A steering key takes it back.
+    s = stepInput(s, at(0.3, { brake: true, steerLeft: true }), 0, 1 / 60, T).state;
+    expect(s.source).toBe('keyboard');
+    // The pointer resting where it was does not take it again; moving does.
+    s = run(s, at(0.3), 0, 1 / 60, 5);
+    expect(s.source).toBe('keyboard');
+    s = stepInput(s, at(0.1), 0, 1 / 60, T).state;
+    expect(s.source).toBe('mouse');
+    // The gamepad moving takes over.
+    s = stepInput(s, { ...at(0.1), gamepad: { ...PAD_IDLE, throttle: 0.5 } }, 0, 1 / 60, T).state;
+    expect(s.source).toBe('gamepad');
+    // Back to the mouse, then mouse steering switched off: the keyboard drives.
+    s = stepInput(s, { ...at(0.4), gamepad: { ...PAD_IDLE, throttle: 0.5 } }, 0, 1 / 60, T).state;
+    expect(s.source).toBe('mouse');
+    s = stepInput(s, { keyboard: keys({}), gamepad: null, mouse: null }, 0, 1 / 60, T).state;
+    expect(s.source).toBe('keyboard');
+    expect(s.mouseBaseline).toBeNull();
+  });
+
+  it('counts only steering keys as a take-back from the mouse', () => {
+    expect(steerKeyNewlyPressed(keys({}), keys({ throttle: true, brake: true }))).toBe(false);
+    expect(steerKeyNewlyPressed(keys({}), keys({ steerRight: true }))).toBe(true);
+    expect(steerKeyNewlyPressed(keys({ steerRight: true }), keys({ steerRight: true }))).toBe(
+      false,
+    );
+  });
+
+  it('is deterministic for the same pointer sequence', () => {
+    const once = (): InputState => {
+      let s = INITIAL_INPUT_STATE;
+      for (let i = 0; i < 120; i++) s = stepInput(s, at(Math.sin(i / 10)), 0, 1 / 120, T).state;
       return s;
     };
     expect(once()).toEqual(once());

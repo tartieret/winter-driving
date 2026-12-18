@@ -2,7 +2,8 @@
  * Gamepad adapter: reads the first connected gamepad with the W3C `standard` mapping once per frame
  * from `navigator.getGamepads()` (the Gamepad API has no events for axis changes, so it is polled).
  * A pad without the standard mapping may put something else at axis 0 or buttons 6 and 7, so it is
- * treated as unsupported until remapping (#27) exists.
+ * treated as unsupported until gamepad remapping exists (the controls screen, #27, remaps keys
+ * only).
  */
 
 import type { InputBindings } from './bindings';

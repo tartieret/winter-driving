@@ -13,7 +13,7 @@ import { PROTOCOL_VERSION } from '../worker/protocol';
 import type { InputBindings } from './bindings';
 import type { GetGamepads } from './gamepad';
 import { readGamepad } from './gamepad';
-import type { GamepadFrame, InputDisplay, InputState, KeyboardFrame } from './mapping';
+import type { GamepadFrame, InputDisplay, InputState, KeyboardFrame, MouseFrame } from './mapping';
 import { INITIAL_INPUT_STATE, stepInput, withPadBaseline } from './mapping';
 import type { InputTuning } from './tuning';
 
@@ -34,6 +34,11 @@ export interface InputControllerDeps {
   keyboard: () => KeyboardFrame;
   /** `navigator.getGamepads`, or a stand-in. */
   getGamepads: GetGamepads;
+  /**
+   * The mouse pointer for this frame (a `MouseTracker`'s `frame`), null while mouse steering is
+   * off. Absent: no mouse steering.
+   */
+  mouse?: () => MouseFrame | null;
   /**
    * Whether the page is visible and focused (`browserPageActive`). While it is not, the gamepad is
    * held at neutral: browsers differ (some freeze the last values), and the car must not keep
@@ -100,7 +105,10 @@ export class InputController {
         ? withPadBaseline(this.state, gamepad, this.deps.tuning)
         : this.state;
     this.wasActive = active;
-    const frame = { keyboard: this.deps.keyboard(), gamepad };
+    // While unfocused the mouse does not steer either (the keyboard takes over and the steering
+    // returns to centre); back in focus, the pointer's position becomes its baseline as it is.
+    const mouse = active ? (this.deps.mouse?.() ?? null) : null;
+    const frame = { keyboard: this.deps.keyboard(), gamepad, mouse };
     const { state, display } = stepInput(before, frame, speed, dt, this.deps.tuning);
     this.state = state;
     const a = this.deps.settings.aids;
