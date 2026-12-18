@@ -1281,7 +1281,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R30. Run score: how each component is measured, and its calibration
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #46 ·
-**PR:** (this PR)
+**PR:** #116
 
 - **Decided:** the score out of 100 keeps the W12 weights (technique 30, prevention 25, reaction
   time 15, smoothness 15, overcorrection 10, outcome 5) and measures each part from the replay
@@ -1318,6 +1318,67 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   not carry them yet.
 - **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
   measure's function in `src/coach/score.ts`; the tests state the expected ranking.
+
+### R31. Training area: one closed loop, the drills' start positions, cones and how objects look
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #36 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Layout: one closed loop, 1.73 km, driven counter-clockwise.** Entry (20 m), the pad (200 m
+    long, 40 m wide), the lane-change lane (300 m, two 3.7 m lanes), a 180° curve (30 m clothoid,
+    100 m radius arc, 30 m clothoid, 12 m wide), the hill (80 m flat, 100 m at +8 %, 60 m flat top,
+    100 m at -8 %, 180 m flat, 10 m wide), and a second identical curve back to the start. Every
+    part connects to the next, so free drive never meets the end of a road, and the terrain
+    reaches 60 m past the edges as run-off.
+  - **Geometry matches the validation worlds** where the drills run: the arcs are a 100 m radius on
+    level ground (V6 to V9), the middle 80 m of the climb is exactly 8 % (V10, V12), the pad and
+    lane are level and straight. Widths, grades and banks blend over 20 m around each join, so the
+    drills start clear of the joins.
+  - **Dry strip:** the right quarter of the pad (10 m wide, 180 m long), dry asphalt; everything
+    else is packed snow (spec 6.2). Its sides fall on the road mesh's strip lines, so the dry
+    surface the car feels is exactly the strip drawn.
+  - **Start positions (data, `TRAINING_STARTS`):** drill 1 at 50 km/h on the dry strip and on the
+    snow lane beside it, 60 m before their stop lines (V3); drills 2 and 3 at 50 km/h in the right
+    lane, 70 m before the braking line, ABS on and off (V2, V4, V5); drill 4 at rest in the right
+    lane in the middle of the climb, aids on and switchable (V10); drill 5 at 75 km/h, 60 m before
+    the first curve (the arc needs 0.44 g there, above V6's upper bound of 0.40 g for packed snow,
+    which is 71 km/h on 100 m, so the front slides with any calibration that passes V6; a test
+    checks the front axle saturates); drills 6 and 7 at 55
+    km/h (about V8's 0.25 g), ESC off. Free drive starts at rest at the entry, aids switchable.
+    Each drill issue (#37 to #43) may change its own start, as data.
+  - **Cones and lines:** cones at the ends of the drill 1 stop lines; a cone gate at the lane's
+    braking line and a row of three cones closing the right lane 35 m after it (the drill 2 and 3
+    obstacle; V2's stop from 50 km/h takes 27 to 33 m, so braking alone barely stops short and
+    steering around is the way out); five cones on the inside edge of the first arc, every 45°, as
+    points to look toward. Painted lines at the stop lines, the braking line and the top of the
+    climb; the other lines (curve entry and exit, foot of the climb, lane clear) are invisible.
+  - **Objects are now drawn** (they were colliders only): orange cones, a grey stopped car,
+    galvanised rails, white painted lines, at the collider's pose and size. A cone the car hits
+    disappears until the run is reset (R22).
+  - **Known gap: the middle of the infield has no ground.** The terrain is a ribbon 60 m wide on
+    each side of the road (`src/scenarios/terrain.ts`), and the two legs are 200 m apart, so a
+    strip about 55 m wide beside the pad (about 70 m beside the lane) in the middle of the loop,
+    and everything beyond 60 m outside it, has no ground: a car that gets there falls until R.
+    Widening the ribbons does not fix it cheaply: the hill leg's ribbon sits up to 8 m higher
+    than the pad and lane's across the infield, so the two would meet as a cliff. A proper fix is
+    a terrain change (a ground plane or a fill between ribbons) for a later issue. A car
+    that slides off a curve goes to the outside, into the 60 m run-off.
+  - **For drill authors (R29):** a line is crossed by a car sliding tail first too;
+    `markerRoadHeading` gives the road's heading at a line for a heading check.
+- **Alternatives:** four separate roads side by side (the spec format allows it, but the joins
+  overlap two road meshes and leave road ends with nothing past them); one wide pad holding the
+  circle, lane and grade (the 8 % grade cannot sit on a level pad); a stopped car as the drill 2
+  obstacle (left to #38: it ends the run the same way, but a cone row is what a skid-control course
+  uses).
+- **Why:** the drills reuse exactly the geometry their validation targets were checked on
+  (`tests/validation/trainingArea.test.ts` drives each part and compares it with the validation
+  worlds), and a connected loop makes the area usable for free practice too.
+- **Where:** `src/scenarios/trainingArea.ts`, `src/render/objects.ts`, `src/app/freeDrive.ts`
+  (the "Training area" choice in free drive, one more road in the list), cones knocked away and restored in `src/app/session.ts`, tests in `src/scenarios/trainingArea.test.ts`,
+  `tests/validation/trainingArea.test.ts`, `src/render/objects.test.ts`.
+- **To reverse:** change the constants in `src/scenarios/trainingArea.ts`; the tests check the
+  radius, grade, starts and that the car can lap it.
 
 ### R32. Mountain highway: layout, scenery and the reset to a safe point
 
@@ -1369,6 +1430,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     station is safe 10 m or more from either end of the road with no cone, stopped car or rail
     across the lane within 15 m; the search steps back 5 m at a time, then forward. A car past
     either end of the road, still going away from it, is turned around and put back at that end.
+  - **Controls after a reset** (amends the reset, HUD follow-up PR). The new run starts with the
+    input layer's ramps cleared, as after Resume or R: steering centred and pedals released, then
+    ramping from there with whatever the driver still holds. So steering or throttle held from
+    the slide does not carry its ramped value into the reset run. The code already did this
+    (every new run resets the input controller); the follow-up documents it at the reset.
   - **Ground rays on a mesh edge:** a wheel ray that lands exactly on an edge shared by two road
     triangles can miss both in Rapier's single precision (found by the full-length check of this
     PR, at one point in 2 million). The ground query now casts once more from 2 mm away when the
@@ -1412,13 +1478,29 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Grip meter.** The bar's length is the tire's friction use |F|/(μ·Fz) (spec 8.1), 0 to 100 %.
     Colour is secondary: blue under 70 %, amber from 70 %, red from 95 % (the tire is at the
     friction ellipse).
+  - **Sliding and airborne tires** (amends the grip meter, HUD follow-up PR). Past the friction
+    peak the tire's force falls again, so friction use alone showed a locked tire on dry asphalt
+    at about 91 % (amber), as if it had grip in reserve. A tire at or past its peak (normalised
+    combined slip of 1 or more, computed from the wheel's slip ratio, slip angle and surface in
+    the snapshot, as the coach does) now shows a full red bar. A wheel off the ground shows a
+    dashed, empty track with a faded label and the tooltip "Front left: off the ground, no grip",
+    instead of an empty bar that read as all the grip in reserve.
   - **Aid lights.** Lit while the aid acts, and for 0.15 s after (by simulation time), so ABS's
     rapid release and reapply does not flicker below what the eye can read. An aid switched off
     for the drive shows its light struck through, with a tooltip saying so.
+  - **Aid lights see every snapshot** (amends the aid lights, HUD follow-up PR). The lights are
+    fed from every snapshot as it arrives from the worker (60 Hz), not only the one a displayed
+    frame shows, so an intervention shorter than a frame (at 30 fps or less) still lights for the
+    0.15 s hold. The light may come on up to one snapshot interval (about 17 ms) before the
+    picture shows the car at that moment, because the picture trails the newest snapshot by that
+    much. An intervention that starts and ends between two snapshots is still not seen: that
+    needs a "has acted since the last snapshot" flag in the worker contract (a follow-up).
   - **Low frame rate warning.** Spec 10's "under 30 fps for 5 s", measured over 0.5 s windows (so
     one long frame neither triggers nor clears it); it goes after 2 s at 30 fps or more. Only time
     on the road while a run goes counts: menus, pause and a hidden tab reset it. The text says the
-    handling is not affected and points to a lower graphics quality. The running-slow warning
+    car's physics is not affected (amended by the HUD follow-up PR: it said "the handling", but
+    the input is sampled once per displayed frame, so control does get coarser at a low frame
+    rate) and points to a lower graphics quality. The running-slow warning
     (worker, R16) keeps its text and moves next to it.
 - **Alternatives:** a single front and rear axle meter (spec 8.2's axle friction use) instead of
   four tires; a needle or ring gauge for each tire; a north-up inset with the car turning;

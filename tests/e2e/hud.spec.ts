@@ -50,6 +50,8 @@ test('the HUD follows the car and costs under 1 ms per frame', async ({ page }) 
   await expect(hud).toBeVisible();
   await expect(page.locator('.hud-grip-fill')).toHaveCount(4);
   await expect(page.locator('.hud-light')).toHaveCount(3);
+  // At rest on the road every wheel is on the ground: no grip cell reads as off the ground.
+  await expect(page.locator('.hud-grip-cell.airborne')).toHaveCount(0);
   await expect(page.locator('.hud-wheel-text')).toHaveText('Wheel centred');
   await expect(page.locator('[data-testid="running-slow"]')).toBeHidden();
 

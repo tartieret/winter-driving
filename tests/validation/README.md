@@ -46,6 +46,11 @@ Import everything from `./harness`.
   driver's input at a frame rate through its `input` message: one sample per frame, or with
   `sampleHz` every sample taken since the last frame, each with its own timestamp. These use Rapier and the loop; the other tests do
   not.
+- **Scenario drives** (`scenarioDrive.ts`): `driveScenario({ scenario, input, duration, until?,
+  onStep? })` steps the car in a scenario's Rapier world with its collisions and run rules, the
+  input reading the state every step (closed loop); `RoadPath(geometry, offset)` is a road as a
+  path for the test driver, and `holdSpeed(target, aids)` holds a speed with throttle and brake.
+  Used by `trainingArea.test.ts`.
 - **Metrics** (`metrics.ts`): `stoppingDistance`, `headingChange`, `displacementFrom`,
   `maxLateralAcceleration`, `centripetalAcceleration`, `maxBodySlip`, `firstTimeAbsAtLeast`,
   `axleSaturation`, `understeerGradient`, `drift`, `maxTrajectoryDeviation`, `linearFit`. Each is

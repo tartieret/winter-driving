@@ -24,17 +24,17 @@
  */
 
 import type { InputDisplay } from '../input/mapping';
-import { WHEEL_IDS, type VehicleState, type WheelId } from '../physics/types';
+import { WHEEL_IDS, type VehicleState, type WheelId, type WheelState } from '../physics/types';
 import {
   AidLight,
   formatGear,
   formatSpeed,
-  gripBar,
   pedalPct,
   steerBar,
   steeringWheel,
   steerMarkPct,
   travelAngle,
+  wheelGrip,
   type GripLevel,
 } from './hudModel';
 import { STRINGS } from './strings';
@@ -139,7 +139,10 @@ class InputBar {
   }
 }
 
-/** One aid's light: lit while it acts (held briefly), struck through when switched off. */
+/**
+ * One aid's light: lit while it acts (held briefly), struck through when switched off. Activity
+ * comes from every snapshot (`record`); the frame shows it (`show`).
+ */
 class AidLamp {
   readonly root = document.createElement('span');
   private readonly lit = new Flag(this.root, 'on');
@@ -156,8 +159,14 @@ class AidLamp {
     this.root.title = onTitle;
   }
 
-  update(enabled: boolean, active: boolean, timeS: number): void {
-    this.lit.set(this.light.update(enabled && active, timeS));
+  /** One snapshot from the worker, as it arrives. */
+  record(enabled: boolean, active: boolean, timeS: number): void {
+    this.light.record(enabled && active, timeS);
+  }
+
+  /** The displayed frame: `timeS` is the shown state's simulation time. */
+  show(enabled: boolean, timeS: number): void {
+    this.lit.set(enabled && this.light.lit(timeS));
     if (enabled === this.lastEnabled) return;
     this.lastEnabled = enabled;
     this.off.set(!enabled);
@@ -170,30 +179,47 @@ class AidLamp {
   }
 }
 
-/** One tire's grip bar: the fill's height is the friction use. */
+/**
+ * One tire's grip bar: the fill's height is the friction use, full and red past the friction
+ * peak; the cell is marked off the ground (dashed, empty, its tooltip says so) when the wheel is
+ * in the air.
+ */
 class GripGauge {
   private readonly height: Prop;
   private readonly fill: HTMLElement;
+  private readonly cell: HTMLElement;
+  private readonly airborne: Flag;
   private level: GripLevel | null = null;
 
-  constructor(parent: HTMLElement, wheel: WheelId) {
-    const cell = div(`hud-grip-cell hud-grip-${wheel}`, parent);
-    cell.title = STRINGS.hud.wheelNames[wheel];
-    const track = div('hud-grip-track', cell);
+  constructor(
+    parent: HTMLElement,
+    private readonly wheel: WheelId,
+  ) {
+    this.cell = div(`hud-grip-cell hud-grip-${wheel}`, parent);
+    this.cell.title = STRINGS.hud.wheelNames[wheel];
+    const track = div('hud-grip-track', this.cell);
     this.fill = div('hud-grip-fill', track);
     const label = document.createElement('span');
     label.className = 'hud-grip-label';
     label.textContent = STRINGS.hud.wheels[wheel];
-    cell.append(label);
+    this.cell.append(label);
     this.height = new Prop(this.fill, 'height');
+    this.airborne = new Flag(this.cell, 'airborne');
   }
 
-  update(frictionUse: number): void {
-    const g = gripBar(frictionUse);
+  update(wheel: Readonly<WheelState>): void {
+    const g = wheelGrip(wheel);
     this.height.set(pct(g.pct));
     if (g.level === this.level) return;
     if (this.level) this.fill.classList.remove(`level-${this.level}`);
     this.fill.classList.add(`level-${g.level}`);
+    const air = g.level === 'air';
+    if (air !== (this.level === 'air')) {
+      this.cell.title = air
+        ? STRINGS.hud.wheelOffGround(this.wheel)
+        : STRINGS.hud.wheelNames[this.wheel];
+    }
+    this.airborne.set(air);
     this.level = g.level;
   }
 }
@@ -336,9 +362,9 @@ export class Hud {
     this.speed.set(formatSpeed(state.speed, this.speedUnit));
     this.gear.set(STRINGS.hud.gear(formatGear(state.powertrain.gear)));
     const { abs, tcs, esc } = state.aids;
-    this.lamps.abs.update(abs.enabled, abs.active, state.time);
-    this.lamps.tcs.update(tcs.enabled, tcs.active, state.time);
-    this.lamps.esc.update(esc.enabled, esc.active, state.time);
+    this.lamps.abs.show(abs.enabled, state.time);
+    this.lamps.tcs.show(tcs.enabled, state.time);
+    this.lamps.esc.show(esc.enabled, state.time);
 
     const wheel = steeringWheel(state.steeringWheelAngle);
     this.wheelRotate.set(`rotate(${wheel.rotateDeg.toFixed(1)})`);
@@ -355,8 +381,7 @@ export class Hud {
       this.brake.mark.set(pct(pedalPct(display.raw.brake)));
     }
 
-    for (let i = 0; i < 4; i += 1)
-      this.grip[i]?.update(state.wheels[i as 0 | 1 | 2 | 3].frictionUse);
+    for (let i = 0; i < 4; i += 1) this.grip[i]?.update(state.wheels[i as 0 | 1 | 2 | 3]);
 
     // Inset: screen rotation is clockwise-positive, a + (left) angle turns anticlockwise.
     const travel = travelAngle(state.velocity);
@@ -366,6 +391,18 @@ export class Hud {
     for (const w of this.frontWheels) w.set(`rotate(${roadWheelDeg.toFixed(1)})`);
 
     this.recordCost(performance.now() - t0);
+  }
+
+  /**
+   * Feeds the aid lights one snapshot of the current run, as it arrives from the worker: every
+   * snapshot counts, so an intervention shorter than a displayed frame still lights (held
+   * `AID_LIGHT_HOLD_S`). `update` then shows the held state.
+   */
+  recordSnapshot(state: Readonly<VehicleState>): void {
+    const { abs, tcs, esc } = state.aids;
+    this.lamps.abs.record(abs.enabled, abs.active, state.time);
+    this.lamps.tcs.record(tcs.enabled, tcs.active, state.time);
+    this.lamps.esc.record(esc.enabled, esc.active, state.time);
   }
 
   /** Sets the unit of the speed readout (settings). */

@@ -23,6 +23,14 @@ export type DrillTitleKey = keyof typeof STRINGS.drills.planned;
 /** Surfaces offered in free drive, by surface id. */
 type FreeDriveSurfaceLabels = Readonly<Record<'packedSnow' | 'dryAsphalt', string>>;
 
+/** The four tires, as the HUD's grip meter names them. */
+const WHEEL_NAMES = {
+  FL: 'Front left',
+  FR: 'Front right',
+  RL: 'Rear left',
+  RR: 'Rear right',
+} as const;
+
 export const STRINGS = {
   appName: 'Winter Driving',
 
@@ -88,7 +96,7 @@ export const STRINGS = {
   freeDrive: {
     title: 'Free drive',
     intro:
-      'Drive as you like: a closed loop of about 1.4 km with two hairpins, or a mountain highway of about 9 km on packed snow.',
+      "Drive as you like: a closed loop of about 1.4 km with two hairpins, a mountain highway of about 9 km on packed snow, or the drills' training area.",
     surface: 'Road',
     /** The practice loop on each surface. */
     surfaces: {
@@ -98,6 +106,8 @@ export const STRINGS = {
     /** The other roads of free drive (src/app/freeDrive.ts). */
     roads: {
       mountainHighway: 'Mountain highway',
+      trainingArea:
+        "Training area: the drills' pad, lane, curves and hill (packed snow, a dry strip on the pad)",
     },
     start: 'Start',
     aids: 'ABS, traction control and stability control are on (lights on the HUD).',
@@ -245,25 +255,22 @@ export const STRINGS = {
       side === 'centre' ? 'Wheel centred' : `Wheel ${deg}° ${side}`,
     grip: 'Grip in use',
     gripTitle:
-      "How much of each tire's grip is in use. A full bar: the tire is at its limit and slides.",
+      "How much of each tire's grip is in use. A full red bar: the tire is at its limit or past it, and slides. Dashed and empty: the wheel is off the ground.",
     wheels: {
       FL: 'FL',
       FR: 'FR',
       RL: 'RL',
       RR: 'RR',
     },
-    wheelNames: {
-      FL: 'Front left',
-      FR: 'Front right',
-      RL: 'Rear left',
-      RR: 'Rear right',
-    },
+    wheelNames: WHEEL_NAMES,
+    wheelOffGround: (wheel: 'FL' | 'FR' | 'RL' | 'RR'): string =>
+      `${WHEEL_NAMES[wheel]}: off the ground, no grip`,
     travel: 'Heading and travel',
     travelTitle:
       'Seen from above, the car points up. The arrow shows where it is actually going; the gap between them is the slide.',
     runningSlow: 'Running slow: this computer cannot keep up, the simulation slows down.',
     lowFrameRate:
-      'Low frame rate: under 30 frames per second. Try a lower graphics quality in Settings (Esc). The handling is not affected.',
+      "Low frame rate: under 30 frames per second. Try a lower graphics quality in Settings (Esc). The car's physics is not affected.",
     gear: (gear: string): string => `Gear ${gear}`,
     neutral: 'N',
     reverse: 'R',
