@@ -22,9 +22,14 @@
  * A stop needs no heading check (R29): the drill completes on "stopped", never on a line, and a
  * line it can cross only fails it.
  *
+ * Known limit (R39): the format has no "stopped after a line" condition, and the cones are in
+ * view from the start, so a driver who brakes at once stops before the braking line and completes
+ * the run; the steering check then scores nothing. A precondition on the stop (or an obstacle that
+ * shows at the line) needs a change to the scenario format.
+ *
  * Scoring (R39): the three checks drill 2 teaches, `noAbsPumping` weighted double (issue #115,
- * item 5); `steerAroundObstacle` judged on the approach to the cones only, from the start to the cones'
- * station (`obstacleZone`, issue #115, item 3); a reference stopping distance of 33 m, V2's upper bound, for the outcome.
+ * item 5); `steerAroundObstacle` judged on the approach to the cones only, from the start to just past
+ * them (`obstacleZone`, issue #115, item 3); a reference stopping distance of 33 m, V2's upper bound, for the outcome.
  */
 
 import type { ScoreOptions } from '../coach/score';
@@ -66,6 +71,12 @@ export const ABS_STOP_CALIBRATION = {
   stoppingDistanceReference: 33,
   /** Weight of `noAbsPumping` against 1 for the other two checks (issue #115, item 5). */
   noAbsPumpingWeight: 2,
+  /**
+   * How far past the cones the obstacle zone reaches, m: the zone is judged at the centre of
+   * gravity, and a car clipping the last cone with its side or rear has its centre up to about
+   * half its length (4.8 m) past them.
+   */
+  obstacleZonePastCones: 4,
 } as const;
 
 function brakeMarker(scenario: Readonly<Scenario>): Marker {
@@ -124,9 +135,10 @@ export function absStopScenario(): Scenario {
 
 /**
  * The drill's scoring options (`scoreRun`, src/coach/score.ts): check weights, the reference
- * stopping distance and the obstacle zone: the approach, from the start to the cones' station, so
- * steering once past the cones (or after hitting them) does not count. A driver who sees the
- * cones and steers around them before the braking line is steering around them too.
+ * stopping distance and the obstacle zone: the approach, from the start to just past the cones,
+ * so steering well past them does not count, while a cone clipped by the car's side or rear
+ * still does. A driver who sees the cones and steers around them before the braking line is
+ * steering around them too.
  */
 export function absStopScoreOptions(scenario: Readonly<Scenario>): ScoreOptions {
   const brake = brakeMarker(scenario);
@@ -137,7 +149,7 @@ export function absStopScoreOptions(scenario: Readonly<Scenario>): ScoreOptions 
     obstacleZone: {
       road: brake.road,
       stationStart: scenario.start.station,
-      stationEnd: brake.station + LANE_OBSTACLE_DISTANCE,
+      stationEnd: brake.station + LANE_OBSTACLE_DISTANCE + c.obstacleZonePastCones,
     },
   };
 }

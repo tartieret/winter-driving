@@ -118,7 +118,10 @@ describe('drill 2, ABS emergency stop: the scenario', () => {
     expect(options.obstacleZone).toEqual({
       road: scenario.start.road,
       stationStart: scenario.start.station,
-      stationEnd: marker(ABS_STOP_BRAKE_MARKER).station + LANE_OBSTACLE_DISTANCE,
+      stationEnd:
+        marker(ABS_STOP_BRAKE_MARKER).station +
+        LANE_OBSTACLE_DISTANCE +
+        ABS_STOP_CALIBRATION.obstacleZonePastCones,
     });
   });
 });

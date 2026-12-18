@@ -163,9 +163,11 @@ test('drill 2: press the brake and hold it, the run ends stopped with a score', 
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
-  // At 50 km/h from the start: hold the brake from the first frame until the run ends (the
-  // keyboard ramps it to full in 0.5 s), well short of the cones.
+  // At 50 km/h, 30 m (about 2.2 s) before the braking line: brake about 1.5 s after the start
+  // and hold it until the run ends (the keyboard ramps it to full in 0.5 s). The car stops past
+  // the line, well short of the cones 35 m after it.
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  await page.waitForTimeout(1500);
   await page.keyboard.down('ArrowDown');
   await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');

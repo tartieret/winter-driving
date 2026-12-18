@@ -1682,7 +1682,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Scoring options:** the three checks drill 2 teaches (press and hold with ABS, no pumping,
     steer around the obstacle) with **no pumping weighted double** (issue #115, item 5: a pumping
     driver scored 78 with equal weights); steering around and hits only count on the approach,
-    from the start to the cones (issue #115, item 3, a new `obstacleZone` scoring option); a
+    from the start to 4 m past the cones, so a cone clipped by the car's side or rear still
+    counts (issue #115, item 3, a new `obstacleZone` scoring option); a
     reference stopping distance of **33 m**, V2's upper bound, for the outcome part; safe speed
     50 km/h (the start speed) up to the braking line.
   - **Scored on the model** (tests/validation/absStopDrill.test.ts, scripted driver reacting
@@ -1693,6 +1694,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     builds a report (run result, coach events, score, feedback lines) from each drill run's replay
     for the post-run screen (#48). Until #48 lands, the end of a drill run shows "The run is over.
     Press R to try again." instead of the recording-limit notice the shell showed for every end.
+  - **Known limit:** the format has no "stopped after a line" condition and the cones are in view
+    from the start, so a driver who brakes at once stops before the braking line and the run
+    completes (the steering check then scores nothing; about 90 of 100). Closing it needs a
+    scenario format change (a precondition on "stopped", or an obstacle that shows at the line),
+    left as an open question.
   - The braking line carries the drill's prompt key (`absStop`), for a cue there once the app
     shows marker prompts.
 - **Alternatives:** keep the 70 m start and raise the start speed (more speed for the same lesson,
