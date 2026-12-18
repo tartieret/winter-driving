@@ -6,14 +6,20 @@ import {
   formatSpeed,
   GRIP_HIGH,
   GRIP_LIMIT,
+  GRIP_PEAK_SLIP_NORM,
   gripBar,
+  type GripWheel,
   LowFrameRateMonitor,
   pedalPct,
   steerBar,
   steeringWheel,
   steerMarkPct,
   travelAngle,
+  wheelGrip,
 } from './hudModel';
+import { SURFACES } from '../physics/surfaces';
+import { computeTireForces, createTireForces } from '../physics/tire';
+import type { SurfaceId } from '../physics/types';
 
 describe('HUD readouts', () => {
   it('shows the speed in whole km/h or mph, never negative', () => {
@@ -78,7 +84,7 @@ describe('grip meter: friction use to bar', () => {
     }
   });
 
-  it('clamps out-of-range and non-finite values (wheel off the ground reads empty)', () => {
+  it('clamps out-of-range and non-finite values', () => {
     expect(gripBar(-0.2)).toEqual({ pct: 0, level: 'low' });
     expect(gripBar(1.3)).toEqual({ pct: 100, level: 'limit' });
     expect(gripBar(Number.NaN)).toEqual({ pct: 0, level: 'low' });
@@ -90,6 +96,65 @@ describe('grip meter: friction use to bar', () => {
     expect(gripBar(GRIP_HIGH).level).toBe('high');
     expect(gripBar(GRIP_LIMIT - 0.01).level).toBe('high');
     expect(gripBar(GRIP_LIMIT).level).toBe('limit');
+  });
+});
+
+/** A wheel on the ground with the given slips, and the friction use the tire model gives them. */
+function wheel(surface: SurfaceId, slipRatio: number, slipAngle: number): GripWheel {
+  const fz = 4000;
+  const tire = computeTireForces(
+    SURFACES[surface],
+    fz,
+    fz,
+    slipRatio,
+    slipAngle,
+    createTireForces(),
+  );
+  return { surface, slipRatio, slipAngle, frictionUse: tire.frictionUse, inContact: true };
+}
+
+describe('grip meter: sliding and airborne tires', () => {
+  it('shows a locked tire on dry asphalt as full and red, though its friction use has fallen', () => {
+    const locked = wheel('dryAsphalt', -1, 0);
+    // The premise: past the peak the force falls, so friction use alone reads amber.
+    expect(gripBar(locked.frictionUse).level).toBe('high');
+    expect(wheelGrip(locked)).toEqual({ pct: 100, level: 'limit' });
+  });
+
+  it('shows a tire sliding sideways as full and red on every surface', () => {
+    for (const surface of Object.keys(SURFACES) as SurfaceId[])
+      expect(wheelGrip(wheel(surface, 0, 0.6))).toEqual({ pct: 100, level: 'limit' });
+  });
+
+  it('turns full and red exactly at the friction peak, not before', () => {
+    const s = SURFACES.packedSnow;
+    const peak = wheel('packedSnow', -s.longitudinalPeakSlip, 0);
+    expect(computeTireForces(s, 1, 1, peak.slipRatio, 0, createTireForces()).slipNorm).toBeCloseTo(
+      GRIP_PEAK_SLIP_NORM,
+    );
+    const before = wheel('packedSnow', -0.9 * s.longitudinalPeakSlip, 0);
+    expect(wheelGrip(before)).toEqual(gripBar(before.frictionUse));
+    expect(wheelGrip(before).pct).toBeLessThan(100);
+    expect(wheelGrip(wheel('packedSnow', -1.05 * s.longitudinalPeakSlip, 0))).toEqual({
+      pct: 100,
+      level: 'limit',
+    });
+  });
+
+  it('reads friction use below the peak', () => {
+    const rolling = wheel('dryAsphalt', 0.01, 0.01);
+    expect(wheelGrip(rolling)).toEqual(gripBar(rolling.frictionUse));
+    expect(wheelGrip(rolling).level).toBe('low');
+  });
+
+  it('shows a wheel off the ground as off the ground, not as an empty bar', () => {
+    const air: GripWheel = { ...wheel('dryAsphalt', -1, 0.5), frictionUse: 0, inContact: false };
+    expect(wheelGrip(air)).toEqual({ pct: 0, level: 'air' });
+  });
+
+  it('treats a non-finite slip as no slip (the worker reports it as a model error)', () => {
+    const bad: GripWheel = { ...wheel('dryAsphalt', 0, 0), slipRatio: Number.NaN };
+    expect(wheelGrip(bad)).toEqual(gripBar(bad.frictionUse));
   });
 });
 
@@ -117,6 +182,32 @@ describe('aid lights', () => {
     expect(light.update(true, 1)).toBe(true);
     expect(light.update(false, 1 + AID_LIGHT_HOLD_S / 2)).toBe(true);
     expect(light.update(false, 1 + AID_LIGHT_HOLD_S + 0.01)).toBe(false);
+  });
+
+  it('lights for an activity seen only between displayed frames', () => {
+    // Snapshots every 1/60 s, a display at 20 fps that samples every third one: ABS acts in one
+    // snapshot that no frame shows.
+    const light = new AidLight();
+    const snap = 1 / 60;
+    const shown: boolean[] = [];
+    for (let k = 0; k <= 12; k += 1) {
+      light.record(k === 4, k * snap);
+      if (k % 3 === 0) shown.push(light.lit(k * snap));
+    }
+    // Frames at k = 0, 3, 6, 9, 12: lit from the first frame after the activity, for the hold.
+    expect(shown).toEqual([false, false, true, true, true]);
+    expect(light.lit(4 * snap + AID_LIGHT_HOLD_S + 0.01)).toBe(false);
+  });
+
+  it('lights for a displayed time that trails the newest snapshot', () => {
+    const light = new AidLight();
+    light.record(false, 1);
+    light.record(true, 1 + 1 / 60);
+    // The frame shows the state one snapshot interval back: the newer activity already counts.
+    expect(light.lit(1)).toBe(true);
+    // The older activity is not forgotten when a newer snapshot without it arrives.
+    light.record(false, 1 + 2 / 60);
+    expect(light.lit(1 + 1 / 60)).toBe(true);
   });
 
   it('forgets the old run when the time goes back (restart)', () => {

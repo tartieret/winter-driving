@@ -33,7 +33,10 @@ the checks under `Unreleased`, then rename that heading to the release version.
   read the grip bars (which tires are at their limit), the ABS, TCS and ESC lights, the steering
   wheel angle and the heading-against-travel inset. Each should read at a glance, from the bar
   lengths alone (try it in a greyscale display mode), without the eyes leaving the road for long;
-  the lights should not flicker too fast to read during ABS braking. Lower the graphics quality on
+  the lights should not flicker too fast to read during ABS braking. With ABS off (once a drill
+  allows it), lock the wheels: their bars should go full and red, not amber. Drive a wheel up a
+  snowbank until it lifts: its cell should show dashed and empty, with "off the ground" in its
+  tooltip. On a weak laptop at a low frame rate, short ABS or ESC interventions should still light. Lower the graphics quality on
   a weak laptop and check that the low-frame-rate warning appears only when the picture really
   stutters, and goes again. Why: the tests check that the gauges move and what they cost, not
   whether a driver can read them in the middle of a slide.

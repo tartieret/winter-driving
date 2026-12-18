@@ -350,9 +350,13 @@ export class DriveSession {
 
   private onMessage(message: WorkerToMainMessage): void {
     switch (message.type) {
-      case 'snapshot':
-        this.buffer.pushMessage(message, performance.now() / 1000);
+      case 'snapshot': {
+        // Every snapshot of the run feeds the aid lights, not only those a frame displays.
+        if (!this.buffer.pushMessage(message, performance.now() / 1000)) return;
+        const newest = this.buffer.newest;
+        if (newest) this.hud.recordSnapshot(newest);
         return;
+      }
       case 'runningSlow':
         if (message.runId === this.runId) this.hud.setRunningSlow(message.slow);
         return;
@@ -408,6 +412,9 @@ export class DriveSession {
     const start = this.pendingReset;
     this.cancelReset();
     if (start === null) return;
+    // `newRun` resets the input controller's ramps, as `resume` does: steering or throttle held
+    // from the slide starts again from centre and released, so the reset run begins like a
+    // fresh start.
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
     if (drive) {
       this.send({ type: 'start', v: PROTOCOL_VERSION });
