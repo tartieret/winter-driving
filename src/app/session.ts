@@ -20,14 +20,19 @@
  * start, at rest, keeping the driver's aid switches. A reset is a new start, as R is: nothing
  * acts on a moving car (Product Rule 1).
  *
+ * Mouse steering (a setting, spec 7; owner review R37): while it is on and a run shows on the
+ * road, a mark at the bottom of the view shows the centre (straight ahead) and where full lock is
+ * reached; the pointer's horizontal position over the view is the steering request.
+ *
  * The view keeps drawing behind the menus, so the road shows through them. Input is sampled and
  * posted only while a run goes: the input layer never acts on the car otherwise (Product Rule 2).
  */
 
-import { DEFAULT_BINDINGS } from '../input/bindings';
+import { bindingsEqual, type InputBindings } from '../input/bindings';
 import { InputController, type InputSample } from '../input/controller';
 import { browserGetGamepads } from '../input/gamepad';
 import { KeyboardTracker } from '../input/keyboard';
+import { MouseTracker } from '../input/mouse';
 import { INPUT_TUNING } from '../input/tuning';
 import {
   CAMERA_LABELS,
@@ -110,7 +115,11 @@ export class DriveSession {
   private readonly car: SedanModel;
   private readonly rig: CameraRig;
   private readonly keyboard: KeyboardTracker;
+  private readonly mouse: MouseTracker;
   private readonly controller: InputController;
+  private bindings: InputBindings;
+  /** The mouse steering mark: centre and full-lock ticks (shown on the road with mouse steering). */
+  private readonly mouseMark: HTMLElement;
   private readonly buffer = new SnapshotBuffer();
   private worker: Worker | null = null;
   private world: ScenarioWorld | null = null;
@@ -152,7 +161,9 @@ export class DriveSession {
     this.notice = document.createElement('p');
     this.notice.className = 'drive-notice';
     this.notice.hidden = true;
-    this.view.append(this.hud.root, this.cameraLabel, this.notice);
+    this.mouseMark = buildMouseMark();
+    this.mouseMark.hidden = true;
+    this.view.append(this.hud.root, this.cameraLabel, this.notice, this.mouseMark);
 
     try {
       this.renderer = createRenderer(canvas);
@@ -165,13 +176,20 @@ export class DriveSession {
     this.winter.scene.add(this.car.root, this.car.contactShadow);
     this.rig = new CameraRig(this.winter.camera, dims, START_CAMERA);
 
-    // Input: the merged keyboard and gamepad layer. The aids follow the scenario (the worker
-    // applies the scenario's switches anyway, since the driver may not change them).
-    this.keyboard = new KeyboardTracker(window, DEFAULT_BINDINGS, document);
+    // Input: the merged keyboard, gamepad and mouse layer, with the driver's bindings. The aids
+    // follow the scenario (the worker applies the scenario's switches anyway, since the driver may
+    // not change them).
+    this.bindings = settings.bindings;
+    this.keyboard = new KeyboardTracker(window, this.bindings, document);
+    this.mouse = new MouseTracker(window, () => {
+      const r = this.view.getBoundingClientRect();
+      return { left: r.left, width: r.width };
+    });
     this.controller = new InputController({
       keyboard: () => this.keyboard.frame(),
       getGamepads: browserGetGamepads(),
-      bindings: DEFAULT_BINDINGS,
+      mouse: () => this.mouse.frame(),
+      bindings: this.bindings,
       tuning: INPUT_TUNING,
       settings: { aids: { abs: true, tcs: true, esc: true } },
     });
@@ -213,8 +231,18 @@ export class DriveSession {
     });
   }
 
-  /** Applies the driver's settings: quality preset, field of view per camera, speed unit. */
+  /**
+   * Applies the driver's settings: quality preset, field of view per camera, speed unit, key
+   * bindings and mouse steering.
+   */
   applySettings(settings: Settings): void {
+    if (!bindingsEqual(settings.bindings, this.bindings)) {
+      this.bindings = settings.bindings;
+      this.keyboard.setBindings(this.bindings);
+      this.controller.setBindings(this.bindings);
+    }
+    this.mouse.setEnabled(settings.mouseSteering);
+    this.showMouseMark();
     const render = renderSettingsFor(settings.quality, window.devicePixelRatio);
     applySceneSettings(this.winter, render);
     applyRendererSettings(this.renderer, render);
@@ -291,6 +319,12 @@ export class DriveSession {
     this.hud.root.hidden = !onRoad;
     this.cameraLabel.hidden = !onRoad;
     this.notice.hidden = !(onRoad && (this.ended || this.resetTimer !== null));
+    this.showMouseMark();
+  }
+
+  private showMouseMark(): void {
+    this.mouseMark.hidden = !(this.onRoad && this.mouse.isEnabled);
+    this.view.classList.toggle('mouse-steering', this.onRoad && this.mouse.isEnabled);
   }
 
   cycleCamera(): void {
@@ -465,4 +499,29 @@ export class DriveSession {
     }
     requestAnimationFrame(this.frame);
   };
+}
+
+/**
+ * The mouse steering mark: a strip along the bottom of the view with a tick at the centre (straight
+ * ahead) and one at each full-lock position (`INPUT_TUNING.mouse.fullLockShareOfHalfWidth`).
+ */
+function buildMouseMark(): HTMLElement {
+  const mark = document.createElement('div');
+  mark.className = 'mouse-mark';
+  mark.dataset['testid'] = 'mouse-centre';
+  mark.title = STRINGS.drive.mouseCentre;
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', STRINGS.drive.mouseCentre);
+  const share = INPUT_TUNING.mouse.fullLockShareOfHalfWidth;
+  for (const [cls, leftPct] of [
+    ['mouse-mark-lock', 50 - 50 * share],
+    ['mouse-mark-centre', 50],
+    ['mouse-mark-lock', 50 + 50 * share],
+  ] as const) {
+    const tick = document.createElement('span');
+    tick.className = cls;
+    tick.style.left = `${leftPct}%`;
+    mark.append(tick);
+  }
+  return mark;
 }

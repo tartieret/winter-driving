@@ -247,6 +247,38 @@ describe('InputController', () => {
     expect(s.input.throttle).toBe(1);
     expect(s.input.steer).toBeCloseTo(0.1 * (720 / 525), 12);
   });
+  it('steers with the mouse when it moves, and not while the page is unfocused', () => {
+    let x: number | null = 0.45; // half of the full-lock distance, right of centre
+    let active = true;
+    const c = new InputController({
+      keyboard: () => ({
+        steerLeft: false,
+        steerRight: false,
+        throttle: false,
+        brake: false,
+        halfPedal: false,
+      }),
+      getGamepads: () => [],
+      mouse: () => (x === null ? null : { x }),
+      pageActive: () => active,
+      bindings: DEFAULT_BINDINGS,
+      tuning: INPUT_TUNING,
+      settings,
+    });
+    // A pointer resting off centre at the start does not steer.
+    expect(c.sample(0, 0).display.source).toBe('keyboard');
+    x = 0.36;
+    const moved = c.sample(100, 0);
+    expect(moved.display.source).toBe('mouse');
+    expect(moved.display.raw.steer).toBeCloseTo(-0.4, 12);
+    expect(moved.input.steer).toBeCloseTo(-0.1 * (720 / 525), 12);
+    active = false;
+    expect(c.sample(116, 0).display.source).toBe('keyboard');
+    active = true;
+    x = null; // mouse steering switched off
+    expect(c.sample(132, 0).display.source).toBe('keyboard');
+  });
+
   it('holds the gamepad at neutral while the page is unfocused or hidden', () => {
     let active = true;
     const c = new InputController({

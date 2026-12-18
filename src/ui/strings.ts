@@ -10,6 +10,7 @@
  * Pure data, no DOM: safe to import from any module.
  */
 
+import type { KeyboardAction } from '../input/bindings';
 import type { CameraMode } from '../render/cameras';
 import type { QualityPresetId } from '../render/quality';
 import type { SpeedUnit } from './units';
@@ -30,6 +31,44 @@ const WHEEL_NAMES = {
   RL: 'Rear left',
   RR: 'Rear right',
 } as const;
+
+/** Names of keys whose `KeyboardEvent.code` does not read well as it is (US layout positions). */
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  ArrowUp: 'Up arrow',
+  ArrowDown: 'Down arrow',
+  ArrowLeft: 'Left arrow',
+  ArrowRight: 'Right arrow',
+  ShiftLeft: 'Left Shift',
+  ShiftRight: 'Right Shift',
+  CapsLock: 'Caps Lock',
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  PageUp: 'Page Up',
+  PageDown: 'Page Down',
+  NumpadEnter: 'Numpad Enter',
+};
+
+/** A key's name for the screen, from its `KeyboardEvent.code` (`KeyW` reads "W"). */
+function keyName(code: string): string {
+  const named = KEY_NAMES[code];
+  if (named !== undefined) return named;
+  const letter = /^Key([A-Z])$/.exec(code);
+  if (letter) return letter[1] as string;
+  const digit = /^Digit([0-9])$/.exec(code);
+  if (digit) return digit[1] as string;
+  const numpad = /^Numpad(.+)$/.exec(code);
+  if (numpad) return `Numpad ${numpad[1] as string}`;
+  return code;
+}
 
 export const STRINGS = {
   appName: 'Winter Driving',
@@ -115,15 +154,64 @@ export const STRINGS = {
 
   controls: {
     title: 'Keys',
-    list: [
-      ['Up arrow or W', 'accelerate'],
-      ['Down arrow or S', 'brake'],
-      ['Left and right arrows, or A and D', 'steer'],
-      ['Shift (held)', 'half throttle or half brake'],
+    /** What each driving action does, in the key list (the keys come from the bindings). */
+    actions: {
+      throttle: 'accelerate',
+      brake: 'brake',
+      steerLeft: 'steer left',
+      steerRight: 'steer right',
+      halfPedal: 'half throttle or half brake (held)',
+    } satisfies Readonly<Record<KeyboardAction, string>>,
+    /** One action's keys, as the key list shows them. */
+    keys: (names: readonly string[]): string => names.join(' or '),
+    mouse: 'Mouse, left and right of the mark',
+    mouseAction: 'steer (mouse steering is on)',
+    /** The app's own keys (src/app/app.ts), fixed. */
+    fixed: [
       ['R', 'restart'],
       ['C', 'change camera (chase, top-down, driver)'],
       ['Esc', 'pause'],
     ] as const satisfies readonly (readonly [string, string])[],
+    changeHint: 'Change the keys in Settings, Controls.',
+  },
+
+  /** The controls screen (issue #27, owner review R37): mouse steering and key bindings. */
+  bindings: {
+    open: 'Controls',
+    title: 'Controls',
+    mouseTitle: 'Mouse steering',
+    mouseToggle: 'Steer with the mouse',
+    mouseHelp:
+      'Move the mouse left or right of the mark at the bottom of the screen: the further from it, the more the wheel turns, up to full lock near the edge. The pedals stay on their keys. A steering key or the gamepad takes the steering back.',
+    keysTitle: 'Keys',
+    keysHelp:
+      'Select a key, then press the new one. A key already used by another action swaps places with it.',
+    actions: {
+      throttle: 'Accelerate',
+      brake: 'Brake',
+      steerLeft: 'Steer left',
+      steerRight: 'Steer right',
+      halfPedal: 'Half pedal (held)',
+    } satisfies Readonly<Record<KeyboardAction, string>>,
+    keyName,
+    none: 'None',
+    /** The accessible name of a key button. */
+    slotLabel: (action: string, n: number, key: string): string =>
+      `${action}, key ${n}: ${key}. Select to change.`,
+    pressKey: 'Press a key... (Esc to cancel)',
+    pressKeyLabel: (action: string, n: number): string =>
+      `${action}, key ${n}: press the new key, or Esc to cancel.`,
+    reserved: (key: string): string =>
+      `${key} cannot drive: it is one of the app's own keys, Tab or a modifier.`,
+    invalid: 'That key cannot be used. Try another one.',
+    onlyKey: (key: string, action: string): string =>
+      `${key} is the only key for ${action}. Give ${action} another key first.`,
+    moved: (key: string, action: string): string => `${key} moved here from ${action}.`,
+    saved: (key: string, action: string): string => `${action} now uses ${key}.`,
+    reset: 'Reset to defaults',
+    resetDone: 'The default keys are back, and mouse steering is off.',
+    gamepad:
+      'Gamepad: left stick steers, right trigger accelerates, left trigger brakes. Gamepad controls cannot be changed yet.',
   },
 
   settings: {
@@ -216,6 +304,8 @@ export const STRINGS = {
 
   drive: {
     canvasLabel: 'The car on the road',
+    /** Tooltip of the mouse steering mark (src/app/session.ts). */
+    mouseCentre: 'Mouse steering: the centre mark is straight ahead, the end marks full lock.',
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
     /**

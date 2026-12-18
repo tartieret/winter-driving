@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appendInput, encodeReplay } from '../coach/replay';
 import type { InputRun, ReplayRecord } from '../coach/replay';
-import { DEFAULT_BINDINGS } from '../input/bindings';
+import { cloneBindings, DEFAULT_BINDINGS, rebindKey } from '../input/bindings';
 import { SCENARIO_FORMAT_VERSION } from '../scenarios/types';
 import { REPLAY_DB_NAME, REPLAY_STORE } from './idb';
 import {
@@ -84,6 +84,7 @@ const custom: Settings = {
     keyboard: { ...DEFAULT_BINDINGS.keyboard, throttle: ['KeyI'], brake: ['KeyK'] },
     gamepad: { steerAxis: 2, throttleButton: 5, brakeButton: 4 },
   },
+  mouseSteering: true,
   audioVolume: 0.3,
   disclaimerAcknowledged: true,
   speedUnit: 'mph',
@@ -99,6 +100,33 @@ describe('settings', () => {
       disclaimerAcknowledged: false,
       bindings: DEFAULT_BINDINGS,
     });
+  });
+
+  it('keeps remapped bindings and mouse steering across a reload, and resets them (#27)', () => {
+    const { local, idb, storage } = setup();
+    const remap = rebindKey(DEFAULT_BINDINGS, 'throttle', 1, 'KeyS');
+    if (!remap.ok) throw new Error('rebind refused');
+    const changed: Settings = {
+      ...storage.loadSettings(),
+      bindings: remap.bindings,
+      mouseSteering: true,
+    };
+    expect(storage.saveSettings(changed)).toEqual({ ok: true });
+    // A reload: a new storage object over the same browser storage.
+    const reloaded = new AppStorage({ localStorage: local, indexedDB: idb.asFactory() });
+    const read = reloaded.loadSettings();
+    expect(read.bindings.keyboard.throttle).toEqual(['ArrowUp', 'KeyS']);
+    expect(read.bindings.keyboard.brake).toEqual(['ArrowDown', 'KeyW']);
+    expect(read.mouseSteering).toBe(true);
+    // Reset to defaults, as the controls screen does: the default bindings, mouse steering off.
+    reloaded.saveSettings({
+      ...read,
+      bindings: cloneBindings(DEFAULT_BINDINGS),
+      mouseSteering: false,
+    });
+    const again = new AppStorage({ localStorage: local, indexedDB: idb.asFactory() });
+    expect(again.loadSettings().bindings).toEqual(DEFAULT_BINDINGS);
+    expect(again.loadSettings().mouseSteering).toBe(false);
   });
 
   it('round-trips through localStorage, across sessions', () => {
@@ -170,6 +198,25 @@ describe('settings', () => {
         },
       },
     ],
+    [
+      'binding key on two actions',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['KeyI'] },
+        },
+      },
+    ],
+    [
+      'binding an app key (R restarts)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['KeyR'] },
+        },
+      },
+    ],
+    ['mouse steering not boolean', { mouseSteering: 1 }],
     [
       'binding index negative',
       {

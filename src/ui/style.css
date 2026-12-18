@@ -564,3 +564,85 @@ body.scene-mode #app {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Controls screen: mouse steering and key bindings (issue #27, owner review R37). */
+.menu-bindings {
+  margin-top: 1rem;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 0.3rem;
+}
+
+.binding-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.binding-row {
+  display: grid;
+  grid-template-columns: 11rem repeat(2, minmax(8rem, max-content));
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.binding-key {
+  padding: 0.4rem 0.8rem;
+  background: rgb(255 255 255 / 12%);
+  border: 1px solid rgb(255 255 255 / 40%);
+  font-weight: 500;
+}
+
+.binding-key.capturing {
+  background: #f2b705;
+  color: #111;
+}
+
+/* The settings screen's Controls button sits on its own line. */
+.menu-button[data-open='controls'] {
+  display: block;
+  margin-top: 1rem;
+}
+
+/*
+ * Mouse steering mark (src/app/session.ts): a strip along the bottom of the view, a tall tick at
+ * the centre (straight ahead) and short ticks where full lock is reached.
+ */
+.mouse-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* Above the camera label (.scene-label) in the bottom-left corner. */
+  bottom: 3rem;
+  height: 1.5rem;
+  /* Dark on snow, with a light edge on a dark road. */
+  border-bottom: 1px solid rgb(20 30 40 / 55%);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 35%);
+  pointer-events: none;
+}
+
+.mouse-mark[hidden] {
+  display: none;
+}
+
+.mouse-mark span {
+  position: absolute;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgb(20 30 40 / 75%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 40%);
+}
+
+.mouse-mark .mouse-mark-centre {
+  height: 1.5rem;
+  width: 3px;
+  background: #f2b705;
+}
+
+.mouse-mark .mouse-mark-lock {
+  height: 0.75rem;
+}
+
+.scene-view.mouse-steering {
+  cursor: crosshair;
+}

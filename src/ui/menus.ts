@@ -1,11 +1,21 @@
 /**
  * The menus of the app shell, as plain HTML over the 3D view: home, drill select, free drive,
  * settings and pause (issue #31; owner review R28), the disclaimer and the desktop-only notice
- * (issue #32; owner review R35). Each builder returns its screen's root and the
+ * (issue #32; owner review R35), and the controls screen (issue #27; owner review R37). Each builder returns its screen's root and the
  * controls the app shell (`src/app/app.ts`) wires; the builders hold no state of their own beyond
  * the form controls. Every text comes from `./strings.ts` (W10).
  */
 
+import {
+  cloneBindings,
+  DEFAULT_BINDINGS,
+  KEY_SLOTS_PER_ACTION,
+  KEYBOARD_ACTIONS,
+  MAX_KEYS_PER_ACTION,
+  rebindKey,
+  type InputBindings,
+  type KeyboardAction,
+} from '../input/bindings';
 import {
   CAMERA_LABELS,
   CAMERA_MODES,
@@ -23,7 +33,7 @@ import { SPEED_UNITS, type SpeedUnit } from './units';
 export const FOV_STEP_DEG = 5;
 
 /** The screens of the app shell, as `data-screen` on `#app` names them. */
-export type MenuId = 'home' | 'drills' | 'freeDrive' | 'settings' | 'pause' | 'about';
+export type MenuId = 'home' | 'drills' | 'freeDrive' | 'settings' | 'controls' | 'pause' | 'about';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -208,6 +218,8 @@ export interface FreeDriveScreen<S extends string> {
   back: HTMLButtonElement;
   /** The surface chosen. */
   surface: () => S;
+  /** Shows the driver's keys (and the mouse, when it steers) in the key list. */
+  setKeys: (bindings: InputBindings, mouseSteering: boolean) => void;
 }
 
 export function buildFreeDrive<S extends string>(
@@ -233,21 +245,36 @@ export function buildFreeDrive<S extends string>(
   start.disabled = true;
   const aids = el('p', 'menu-notes', STRINGS.freeDrive.aids);
   const keys = buildKeyList();
+  keys.set(DEFAULT_BINDINGS, false);
   const back = button(STRINGS.common.back, 'menu-button menu-back');
-  root.append(intro, fieldset, start, aids, keys, back);
+  root.append(intro, fieldset, start, aids, keys.root, back);
   const first = surfaces[0] as S;
   const surface = (): S => (radios.find((r) => r.checked)?.value as S | undefined) ?? first;
-  return { root, start, back, surface };
+  return { root, start, back, surface, setKeys: keys.set };
 }
 
-function buildKeyList(): HTMLElement {
-  const wrap = el('div', 'menu-keys');
-  wrap.append(el('h3', undefined, STRINGS.controls.title));
-  const keys = el('dl');
-  for (const [key, action] of STRINGS.controls.list)
-    keys.append(el('dt', undefined, key), el('dd', undefined, action));
-  wrap.append(keys);
-  return wrap;
+/** The key list of free drive: the driver's bindings, then the app's own keys. */
+function buildKeyList(): {
+  root: HTMLElement;
+  set: (bindings: InputBindings, mouseSteering: boolean) => void;
+} {
+  const root = el('div', 'menu-keys');
+  root.append(el('h3', undefined, STRINGS.controls.title));
+  const list = el('dl');
+  const hint = el('p', 'menu-help', STRINGS.controls.changeHint);
+  root.append(list, hint);
+  const set = (bindings: InputBindings, mouseSteering: boolean): void => {
+    const rows: [string, string][] = KEYBOARD_ACTIONS.map((action) => [
+      STRINGS.controls.keys(bindings.keyboard[action].map(STRINGS.bindings.keyName)),
+      STRINGS.controls.actions[action],
+    ]);
+    if (mouseSteering) rows.push([STRINGS.controls.mouse, STRINGS.controls.mouseAction]);
+    rows.push(...STRINGS.controls.fixed.map(([k, a]): [string, string] => [k, a]));
+    list.replaceChildren(
+      ...rows.flatMap(([k, a]) => [el('dt', undefined, k), el('dd', undefined, a)]),
+    );
+  };
+  return { root, set };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -255,6 +282,8 @@ function buildKeyList(): HTMLElement {
 export interface SettingsScreen {
   root: HTMLElement;
   back: HTMLButtonElement;
+  /** Opens the controls screen (mouse steering and key bindings). */
+  controls: HTMLButtonElement;
   /** Shows the settings' values in the controls. */
   show: (settings: Settings) => void;
   /** Shows a note under the settings (storage unavailable, save failed), or none. */
@@ -334,11 +363,14 @@ export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
     return radio;
   });
 
+  const controls = button(STRINGS.bindings.open);
+  controls.dataset['open'] = 'controls';
+
   const note = el('p', 'menu-status');
   note.setAttribute('role', 'status');
   const data = buildMyData(handlers.clearData);
   const back = button(STRINGS.common.back, 'menu-button menu-back');
-  root.append(quality, fov, units, note, data.root, back);
+  root.append(quality, fov, units, controls, note, data.root, back);
 
   const show = (settings: Settings): void => {
     for (const radio of qualityRadios) radio.checked = radio.value === settings.quality;
@@ -355,7 +387,194 @@ export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
     data.reset();
     show(settings);
   };
-  return { root, back, show: showSettings, setNote, setDataNote: data.setNote };
+  return { root, back, controls, show: showSettings, setNote, setDataNote: data.setNote };
+}
+
+// ---------------------------------------------------------------------------------------------
+
+export interface ControlsScreen {
+  root: HTMLElement;
+  back: HTMLButtonElement;
+  /** Shows the settings' bindings and mouse steering, and cancels a key capture. */
+  show: (settings: Settings) => void;
+  /** Whether a key button is waiting for the new key (the app leaves Esc to it then). */
+  capturing: () => boolean;
+}
+
+/** Callbacks of the controls screen: each fires on a change, with the new value. */
+export interface ControlsHandlers {
+  bindings: (bindings: InputBindings) => void;
+  mouseSteering: (on: boolean) => void;
+  /** Reset to defaults: the default bindings, mouse steering off. */
+  reset: () => void;
+}
+
+/** Where a key capture listens: `window` in the app. */
+export interface CaptureTarget {
+  addEventListener(
+    type: 'keydown',
+    listener: (event: KeyboardEvent) => void,
+    options: { capture: boolean },
+  ): void;
+  removeEventListener(
+    type: 'keydown',
+    listener: (event: KeyboardEvent) => void,
+    options: { capture: boolean },
+  ): void;
+}
+
+/**
+ * The controls screen (spec 7; issue #27, owner review R37): mouse steering on or off, and each
+ * driving action's keys. Selecting a key button waits for the next key press (Esc cancels, as does
+ * leaving the button); `rebindKey` decides what the press does, and the result shows in a status
+ * line. The gamepad's controls are listed, not remappable yet.
+ */
+export function buildControls(
+  handlers: ControlsHandlers,
+  captureTarget: CaptureTarget = window,
+): ControlsScreen {
+  const root = screen('controls', el('h2', undefined, STRINGS.bindings.title));
+  let bindings: InputBindings = DEFAULT_BINDINGS;
+
+  // Mouse steering.
+  const mouse = el('fieldset', 'menu-choice');
+  mouse.append(el('legend', undefined, STRINGS.bindings.mouseTitle));
+  const mouseLabel = el('label');
+  const mouseToggle = el('input');
+  mouseToggle.type = 'checkbox';
+  mouseToggle.name = 'mouse-steering';
+  mouseToggle.addEventListener('change', () => handlers.mouseSteering(mouseToggle.checked));
+  mouseLabel.append(mouseToggle, el('span', undefined, STRINGS.bindings.mouseToggle));
+  mouse.append(mouseLabel, el('p', 'menu-help', STRINGS.bindings.mouseHelp));
+
+  // Keys.
+  const keysSet = el('fieldset', 'menu-bindings');
+  keysSet.append(el('legend', undefined, STRINGS.bindings.keysTitle));
+  keysSet.append(el('p', 'menu-help', STRINGS.bindings.keysHelp));
+  const table = el('div', 'binding-list');
+  keysSet.append(table);
+  const status = el('p', 'menu-status');
+  status.setAttribute('role', 'status');
+  const reset = button(STRINGS.bindings.reset);
+  keysSet.append(status, reset, el('p', 'menu-help', STRINGS.bindings.gamepad));
+
+  const back = button(STRINGS.common.back, 'menu-button menu-back');
+  root.append(mouse, keysSet, back);
+
+  /** The key button waiting for a key, with its action and slot. */
+  let capture: { action: KeyboardAction; slot: number; button: HTMLButtonElement } | null = null;
+
+  const keyName = (code: string | undefined): string =>
+    code === undefined ? STRINGS.bindings.none : STRINGS.bindings.keyName(code);
+
+  const describe = (b: HTMLButtonElement, action: KeyboardAction, slot: number): void => {
+    const name = keyName(bindings.keyboard[action][slot]);
+    b.textContent = name;
+    b.setAttribute(
+      'aria-label',
+      STRINGS.bindings.slotLabel(STRINGS.bindings.actions[action], slot + 1, name),
+    );
+  };
+
+  const onKey = (event: KeyboardEvent): void => {
+    if (!capture) return;
+    // The key is the new binding (or Esc, cancel): nothing else on the page sees it.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    const { action, slot, button: target } = capture;
+    if (event.code === 'Escape') {
+      stopCapture();
+      target.focus();
+      return;
+    }
+    const name = STRINGS.bindings.keyName(event.code);
+    const result = rebindKey(bindings, action, slot, event.code);
+    stopCapture();
+    if (result.ok) {
+      bindings = result.bindings;
+      render();
+      handlers.bindings(bindings);
+      status.textContent =
+        result.movedFrom === null
+          ? STRINGS.bindings.saved(name, STRINGS.bindings.actions[action])
+          : STRINGS.bindings.moved(name, STRINGS.bindings.actions[result.movedFrom]);
+    } else if (result.reason === 'reserved') status.textContent = STRINGS.bindings.reserved(name);
+    else if (result.reason === 'onlyKey' && result.action !== null)
+      status.textContent = STRINGS.bindings.onlyKey(name, STRINGS.bindings.actions[result.action]);
+    else status.textContent = STRINGS.bindings.invalid;
+    table.querySelector<HTMLButtonElement>(slotSelector(action, slot))?.focus();
+  };
+
+  const slotSelector = (action: KeyboardAction, slot: number): string =>
+    `button[data-action="${action}"][data-slot="${slot}"]`;
+
+  function stopCapture(): void {
+    if (!capture) return;
+    const { action, slot, button: b } = capture;
+    capture = null;
+    captureTarget.removeEventListener('keydown', onKey, { capture: true });
+    b.classList.remove('capturing');
+    if (b.isConnected) describe(b, action, slot);
+  }
+
+  function startCapture(action: KeyboardAction, slot: number, b: HTMLButtonElement): void {
+    stopCapture();
+    capture = { action, slot, button: b };
+    b.classList.add('capturing');
+    b.textContent = STRINGS.bindings.pressKey;
+    b.setAttribute(
+      'aria-label',
+      STRINGS.bindings.pressKeyLabel(STRINGS.bindings.actions[action], slot + 1),
+    );
+    status.textContent = '';
+    captureTarget.addEventListener('keydown', onKey, { capture: true });
+  }
+
+  function render(): void {
+    const rows = KEYBOARD_ACTIONS.map((action) => {
+      const row = el('div', 'binding-row');
+      row.dataset['action'] = action;
+      row.append(el('span', 'binding-action', STRINGS.bindings.actions[action]));
+      const count = Math.min(
+        MAX_KEYS_PER_ACTION,
+        Math.max(KEY_SLOTS_PER_ACTION, bindings.keyboard[action].length),
+      );
+      for (let slot = 0; slot < count; slot++) {
+        // Only the first empty slot can take a key (keys stay packed from the first slot).
+        if (slot > bindings.keyboard[action].length) break;
+        const b = button('', 'menu-button binding-key');
+        b.dataset['action'] = action;
+        b.dataset['slot'] = String(slot);
+        describe(b, action, slot);
+        b.addEventListener('click', () => startCapture(action, slot, b));
+        b.addEventListener('blur', () => {
+          if (capture?.button === b) stopCapture();
+        });
+        row.append(b);
+      }
+      return row;
+    });
+    table.replaceChildren(...rows);
+  }
+
+  reset.addEventListener('click', () => {
+    stopCapture();
+    bindings = cloneBindings(DEFAULT_BINDINGS);
+    mouseToggle.checked = false;
+    render();
+    handlers.reset();
+    status.textContent = STRINGS.bindings.resetDone;
+  });
+
+  const show = (settings: Settings): void => {
+    stopCapture();
+    bindings = settings.bindings;
+    mouseToggle.checked = settings.mouseSteering;
+    status.textContent = '';
+    render();
+  };
+  return { root, back, show, capturing: () => capture !== null };
 }
 
 /** "Clear my data" (spec 13), with a confirmation step so one click cannot wipe everything. */
