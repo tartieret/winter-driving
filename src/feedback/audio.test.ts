@@ -246,6 +246,26 @@ describe('CarAudio', () => {
     expect(ctx.calls).toEqual(['suspend', 'resume']);
   });
 
+  it('wakes a context the browser left suspended, only while sound should play', () => {
+    const { audio, contexts } = setup();
+    audio.wake();
+    expect(contexts).toHaveLength(0);
+    audio.unlock();
+    const ctx = contexts[0] as FakeAudioContext;
+    ctx.state = 'suspended';
+    ctx.calls = [];
+    audio.wake();
+    expect(ctx.calls).toEqual([]);
+    audio.setActive(true);
+    // The browser refused that resume (no gesture): still suspended.
+    ctx.state = 'suspended';
+    ctx.calls = [];
+    audio.wake();
+    expect(ctx.calls).toEqual(['resume']);
+    audio.wake();
+    expect(ctx.calls).toEqual(['resume']);
+  });
+
   it('silences without suspending while the car waits on the road', () => {
     const { audio, contexts } = setup();
     audio.unlock();

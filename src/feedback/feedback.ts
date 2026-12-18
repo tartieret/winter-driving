@@ -38,6 +38,11 @@ export class CarFeedback {
     this.audio.unlock();
   }
 
+  /** Resumes audio the browser left suspended while driving; call from key and pointer presses. */
+  wake(): void {
+    this.audio.wake();
+  }
+
   applySettings(settings: FeedbackSettings): void {
     this.audio.setVolume(settings.audioVolume, settings.audioMuted);
     this.rumbleOn = settings.rumble;

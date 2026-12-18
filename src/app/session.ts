@@ -185,6 +185,11 @@ export class DriveSession {
 
     this.applySettings(settings);
     window.addEventListener('resize', this.resize);
+    // A resume by Esc is no user gesture for some browsers (Safari), which then keep the audio
+    // suspended: the next key or pointer press while driving (a gesture) wakes it.
+    const wake = (): void => this.feedback.wake();
+    window.addEventListener('keydown', wake, true);
+    window.addEventListener('pointerdown', wake, true);
     this.showCamera();
   }
 

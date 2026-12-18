@@ -244,8 +244,8 @@ the checks under `Unreleased`, then rename that heading to the release version.
   60 km/h with ABS: the clicks and buzz should be clearly audible and stop when the car stops.
   Take a curve too fast: the tire scrub should rise as the HUD grip bars go amber and red, and
   sound like a squeal on the dry strip of the training area and a hiss on snow. Esc must silence
-  everything at once, Resume must bring it back (check Safari especially, where resuming after a
-  pause by the Esc key may stay silent until a click), and Mute and the volume slider in Settings
+  everything at once, Resume must bring it back (check Safari especially: resuming from the pause
+  menu with the Esc key may stay silent until the next key press, which should bring it back), and Mute and the volume slider in Settings
   must take effect while paused and after a reload. With an Xbox and a PlayStation pad in Chrome
   and Edge: the pad rumbles under ABS braking (strongest on each pedal pulse) and with wheelspin
   when accelerating hard from rest on packed snow (brief while TCS works), stops at once on Esc or

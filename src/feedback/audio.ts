@@ -184,6 +184,16 @@ export class CarAudio {
     if (this.active) void this.resumeContext();
   }
 
+  /**
+   * Resumes a context the browser left suspended while sound should play (Safari refuses a resume
+   * outside a gesture, and Esc is not one): the app calls this from every key press and pointer
+   * press. Creates nothing: before `unlock`, it does nothing.
+   */
+  wake(): void {
+    const ctx = this.graph?.ctx;
+    if (ctx && this.active && ctx.state !== 'running') void this.resumeContext();
+  }
+
   /** Master volume (0..1) and mute, from the settings. */
   setVolume(volume: number, muted: boolean): void {
     this.volume = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0;
