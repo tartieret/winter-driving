@@ -83,6 +83,10 @@ export interface Settings {
   bindings: InputBindings;
   /** Master audio volume, 0 (silent) to 1 (full). */
   audioVolume: number;
+  /** Sound muted (the volume is kept for when it is switched back on). */
+  audioMuted: boolean;
+  /** Gamepad rumble on (where the browser and the pad support it). */
+  rumble: boolean;
   /** Whether the driver has acknowledged the first-launch disclaimer (spec 13). */
   disclaimerAcknowledged: boolean;
   /** Unit of the speed readouts (`src/ui/units.ts`); the physics stays in m/s. */
@@ -99,6 +103,8 @@ export function defaultSettings(): Settings {
     fieldOfViewDeg: {},
     bindings: cloneBindings(DEFAULT_BINDINGS),
     audioVolume: DEFAULT_AUDIO_VOLUME,
+    audioMuted: false,
+    rumble: true,
     disclaimerAcknowledged: false,
     speedUnit: DEFAULT_SPEED_UNIT,
   };
@@ -267,6 +273,8 @@ export function parseSettings(value: unknown): Settings {
   const bindings = parseBindings(value.bindings);
   if (bindings) settings.bindings = bindings;
   if (isUnitInterval(value.audioVolume)) settings.audioVolume = value.audioVolume;
+  if (typeof value.audioMuted === 'boolean') settings.audioMuted = value.audioMuted;
+  if (typeof value.rumble === 'boolean') settings.rumble = value.rumble;
   if (typeof value.disclaimerAcknowledged === 'boolean')
     settings.disclaimerAcknowledged = value.disclaimerAcknowledged;
   const speedUnit = parseSpeedUnit(value.speedUnit);
@@ -282,6 +290,8 @@ function isValidSettings(s: Settings): boolean {
     parseFieldOfView(s.fieldOfViewDeg) !== undefined &&
     parseBindings(s.bindings) !== undefined &&
     isUnitInterval(s.audioVolume) &&
+    typeof s.audioMuted === 'boolean' &&
+    typeof s.rumble === 'boolean' &&
     typeof s.disclaimerAcknowledged === 'boolean' &&
     parseSpeedUnit(s.speedUnit) === s.speedUnit
   );

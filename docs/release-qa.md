@@ -237,3 +237,19 @@ the checks under `Unreleased`, then rename that heading to the release version.
   the defaults and no best score; a lower score finished in one tab must not replace a higher best
   set in the other.
   Why: the tests use in-memory stand-ins for `localStorage` and IndexedDB, not real browsers.
+
+- **Sound and rumble (#34, R36).** With headphones and with laptop speakers, in Chrome, Firefox
+  and Safari: nothing plays on the home screen; pressing Start in free drive starts the engine
+  note, which rises with speed and drops on each upshift. On packed snow, brake hard from about
+  60 km/h with ABS: the clicks and buzz should be clearly audible and stop when the car stops.
+  Take a curve too fast: the tire scrub should rise as the HUD grip bars go amber and red, and
+  sound like a squeal on the dry strip of the training area and a hiss on snow. Esc must silence
+  everything at once, Resume must bring it back (check Safari especially, where resuming after a
+  pause by the Esc key may stay silent until a click), and Mute and the volume slider in Settings
+  must take effect while paused and after a reload. With an Xbox and a PlayStation pad in Chrome
+  and Edge: the pad rumbles under ABS braking (strongest on each pedal pulse) and with wheelspin
+  when accelerating hard from rest on packed snow (brief while TCS works), stops at once on Esc or
+  when the car stops, and never rumbles with "Gamepad rumble" off. Note whether the mix (engine
+  under scrub and ABS) and the loudness feel right. Why: the tests check the mappings, that no
+  audio starts before a gesture and that settings persist; they cannot hear the sound or feel a
+  pad.

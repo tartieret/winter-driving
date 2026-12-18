@@ -85,6 +85,8 @@ const custom: Settings = {
     gamepad: { steerAxis: 2, throttleButton: 5, brakeButton: 4 },
   },
   audioVolume: 0.3,
+  audioMuted: true,
+  rumble: false,
   disclaimerAcknowledged: true,
   speedUnit: 'mph',
 };
@@ -96,6 +98,8 @@ describe('settings', () => {
     expect(storage.loadSettings()).toMatchObject({
       quality: 'medium',
       audioVolume: DEFAULT_AUDIO_VOLUME,
+      audioMuted: false,
+      rumble: true,
       disclaimerAcknowledged: false,
       bindings: DEFAULT_BINDINGS,
     });
@@ -146,6 +150,8 @@ describe('settings', () => {
     ['quality', { quality: 7 }],
     ['volume below 0', { audioVolume: -0.1 }],
     ['volume not finite', { audioVolume: null }],
+    ['mute not boolean', { audioMuted: 1 }],
+    ['rumble not boolean', { rumble: 'on' }],
     ['disclaimer not boolean', { disclaimerAcknowledged: 'yes' }],
     ['speed unit unknown', { speedUnit: 'knots' }],
     ['field of view out of range', { fieldOfViewDeg: { driver: 500 } }],

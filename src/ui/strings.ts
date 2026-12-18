@@ -71,7 +71,7 @@ export const STRINGS = {
     settings: 'Settings',
     about: 'About and safety',
     notYet:
-      'Not in yet: coaching messages, replays, scores, sound and reverse. A gamepad works if one is connected (left stick, triggers).',
+      'Not in yet: coaching messages, replays, scores and reverse. A gamepad works if one is connected (left stick, triggers).',
   },
 
   drills: {
@@ -146,6 +146,20 @@ export const STRINGS = {
     sessionOnly:
       'This browser does not keep data for this site: your settings last until you close the page.',
     saveFailed: 'Your settings could not be saved; they last until you close the page.',
+  },
+
+  /**
+   * Sound and rumble settings (spec 9; issue #34, owner review R36): a section of the settings
+   * screen.
+   */
+  sound: {
+    title: 'Sound and rumble',
+    help: 'Tire scrub, ABS chatter and the engine note follow what the car does. Sound starts when you start driving.',
+    mute: 'Mute sound',
+    volume: (pct: number): string => `Volume: ${pct}%`,
+    rumble: 'Gamepad rumble',
+    rumbleHelp:
+      'The gamepad rumbles while the ABS works and when a driven wheel spins, if your browser and gamepad support it.',
   },
 
   /**

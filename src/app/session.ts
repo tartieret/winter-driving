@@ -22,8 +22,14 @@
  *
  * The view keeps drawing behind the menus, so the road shows through them. Input is sampled and
  * posted only while a run goes: the input layer never acts on the car otherwise (Product Rule 2).
+ *
+ * Sound and rumble (src/feedback/, issue #34) follow every snapshot while a run goes on the road,
+ * and fall silent in the menus, paused and after a run ends. The audio context is created by the
+ * first `drive`, `restart` or `resume`, which the app calls only from a click or a key press, so
+ * nothing plays before a user gesture.
  */
 
+import { CarFeedback } from '../feedback/feedback';
 import { DEFAULT_BINDINGS } from '../input/bindings';
 import { InputController, type InputSample } from '../input/controller';
 import { browserGetGamepads } from '../input/gamepad';
@@ -111,6 +117,7 @@ export class DriveSession {
   private readonly rig: CameraRig;
   private readonly keyboard: KeyboardTracker;
   private readonly controller: InputController;
+  private readonly feedback = new CarFeedback({ getGamepads: browserGetGamepads() });
   private readonly buffer = new SnapshotBuffer();
   private worker: Worker | null = null;
   private world: ScenarioWorld | null = null;
@@ -222,11 +229,13 @@ export class DriveSession {
     for (const mode of CAMERA_MODES)
       this.rig.setFovFor(mode, settings.fieldOfViewDeg[mode] ?? DEFAULT_FOV_DEG[mode]);
     this.hud.setSpeedUnit(settings.speedUnit);
+    this.feedback.applySettings(settings);
     this.resize();
   }
 
-  /** Loads `scenario` and starts driving it. */
+  /** Loads `scenario` and starts driving it. Call from a click or key press (audio starts). */
   drive(scenario: Scenario): void {
+    this.feedback.unlock();
     this.cancelReset();
     this.showWorld(scenario);
     this.scenario = scenario;
@@ -251,6 +260,7 @@ export class DriveSession {
 
   /** Back to the start of the loaded scenario, and drives again at once. */
   restart(): void {
+    this.feedback.unlock();
     this.cancelReset();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
     this.send({ type: 'start', v: PROTOCOL_VERSION });
@@ -274,6 +284,7 @@ export class DriveSession {
   /** Restarts the simulation clock after `pause`; does nothing once the run has ended. */
   resume(): void {
     if (this.ended) return;
+    this.feedback.unlock();
     this.controller.reset();
     if (this.awaitingStart) {
       this.awaitingStart = false;
@@ -291,6 +302,7 @@ export class DriveSession {
     this.hud.root.hidden = !onRoad;
     this.cameraLabel.hidden = !onRoad;
     this.notice.hidden = !(onRoad && (this.ended || this.resetTimer !== null));
+    this.syncFeedback();
   }
 
   cycleCamera(): void {
@@ -304,6 +316,12 @@ export class DriveSession {
       this.ended = false;
       this.notice.hidden = true;
     }
+    this.syncFeedback();
+  }
+
+  /** Sound and rumble on while a run goes on the road, off otherwise. */
+  private syncFeedback(): void {
+    this.feedback.setActive(this.running && this.onRoad && !this.failed);
   }
 
   private showCamera(): void {
@@ -319,6 +337,7 @@ export class DriveSession {
     this.buffer.startRun(this.runId);
     this.rig.snap();
     this.controller.reset();
+    this.feedback.newRun();
     this.hud.setRunningSlow(false);
     this.hud.reset();
     // Knocked-away cones come back with a new run (owner-review R22).
@@ -344,6 +363,7 @@ export class DriveSession {
     if (this.failed) return;
     this.failed = true;
     this.running = false;
+    this.syncFeedback();
     console.error(`Winter Driving: ${detail}`);
     this.events.onError(reason);
   }
@@ -354,7 +374,10 @@ export class DriveSession {
         // Every snapshot of the run feeds the aid lights, not only those a frame displays.
         if (!this.buffer.pushMessage(message, performance.now() / 1000)) return;
         const newest = this.buffer.newest;
-        if (newest) this.hud.recordSnapshot(newest);
+        if (newest) {
+          this.hud.recordSnapshot(newest);
+          this.feedback.recordSnapshot(newest, performance.now());
+        }
         return;
       }
       case 'runningSlow':
@@ -367,6 +390,7 @@ export class DriveSession {
           return;
         }
         this.running = false;
+        this.syncFeedback();
         this.ended = true;
         this.notice.textContent = STRINGS.drive.recordingLimit;
         this.notice.hidden = false;
@@ -393,6 +417,7 @@ export class DriveSession {
   private beginReset(endReason: string): void {
     const scenario = this.scenario as Scenario;
     this.running = false;
+    this.syncFeedback();
     const reason: ResetReason =
       endReason === 'leftRoad' || endReason === 'collision' ? endReason : 'endOfRoad';
     const aids = this.lastInput?.message.input.aids ?? scenario.start.aids;
