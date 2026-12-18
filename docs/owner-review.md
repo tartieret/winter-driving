@@ -706,6 +706,37 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** the app shell (#31) replaces `startPreview` in `src/main.ts`; delete `src/app/preview*`
   and `tests/e2e/preview.spec.ts`.
 
+### R20. Coach events: thresholds and how the spec's definitions are read
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #45
+
+- **Decided:** the five events of spec 8.2 use the spec's figures (front axle friction use 0.95 and
+  a yaw rate 20 % short of the target; body slip 4° and growing; recovery under 2° with both axles
+  under 0.9; overcorrection within 3 s; pumping within 2 s), plus these values the spec does not
+  set:
+  - a front-wheel skid needs a yaw rate target of at least 0.05 rad/s (about 3°/s), so a
+    straight-line stop on locked wheels is not a skid; no skid starts under 3 m/s;
+  - a rear-wheel skid needs the car moving forward ("growing" means larger than at the previous
+    60 Hz snapshot);
+  - a reaction is the first change after onset of more than 0.02 of steering travel (about 10° of
+    steering wheel) or 0.1 of a pedal, compared with the input held at onset; by default it is
+    correct when nothing moved the wrong way (no pedal pressed harder, no steering toward the
+    skid), and a drill may give its own rule (spec 8.4);
+  - a skid that swings to the other side without passing the recovery thresholds (a fishtail)
+    counts as an overcorrection with 0 s since recovery;
+  - pumping is the brake released (pedal at or under 0.1) and reapplied (at or over 0.3) at least
+    twice within 2 s, with ABS switched on and active within the last 2 s, above 3 m/s; one event
+    per two reapplications. Pumping with ABS off is not flagged (it is the technique without ABS).
+- **Alternatives:** recovery required before any overcorrection, as the spec reads literally
+  (misses the most common overcorrection, the fishtail, where the axles stay saturated as the tail
+  swings across); a reaction threshold of 0.01 of steering (too close to keyboard ramp noise);
+  counting reapplications at any brake pressure (a driver modulating gently would read as pumping).
+- **Why:** each value keeps a quiet drive, a straight ABS stop and a press-and-hold free of events,
+  and finds the model's own skids (tests in `tests/validation/coachEvents.test.ts`).
+- **Where:** `src/coach/events.ts` (`COACH_EVENT_THRESHOLDS`, `classifyReaction`).
+- **To reverse:** change the constants or the rule there; `src/coach/events.test.ts` checks each
+  threshold with a positive and a negative case.
+
 ## Blocked
 
 ### B1. Hosting for the public site
