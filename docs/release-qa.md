@@ -24,6 +24,13 @@ the checks under `Unreleased`, then rename that heading to the release version.
   Why: the tests check the sine with dwell and a lift-off run; whether ESC feels like a production
   system and never surprises a driver in normal driving needs a person.
 
+- **Collisions (#19, once a drill or the free drive has objects).** Drive into a stopped car at
+  about 50 km/h, graze a guard rail at a shallow angle at 80 km/h, and clip a cone. The car should
+  stop at the stopped car and roll back a little, slide along the rail and keep most of its speed,
+  and lose almost no speed on the cone; it should never pass through an object or jitter against
+  it while resting on it. Why: the tests check the numbers, not whether the response looks
+  believable on screen.
+
 - **Drivable preview (#91).** On a laptop in Chrome, Firefox and Safari, open `/`
   (on a build: `npm run build && npm run preview`), press Start on packed snow, then on a dry road.
   Drive a full lap with the keyboard and, if available, a gamepad: the car should accelerate,

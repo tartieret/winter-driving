@@ -11,6 +11,7 @@ import {
   createDriverAids,
   PhysicsLoop,
   RECORD_LIMIT_REASON,
+  timeLimitMonitor,
   type LoopWorld,
   type PhysicsLoopOptions,
 } from './loop';
@@ -18,6 +19,7 @@ import { placeVehicle, vehicleStartOnRoad } from './placement';
 import { isWorkerToMainMessage, PROTOCOL_VERSION, type WorkerToMainMessage } from './protocol';
 import { snapshotCount } from './recorder';
 import { decodeVehicleState, encodeVehicleState } from './stateCodec';
+import type { CollisionEvent } from './world/carCollisions';
 import { createRapierWorld } from './world/rapierWorld';
 
 interface Posted {
@@ -315,6 +317,63 @@ describe('PhysicsLoop: runs and replays', () => {
     }
     world.free();
     expect(compared).toBe(record.snapshots.length - 1);
+  });
+
+  it("resolves the body's collisions each step and passes their events to the run monitor", async () => {
+    // A stopped car across the start lane, 20 m ahead of a car starting at 50 km/h.
+    const scenario = scenarioWith((s) => {
+      s.run.timeLimit = 3;
+      s.start.speed = 50 / 3.6;
+      s.objects = [
+        {
+          kind: 'stoppedCar',
+          road: 'main',
+          station: 30,
+          offset: 1.75,
+          relativeHeading: Math.PI / 2,
+        },
+      ];
+    });
+    const events: CollisionEvent[] = [];
+    const h = await loaded(scenario, {
+      createRunMonitor: (sc: Scenario) => ({
+        check: timeLimitMonitor(sc).check,
+        collision: (e: CollisionEvent) => events.push(e),
+      }),
+    });
+    await h.send('start');
+    h.run(3100);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ object: 'stoppedCar', objectIndex: 0 });
+    const record = replayOf(h);
+
+    // The record re-simulates bit for bit with the same collision step after each vehicle step.
+    const world = await createRapierWorld(scenario);
+    const vehicle = placeVehicle(
+      SEDAN,
+      scenario.start,
+      world.geometries,
+      world.ground,
+      createDriverAids(),
+    );
+    world.collisions.reset(vehicle);
+    const again: CollisionEvent[] = [];
+    const bySteps = new Map(record.snapshots.map((s) => [s.step, s]));
+    for (let k = 1; k <= record.end.step; k++) {
+      stepVehicle(
+        vehicle,
+        inputAtStep(record.inputs, k) as DriverInput,
+        VEHICLE_STEP,
+        world.ground,
+      );
+      world.collisions.resolve(vehicle, (e) => again.push(e));
+      const recorded = bySteps.get(k);
+      if (recorded) expect(decodeVehicleState(encodeVehicleState(vehicle.state))).toEqual(recorded);
+    }
+    world.free();
+    expect(again).toEqual(events);
+    // The car stopped short of the stopped car and bounced back.
+    expect(vehicle.state.velocity.x).toBeLessThan(0.5);
   });
 
   it('gives the same record for the same inputs and timing', async () => {

@@ -10,7 +10,10 @@
  * Each step, in order:
  * 1. Record the applied input (the latest `input`, quantised as the replay stores it, so the
  *    recorded input is exactly the one the physics used: src/coach/replay.ts).
- * 2. `stepVehicle` with that input, `VEHICLE_STEP` and the Rapier ground.
+ * 2. `stepVehicle` with that input, `VEHICLE_STEP` and the Rapier ground, then the body's contacts
+ *    with the scenario's objects (`BodyCollisions`, ./world/carCollisions.ts: impulses in the
+ *    vehicle model, spec 6.3). Each object the body starts touching goes to the run monitor as a
+ *    `CollisionEvent`.
  * 3. Ask the run monitor whether the run is over (time limit for now; the scenario runtime, #35,
  *    adds the other end conditions), and end it at `MAX_RECORDED_STEPS`.
  * 4. On a snapshot step (60 Hz of simulation time, and the last step): encode the state, check
@@ -52,6 +55,7 @@ import {
 } from './recorder';
 import { STATE_SLOT_COUNT } from './stateCodec';
 import { StepClock } from './stepClock';
+import type { BodyCollisions, CollisionEvent } from './world/carCollisions';
 import { createRapierWorld, loadRapier } from './world/rapierWorld';
 
 /**
@@ -63,6 +67,8 @@ export const createDriverAids = (): DriverAids => createAidsComposite(SEDAN);
 export interface LoopWorld {
   readonly ground: GroundQuery;
   readonly geometries: readonly RoadGeometry[];
+  /** The car body's collisions with the objects (none: the body meets nothing). */
+  readonly collisions?: BodyCollisions;
   free(): void;
 }
 
@@ -70,6 +76,11 @@ export interface LoopWorld {
 export interface RunMonitor {
   /** The end reason (`RunEndMessage.reason`), or null while the run goes on. */
   check(state: Readonly<VehicleState>): string | null;
+  /**
+   * The car's body started touching an object during the step about to be checked (spec 6.3). The
+   * scenario runtime (#35) ends a drill on it; `state.collision` tells the same per step.
+   */
+  collision?(event: CollisionEvent): void;
 }
 
 /**
@@ -134,6 +145,9 @@ export class PhysicsLoop {
   });
   private reportedSlow = false;
   private readonly slots = new Float64Array(STATE_SLOT_COUNT);
+  private readonly onCollision = (event: CollisionEvent): void => {
+    this.monitor?.collision?.(event);
+  };
 
   constructor(options: PhysicsLoopOptions) {
     this.options = options;
@@ -287,6 +301,7 @@ export class PhysicsLoop {
       world.ground,
       (this.options.createAids ?? createDriverAids)(),
     );
+    world.collisions?.reset(this.vehicle);
     this.monitor = (this.options.createRunMonitor ?? timeLimitMonitor)(scenario);
     this.phaseValue = 'waiting';
     this.postSnapshot(this.encodeState(this.vehicle.state));
@@ -329,7 +344,9 @@ export class PhysicsLoop {
     const recorder = this.recorder as ReplayRecorder;
     const input = this.applied;
     recorder.recordInput(input);
-    const state = stepVehicle(vehicle, input, VEHICLE_STEP, (this.world as LoopWorld).ground);
+    const world = this.world as LoopWorld;
+    const state = stepVehicle(vehicle, input, VEHICLE_STEP, world.ground);
+    world.collisions?.resolve(vehicle, this.onCollision);
     const reason =
       (this.monitor as RunMonitor).check(state) ??
       (state.step >= (this.options.maxRecordedSteps ?? MAX_RECORDED_STEPS)
