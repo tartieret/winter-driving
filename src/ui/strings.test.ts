@@ -7,7 +7,9 @@ import { STRINGS } from './strings';
  * W10: every user-facing string lives in `src/ui/strings.ts`. This scans the UI modules
  * (`src/ui/`, `src/app/`) for literal text written into the page: a string or template literal
  * with a letter in it (outside `${...}`) passed to a DOM text sink. Class names, ids and data
- * attributes are not sinks, so they may stay literal.
+ * attributes are not sinks, so they may stay literal. Text can also reach the page indirectly,
+ * through the app's error path (`fail(...)`, `onError(...)`): there a literal must be a key into
+ * `strings.ts` (an identifier such as `'workerCrashed'`), never a sentence.
  */
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -28,6 +30,12 @@ const SINKS: readonly RegExp[] = [
   /\b(?:alert|confirm|prompt)\(\s*/g,
   /new Option\(\s*/g,
 ];
+
+/** Calls whose first argument becomes page text through the error path; a literal there is a key. */
+const KEYED_SINKS: readonly RegExp[] = [/\b(?:fail|onError)\(\s*/g];
+
+/** A literal that names a key (`workerCrashed`), not text. */
+const KEY = /^[A-Za-z][A-Za-z0-9]*$/;
 
 /** Reads the string or template literal at `index`, or null if none starts there. */
 function literalAt(source: string, index: number): string | null {
@@ -63,16 +71,20 @@ function literalAt(source: string, index: number): string | null {
 /** Literal user-facing text written into the DOM in `source`, with line numbers. */
 function findLiteralText(source: string): { line: number; text: string }[] {
   const found: { line: number; text: string }[] = [];
-  for (const sink of SINKS) {
-    sink.lastIndex = 0;
-    for (let m = sink.exec(source); m; m = sink.exec(source)) {
-      const at = m.index + m[0].length;
-      const text = literalAt(source, at);
-      if (text !== null && /[A-Za-z]/.test(text)) {
+  const scan = (sinks: readonly RegExp[], allowKeys: boolean): void => {
+    for (const sink of sinks) {
+      sink.lastIndex = 0;
+      for (let m = sink.exec(source); m; m = sink.exec(source)) {
+        const at = m.index + m[0].length;
+        const text = literalAt(source, at);
+        if (text === null || !/[A-Za-z]/.test(text)) continue;
+        if (allowKeys && KEY.test(text)) continue;
         found.push({ line: source.slice(0, at).split('\n').length, text });
       }
     }
-  }
+  };
+  scan(SINKS, false);
+  scan(KEYED_SINKS, true);
   return found;
 }
 
@@ -102,12 +114,16 @@ describe('user-facing strings (W10)', () => {
       'button.setAttribute(\'aria-label\', "Close");',
       "el('p', 'menu-notes', 'Hello');",
       "label.append(radio, ' Packed snow');",
+      "this.fail('the physics worker failed');",
+      'events.onError(`worker: ${code}`);',
       // Not user-facing text: these pass.
       "node.className = 'menu-button';",
       'node.textContent = STRINGS.home.drills;',
       'node.textContent = `${value}`;',
       "el('div', 'menu-boot');",
       "node.dataset['screen'] = 'home';",
+      "this.fail('workerCrashed', 'console-only detail');",
+      'onError(reason);',
     ].join('\n');
     expect(findLiteralText(sample).map((f) => f.text)).toEqual([
       'Start',
@@ -115,6 +131,8 @@ describe('user-facing strings (W10)', () => {
       'Close',
       'Hello',
       ' Packed snow',
+      'the physics worker failed',
+      'worker: ',
     ]);
   });
 
@@ -131,13 +149,14 @@ describe('user-facing strings (W10)', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('has text for every planned drill, camera, quality and unit', () => {
+  it('has text for every planned drill, camera, quality, unit and error', () => {
     expect(Object.values(STRINGS.drills.planned)).toHaveLength(7);
     for (const text of [
       ...Object.values(STRINGS.drills.planned),
       ...Object.values(STRINGS.cameras),
       ...Object.values(STRINGS.settings.qualities),
       ...Object.values(STRINGS.settings.unitNames),
+      ...Object.values(STRINGS.common.errors),
     ])
       expect(text.trim()).not.toBe('');
   });

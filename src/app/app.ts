@@ -3,7 +3,8 @@
  * runs the screens (owner review R28):
  *
  * - **home**: title, honest framing, start-up progress, buttons to free drive, drills, settings;
- * - **drills**: drills 1 to 7, each playable once registered (`./drills.ts`), else "coming soon";
+ * - **drills**: drills 1 to 7, each playable once in the drill registry (`src/scenarios/drills.ts`,
+ *   listed through `./drills.ts`), else "coming soon";
  * - **freeDrive**: surface choice, Start, the key list;
  * - **settings**: quality preset, field of view per camera, speed unit, stored through
  *   `src/ui/storage.ts` and applied at once;
@@ -25,7 +26,8 @@ import {
   type MenuId,
 } from '../ui/menus';
 import { STRINGS } from '../ui/strings';
-import { drillRegistry, type DrillRegistry } from './drills';
+import { DRILLS, type DrillRegistry } from '../scenarios/drills';
+import { drillSlots } from './drills';
 import { PREVIEW_SURFACE_LABELS, PREVIEW_SURFACES, previewScenario } from './previewScenario';
 import { DriveSession, NoWebglError } from './session';
 
@@ -34,6 +36,13 @@ export type Screen = MenuId | 'driving' | 'ended' | 'error' | 'no-webgl';
 /** Screens shown over the road with the HUD. */
 const ON_ROAD: ReadonlySet<Screen> = new Set<Screen>(['driving', 'ended']);
 
+/** What a menu focuses when it opens: its first enabled button, unless listed here. */
+const FIRST_BUTTON = 'button:not([disabled])';
+const FIRST_CONTROL: Partial<Record<MenuId, string>> = {
+  // The checked quality preset (the first field), not Back at the bottom.
+  settings: 'input[type="radio"]:checked, input:not([type="radio"]), select',
+};
+
 export interface AppOptions {
   storage?: AppStorage;
   drills?: DrillRegistry;
@@ -41,14 +50,14 @@ export interface AppOptions {
 
 export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   const storage = options.storage ?? createAppStorage();
-  const drills = options.drills ?? drillRegistry;
+  const drills = options.drills ?? DRILLS;
   let settings: Settings = storage.loadSettings();
   document.body.classList.add('scene-mode');
 
   // Menus.
   const layer = el('div', 'menu-layer');
   const home = buildHome();
-  const drillRows = drills.slots().map((s) => ({
+  const drillRows = drillSlots(drills).map((s) => ({
     number: s.number,
     id: s.id,
     title: s.title,
@@ -97,8 +106,9 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
     if (session) host.dataset['camera'] = session.cameraMode;
     const menu = menus[next as MenuId] as HTMLElement | undefined;
     if (menu) {
-      // Focus the first enabled button, so the menus work from the keyboard.
-      menu.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+      // Focus the first control (settings) or the first enabled button, so the menus work from
+      // the keyboard.
+      menu.querySelector<HTMLElement>(FIRST_CONTROL[next as MenuId] ?? FIRST_BUTTON)?.focus();
     } else if (document.activeElement instanceof HTMLElement) {
       // Leave the focus on the page, not on a hidden button.
       document.activeElement.blur();
@@ -150,7 +160,7 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
     start.addEventListener('click', () => {
       const drill = drills.get(id);
       if (!session || !ready || !drill) return;
-      session.drive(drill.scenario());
+      session.drive(drill.scenario);
       show('driving');
     });
   }
@@ -207,7 +217,7 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
     session = new DriveSession(
       {
         onRunEnd: () => show('ended'),
-        onError: (detail) => fail(STRINGS.common.error(detail), 'error'),
+        onError: (reason) => fail(STRINGS.common.errors[reason], 'error'),
       },
       settings,
     );

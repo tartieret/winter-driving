@@ -242,6 +242,7 @@ body.scene-mode #app {
 
 .hud-gear {
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .hud-light {

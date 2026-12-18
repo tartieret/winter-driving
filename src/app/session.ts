@@ -42,7 +42,7 @@ import {
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from '../render/sedan';
 import type { Scenario } from '../scenarios/types';
 import type { Settings } from '../ui/storage';
-import { STRINGS } from '../ui/strings';
+import { STRINGS, type ErrorReason } from '../ui/strings';
 import {
   isWorkerToMainMessage,
   PROTOCOL_VERSION,
@@ -56,8 +56,11 @@ import type { WebGLRenderer } from 'three';
 export interface SessionEvents {
   /** The run reached its end (today only the worker's recording limit, in free drive). */
   onRunEnd: () => void;
-  /** Something failed; `detail` is developer-facing and goes into the error text. */
-  onError: (detail: string) => void;
+  /**
+   * Something failed. The app shows the reason's text from src/ui/strings.ts; the technical detail
+   * went to the console only (W10).
+   */
+  onError: (reason: ErrorReason) => void;
 }
 
 /** The camera a new session starts with (R19: chase, as in the preview the owner drove). */
@@ -159,13 +162,14 @@ export class DriveSession {
       this.worker = worker;
       worker.onmessage = (event: MessageEvent<unknown>) => {
         if (!isWorkerToMainMessage(event.data)) {
-          this.fail('unexpected message from the physics worker');
+          this.fail('workerMessage', 'unexpected message from the physics worker');
           return;
         }
         if (event.data.type === 'ready') resolve();
         else this.onMessage(event.data);
       };
-      worker.onerror = (event) => this.fail(event.message || 'the physics worker failed to start');
+      worker.onerror = (event) =>
+        this.fail('workerCrashed', event.message || 'the physics worker failed');
       this.send({ type: 'init', v: PROTOCOL_VERSION, timeOriginMs: performance.timeOrigin });
     });
   }
@@ -269,12 +273,13 @@ export class DriveSession {
     this.worldScenarioId = scenario.id;
   }
 
-  private fail(detail: string): void {
+  /** Stops the session; `detail` is developer-facing and goes to the console only. */
+  private fail(reason: ErrorReason, detail: string): void {
     if (this.failed) return;
     this.failed = true;
     this.running = false;
     console.error(`Winter Driving: ${detail}`);
-    this.events.onError(detail);
+    this.events.onError(reason);
   }
 
   private onMessage(message: WorkerToMainMessage): void {
@@ -294,7 +299,7 @@ export class DriveSession {
         this.events.onRunEnd();
         return;
       case 'error':
-        this.fail(`${message.code}: ${message.message}`);
+        this.fail('workerError', `${message.code}: ${message.message}`);
         return;
       default:
         // ready, runEvent and replay: not used by the shell yet (coach, #45 and #46).

@@ -1,36 +1,47 @@
 import { describe, expect, it } from 'vitest';
+import { createDrillRegistry, DRILLS } from '../scenarios/drills';
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { isScenarioId } from '../scenarios/validate';
-import { DrillRegistry, PLANNED_DRILLS } from './drills';
+import { STRINGS } from '../ui/strings';
+import { drillSlots, PLANNED_DRILLS } from './drills';
 
-describe('drill registry', () => {
+const withId = (id: string): typeof tinyScenario => ({ ...structuredClone(tinyScenario), id });
+
+describe('drill list', () => {
   it('lists drills 1 to 7 as coming soon while none is registered', () => {
-    const slots = new DrillRegistry().slots();
+    const slots = drillSlots(createDrillRegistry([]));
     expect(slots.map((s) => s.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(slots.map((s) => s.title)).toEqual(Object.values(STRINGS.drills.planned));
     expect(slots.every((s) => s.drill === undefined)).toBe(true);
   });
 
-  it('gives every planned drill a valid scenario id', () => {
+  it('gives every planned drill a valid scenario id and its own title', () => {
     for (const p of PLANNED_DRILLS) expect(isScenarioId(p.id), p.id).toBe(true);
     expect(new Set(PLANNED_DRILLS.map((p) => p.id)).size).toBe(PLANNED_DRILLS.length);
+    expect(new Set(PLANNED_DRILLS.map((p) => p.titleKey)).size).toBe(PLANNED_DRILLS.length);
   });
 
   it('makes a planned drill playable once registered, in its place', () => {
-    const registry = new DrillRegistry();
     const id = PLANNED_DRILLS[1]?.id as string;
-    registry.register({ id, title: 'Stop', scenario: () => tinyScenario });
-    const slot = registry.slots()[1];
+    const registry = createDrillRegistry([{ scenario: withId(id), titleKey: 'absStop' }]);
+    const slot = drillSlots(registry)[1];
     expect(slot?.number).toBe(2);
-    expect(slot?.title).toBe('Stop');
-    expect(slot?.drill?.scenario()).toBe(tinyScenario);
-    expect(registry.get(id)?.id).toBe(id);
+    expect(slot?.title).toBe(STRINGS.drills.planned.absStop);
+    expect(slot?.drill?.scenario.id).toBe(id);
   });
 
   it('lists a drill that is not planned after the planned ones', () => {
-    const registry = new DrillRegistry();
-    registry.register({ id: 'extra', title: 'Extra', scenario: () => tinyScenario });
-    const slots = registry.slots();
+    const registry = createDrillRegistry([{ scenario: withId('extra'), titleKey: 'liftOff' }]);
+    const slots = drillSlots(registry);
     expect(slots).toHaveLength(8);
     expect(slots[7]).toMatchObject({ number: 8, id: 'extra' });
+  });
+
+  it('registers each drill of the app under its planned id and title (R28)', () => {
+    for (const drill of DRILLS.drills) {
+      const planned = PLANNED_DRILLS.find((p) => p.id === drill.id);
+      expect(planned, `${drill.id} is not a planned drill id`).toBeDefined();
+      expect(drill.titleKey).toBe(planned?.titleKey);
+    }
   });
 });

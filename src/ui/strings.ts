@@ -14,6 +14,12 @@ import type { CameraMode } from '../render/cameras';
 import type { QualityPresetId } from '../render/quality';
 import type { SpeedUnit } from './units';
 
+/** Why the app stopped: a key of `STRINGS.common.errors`. */
+export type ErrorReason = keyof typeof STRINGS.common.errors;
+
+/** Key of a planned drill's title (`STRINGS.drills.planned`). */
+export type DrillTitleKey = keyof typeof STRINGS.drills.planned;
+
 /** Surfaces offered in free drive, by surface id. */
 type FreeDriveSurfaceLabels = Readonly<Record<'packedSnow' | 'dryAsphalt', string>>;
 
@@ -23,8 +29,16 @@ export const STRINGS = {
   common: {
     back: 'Back',
     loading: 'Loading...',
-    error: (detail: string): string =>
-      `Something went wrong: ${detail}. Reload the page to try again.`,
+    /**
+     * Why the app stopped, by reason (`ErrorReason`). The technical detail goes to the browser
+     * console only, never on the page (W10).
+     */
+    errors: {
+      workerCrashed: 'The physics engine stopped unexpectedly. Reload the page to try again.',
+      workerMessage:
+        'The physics engine sent a message the app did not expect. Reload the page to try again.',
+      workerError: 'The physics engine reported an error. Reload the page to try again.',
+    },
     noWebgl:
       'This browser could not start WebGL, which the simulator needs. Try another browser, or turn on hardware acceleration.',
   },
@@ -91,7 +105,7 @@ export const STRINGS = {
       ['Left and right arrows, or A and D', 'steer'],
       ['Shift (held)', 'half throttle or half brake'],
       ['R', 'restart'],
-      ['C', 'change camera (driver, chase, top-down)'],
+      ['C', 'change camera (chase, top-down, driver)'],
       ['Esc', 'pause'],
     ] as const satisfies readonly (readonly [string, string])[],
   },

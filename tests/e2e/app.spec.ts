@@ -88,6 +88,9 @@ test('pause: restart is instant, resume and back to the menu work', async ({ pag
   await page.keyboard.press('Escape');
   await expect(app).toHaveAttribute('data-screen', 'pause');
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  const pausedSpeed = await speed(page);
+  await page.waitForTimeout(500);
+  expect(await speed(page)).toBe(pausedSpeed);
 
   // Restart from the pause menu: back on the road at rest in under 1 s.
   const restart = page.getByRole('button', { name: 'Restart' });
@@ -126,6 +129,8 @@ test('settings persist across a reload and apply to the HUD', async ({ page }) =
   await openHome(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'settings');
+  // The first control has the focus, not Back at the bottom.
+  await expect(page.locator('input[name="quality"]:checked')).toBeFocused();
   await page.getByLabel('mph').check();
   await page.getByLabel('Low').check();
   await page.reload();
@@ -138,6 +143,20 @@ test('settings persist across a reload and apply to the HUD', async ({ page }) =
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.locator('.hud-unit')).toHaveText('mph');
   expect(errors).toEqual([]);
+});
+
+test('the HUD gear reads on one line at 1920x1080', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await startFreeDrive(page);
+  const gear = page.locator('.hud-gear');
+  await expect(gear).toBeVisible();
+  const lines = await gear.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+    return node.getBoundingClientRect().height / line;
+  });
+  expect(lines).toBeLessThan(1.5);
 });
 
 test('the app runs under the production Content Security Policy', async ({ page }) => {
