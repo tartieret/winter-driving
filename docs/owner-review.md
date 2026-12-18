@@ -1902,13 +1902,13 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **No cap on a failed run (tried and dropped).** Without a skid event a run collects
     prevention, reaction time, smoothness and overcorrection (65 points) whatever its outcome, so
     a run that hits the cones loses only the outcome's 5 points and the technique it missed. Review
-    rounds 2 to 5 tried to cap a failed run's total at 50 (`ScoreOptions.failedTotalCap`), and
+    rounds 1 to 4 tried to cap a failed run's total at 50 (`ScoreOptions.failedTotalCap`), and
     each rule that kept the cap off a correct technique that fails narrowly also caught one:
     capping every failed run put a late threshold stop that clips the cones (94) under the
     classic mistake (round 2); capping a technique component under 0.8 caught a locked brake eased
     off (ICBC p. 123; round 3); capping a run whose braking time was mostly light (over half of it
     with the wheels rolling under the threshold) caught keyboard pulsing at the threshold, which
-    the drill allows (below), since pulses land on that 0.5 line (round 5). The findings went in
+    the drill allows (below), since pulses land on that 0.5 line (round 4). The findings went in
     circles, so drill 3 sets no cap. The option stays in `src/coach/score.ts`, generic and tested
     on its own (none by default, no drill sets it yet; drill 7 proposes it), with
     `ScoreBreakdown.failedTotalCap` to say when a cap lowered the total.
@@ -1924,7 +1924,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     run of every drill (simple, and drill 6 and 7 have the same gap), accepting that a correct
     technique that fails narrowly ranks under a completed classic mistake. (c) A heavier outcome
     weight for every drill (changes spec 8.4's weights). (d) A drill-3 rule on the braking itself,
-    which four rounds did not find without catching a correct technique.
+    which three attempts did not find without catching a correct technique.
   - **Pedal-cycle allowance 25** (default 1): on the keyboard the brake reaches full in 0.5 s and
     the wheels lock past about 0.35, so a keyboard driver brakes at the threshold by pulsing the
     key, which ICBC describes (Learn to Drive Smart p. 116: "Quickly release the brake and press
