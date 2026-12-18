@@ -26,6 +26,19 @@ async function speed(page: Page): Promise<number> {
   return Number(await page.locator('[data-testid="speed"]').textContent());
 }
 
+/**
+ * Screenshots at 1280x800 and 1920x1080 into SCENE_SCREENSHOT_DIR, when set (the review sizes of
+ * docs/workflow.md, section 8); back to 1280x800 after.
+ */
+async function shoot(page: Page, name: string): Promise<void> {
+  const dir = process.env.SCENE_SCREENSHOT_DIR;
+  if (!dir) return;
+  await page.screenshot({ path: `${dir}/${name}-1280x800.png` });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.screenshot({ path: `${dir}/${name}-1920x1080.png` });
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
 /** Opens the home screen and waits for the start-up to finish. */
 async function openHome(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -170,7 +183,7 @@ test('the drill list shows drills 1 to 7, those not landed yet coming soon', asy
   expect(errors).toEqual([]);
 });
 
-test('drill 2: press the brake and hold it, the run ends stopped with a score', async ({
+test('drill 2: press the brake and hold it, the run ends on the post-run screen, retry in under 1 s', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -187,17 +200,89 @@ test('drill 2: press the brake and hold it, the run ends stopped with a score', 
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
   await page.waitForTimeout(1500);
   await page.keyboard.down('ArrowDown');
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  // The run ends on the post-run screen (issue #48): a score and at least one event with a time.
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');
-  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
   await expect(app).toHaveAttribute('data-run-outcome', 'completed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThan(0);
   expect(score).toBeLessThanOrEqual(100);
-  // R starts the drill again, without the last run's report.
+  const postRun = page.locator('[data-menu="postRun"]');
+  await expect(postRun).toBeVisible();
+  await expect(postRun.getByRole('heading', { name: 'ABS emergency stop: results' })).toBeVisible();
+  await expect(postRun.getByText('Completed.', { exact: true })).toBeVisible();
+  await expect(postRun.locator('[data-testid="post-run-score"]')).toHaveText(
+    `Score: ${Math.round(Number(await app.getAttribute('data-drill-score')))} / 100`,
+  );
+  await expect(postRun.locator('.post-run-score-table tbody tr').first()).toBeVisible();
+  const events = postRun.locator('.post-run-event');
+  expect(await events.count()).toBeGreaterThanOrEqual(1);
+  await expect(events.first().locator('.post-run-time')).toHaveText(/^\d+\.\d s$/);
+  expect(await postRun.locator('.post-run-line').count()).toBeGreaterThanOrEqual(1);
+  // The stop, with the speed at braking.
+  await expect(postRun.getByRole('rowheader', { name: 'Speed at braking' })).toBeVisible();
+  await expect(postRun.getByRole('button', { name: 'Replay' })).toBeDisabled();
+  await expect(postRun.getByRole('button', { name: 'Retry' })).toBeFocused();
+  await shoot(page, 'post-run-drill-2');
+  // Retry starts the drill again in under 1 s (issue #48): from the click to the car back at
+  // 50 km/h on the road, timed in the page (Playwright's own round trips do not count).
+  await page.evaluate(() => {
+    const w = window as unknown as { retryMs?: number };
+    const speedNode = document.querySelector('[data-testid="speed"]');
+    const retry = document.querySelector<HTMLButtonElement>('[data-menu="postRun"] .menu-button');
+    retry?.addEventListener(
+      'click',
+      () => {
+        const t0 = performance.now();
+        const observer = new MutationObserver(() => {
+          const app = document.getElementById('app');
+          if (app?.dataset['screen'] === 'driving' && Number(speedNode?.textContent) > 40) {
+            w.retryMs = performance.now() - t0;
+            observer.disconnect();
+          }
+        });
+        if (speedNode)
+          observer.observe(speedNode, { childList: true, characterData: true, subtree: true });
+      },
+      { once: true },
+    );
+  });
+  await postRun.getByRole('button', { name: 'Retry' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  const retryMs = await page
+    .waitForFunction(() => (window as unknown as { retryMs?: number }).retryMs, undefined, {
+      timeout: 5000,
+    })
+    .then((h) => h.jsonValue() as Promise<number>);
+  process.stdout.write(
+    `drill 2 retry: driving at speed ${retryMs.toFixed(0)} ms after the click\n`,
+  );
+  expect(retryMs).toBeLessThan(1000);
+  await expect(app).not.toHaveAttribute('data-run-outcome', /.*/);
+  // The run ends again; R on the post-run screen retries too, Esc goes to the drill list with
+  // the end-of-session message and its official links.
+  await page.waitForTimeout(1500);
+  await page.keyboard.down('ArrowDown');
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
+  await page.keyboard.up('ArrowDown');
   await page.keyboard.press('KeyR');
   await expect(app).toHaveAttribute('data-screen', 'driving');
-  await expect(app).not.toHaveAttribute('data-run-outcome', /.*/);
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  await page.waitForTimeout(1500);
+  await page.keyboard.down('ArrowDown');
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(app).toHaveAttribute('data-screen', 'drills');
+  const endOfSession = page.locator('.end-of-session');
+  await expect(endOfSession).toBeVisible();
+  await expect(endOfSession.getByRole('link', { name: /DriveBC road conditions/ })).toHaveAttribute(
+    'href',
+    'https://www.drivebc.ca/',
+  );
+  // At 1280x800 the drill list's Back button stays on screen below the message.
+  await expect(page.locator('[data-menu="drills"] .menu-back')).toBeInViewport();
+  await shoot(page, 'drill-list-end-of-session');
   expect(errors).toEqual([]);
 });
 
@@ -243,7 +328,7 @@ test('drill 4: pull away up the hill, the run ends at the top with a score', asy
   // At rest halfway up the 8 % climb, TCS on: hold the accelerator until the car crosses the top
   // of the climb, 50 m ahead (about 10 s with TCS holding the wheels near their peak).
   await page.keyboard.down('ArrowUp');
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 40_000 });
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 40_000 });
   await page.keyboard.up('ArrowUp');
   await expect(app).toHaveAttribute('data-run-outcome', 'completed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
@@ -268,8 +353,8 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   // At 72 km/h, 60 m before the curve: without steering the car leaves the road at the curve
   // (the drill never steers for the driver), and the run ends failed, with a report.
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(60);
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
-  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
+  await expect(page.getByText('Not completed: the car left the road.')).toBeVisible();
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThanOrEqual(0);
@@ -317,12 +402,16 @@ test('drill 6: braking to a stop before the curve ends the run failed, with a sc
   // drill, which is about driving through the curve.
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(50);
   await page.keyboard.down('ArrowDown');
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThan(0);
   expect(score).toBeLessThanOrEqual(100);
+  // The post-run screen says why, and the drill's prompt line is gone from the road.
+  const postRun = page.locator('[data-menu="postRun"]');
+  await expect(postRun.locator('.post-run-result')).toHaveText(/^Not completed: /);
+  await expect(page.getByTestId('drill-prompt')).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -349,8 +438,12 @@ test('drill 7: change lanes at 70 km/h, the run ends with a score', async ({ pag
   await page.keyboard.down('ArrowRight');
   await page.waitForTimeout(250);
   await page.keyboard.up('ArrowRight');
-  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 40_000 });
-  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 40_000 });
+  const postRun = page.locator('[data-menu="postRun"]');
+  await expect(postRun).toBeVisible();
+  await expect(postRun.locator('.post-run-event').last()).toContainText('End of the run');
+  await expect(page.getByTestId('drill-prompt')).toBeHidden();
+  await shoot(page, 'post-run-drill-7');
   await expect(app).toHaveAttribute('data-run-outcome', /^(completed|failed)$/, {
     timeout: 10_000,
   });

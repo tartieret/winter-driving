@@ -33,7 +33,8 @@ import { SPEED_UNITS, type SpeedUnit } from './units';
 export const FOV_STEP_DEG = 5;
 
 /** The screens of the app shell, as `data-screen` on `#app` names them. */
-export type MenuId = 'home' | 'drills' | 'freeDrive' | 'settings' | 'controls' | 'pause' | 'about';
+export type MenuId =
+  'home' | 'drills' | 'freeDrive' | 'settings' | 'controls' | 'pause' | 'about' | 'postRun';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -46,14 +47,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function button(text: string, className = 'menu-button'): HTMLButtonElement {
+export function button(text: string, className = 'menu-button'): HTMLButtonElement {
   const b = el('button', className, text);
   b.type = 'button';
   return b;
 }
 
 /** A menu screen: a section labelled by its heading. */
-function screen(id: MenuId, heading: HTMLHeadingElement): HTMLElement {
+export function screen(id: MenuId, heading: HTMLHeadingElement): HTMLElement {
   const root = el('section', 'menu');
   root.dataset['menu'] = id;
   heading.id = `menu-${id}-title`;

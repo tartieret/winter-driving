@@ -1,0 +1,481 @@
+/**
+ * The post-run screen after a drill (issue #48; spec 8.2 to 8.5; owner-review R46): the outcome,
+ * the score with its parts, the key events of the run with their times, the stops side by side
+ * (drill 1: dry and packed snow, with the speed at braking), the coaching lines of the run, and
+ * buttons to retry, replay (disabled until replay lands, #49) and go back to the drill list. Also
+ * the end-of-session message with its official links (`buildEndOfSession`), which the drill list
+ * shows once the driver leaves a post-run screen.
+ *
+ * Two halves: `postRunView` turns a drill's result (src/coach/drillResult.ts) into plain text and
+ * tables, pure and tested in Node; `buildPostRun` renders that view into the menu layer. The
+ * screen shows only what the coach and the score computed: it adds no judgement of its own. The
+ * coaching lines are `feedbackLines` (src/coach/feedback.ts), every one with its source in
+ * `STRINGS.coach`; the event and outcome texts are plain statements (`STRINGS.postRun`).
+ *
+ * Free drive never gets this screen (it has no score, and its 10 minute recording cap is not a
+ * failure, R32): the app shows it only for drills.
+ */
+
+import type { DrillResult } from '../coach/drillResult';
+import type { CoachEvent, InputChange, ReactionEvent } from '../coach/events';
+import type { FeedbackLine, FeedbackTone } from '../coach/feedback';
+import { endOfSessionMessage } from '../coach/feedback';
+import type { ScoreBreakdown } from '../coach/score';
+import type { RunResult } from '../scenarios/run';
+import { button, el, screen } from './menus';
+import { STRINGS } from './strings';
+import { speedInUnit, type SpeedUnit } from './units';
+
+const S = STRINGS.postRun;
+
+/** Events listed per part at most; the rest are counted ("and 3 more"). */
+export const MAX_EVENTS_PER_PART = 12;
+
+/** A plain table: a heading row, then rows of a label and one cell per column. */
+export interface ViewTable {
+  head: string[];
+  rows: ViewRow[];
+}
+
+export interface ViewRow {
+  label: string;
+  cells: string[];
+  /** A row under the one above it (a technique check under "Correct technique"). */
+  sub?: boolean;
+}
+
+export interface ViewEvent {
+  time: string;
+  text: string;
+}
+
+export interface ViewEventGroup {
+  /** The part's heading in a drill of several parts, else null. */
+  heading: string | null;
+  events: ViewEvent[];
+  /** Events not listed (over `MAX_EVENTS_PER_PART`). */
+  more: number;
+  /** Nothing happened before the run's end: no coach event, nothing hit. */
+  quiet: boolean;
+}
+
+/** A coaching line, with the parts it came from when it is a "To work on" line of several. */
+export interface ViewCoachingLine extends FeedbackLine {
+  /** The parts' names, in a drill of several parts; empty otherwise or for other tones. */
+  parts: string[];
+}
+
+/** What the post-run screen shows, as text. */
+export interface PostRunView {
+  title: string;
+  outcome: 'completed' | 'failed';
+  /** The outcome line, then a note when parts were not driven. */
+  outcomeLines: string[];
+  score: string;
+  /** Notes under the score: how a drill of parts is scored, a cap that applied. */
+  scoreNotes: string[];
+  breakdown: ViewTable;
+  /** The stops side by side, or null when no part had a stop. */
+  stops: ViewTable | null;
+  events: ViewEventGroup[];
+  coaching: ViewCoachingLine[];
+}
+
+export interface PostRunInput {
+  /** The drill's title (`STRINGS.drills.planned`). */
+  drillTitle: string;
+  /** The drill's part ids, in order (`DrillEntry.parts`). */
+  partIds: readonly string[];
+  result: DrillResult;
+  speedUnit: SpeedUnit;
+}
+
+/** A failed-run cap that lowered the total (drill 3, owner-review R40), when the score has one. */
+interface CappedBreakdown {
+  failedTotalCap?: { cap: number; uncappedTotal: number } | null;
+}
+
+function partName(id: string): string {
+  return STRINGS.drillRun.partName[id] ?? id;
+}
+
+/** The input changes of a reaction, in words ("eased off the brake, steered left"). */
+export function describeInputs(changes: readonly InputChange[]): string {
+  const words: string[] = [];
+  for (const c of changes) {
+    if (c.delta === 0) continue;
+    if (c.channel === 'steer') words.push(c.delta > 0 ? S.inputs.steerLeft : S.inputs.steerRight);
+    else if (c.channel === 'brake') words.push(c.delta > 0 ? S.inputs.brakeOn : S.inputs.brakeOff);
+    else words.push(c.delta > 0 ? S.inputs.throttleOn : S.inputs.throttleOff);
+  }
+  return words.length > 0 ? words.join(', ') : S.inputs.none;
+}
+
+/**
+ * Which reaction of its skid this is: the first; the first correct one after a wrong one; or the
+ * first one in a reaction window that the slide opened again by growing after a correct reaction
+ * (src/coach/events.ts, owner-review R44). `previous` is the skid's reaction reported before it.
+ */
+export function reactionKind(
+  event: Readonly<ReactionEvent>,
+  previous: Readonly<ReactionEvent> | null,
+): 'first' | 'corrected' | 'again' {
+  if (event.first) return 'first';
+  // After a wrong reaction the coach reports only the first correct one; a reaction after a
+  // correct one can only come from a reopened window.
+  return previous !== null && !previous.correct && event.correct ? 'corrected' : 'again';
+}
+
+/**
+ * The text of a coach event, or null for one the screen does not list. `previous` is, for a
+ * reaction, the reaction of the same skid reported before it (`reactionKind`).
+ */
+export function eventText(
+  event: CoachEvent,
+  previous: Readonly<ReactionEvent> | null = null,
+): string | null {
+  switch (event.kind) {
+    case 'skidOnset':
+      return event.type === 'front' ? S.events.frontSkid : S.events.rearSkid;
+    case 'reaction':
+      return S.events.reaction(
+        reactionKind(event, previous),
+        event.reactionTime,
+        describeInputs(event.changes),
+        event.correct,
+      );
+    case 'recovery':
+      return S.events.recovered(event.duration);
+    case 'overcorrection':
+      return S.events.overcorrection;
+    case 'pumping':
+      return S.events.pumping;
+  }
+}
+
+/**
+ * The key events of one run, in time order: the coach events, the obstacles hit and the run's
+ * end. At most `MAX_EVENTS_PER_PART` are listed; the run's end always is.
+ */
+export function runEvents(
+  events: readonly CoachEvent[],
+  result: Readonly<RunResult>,
+): { events: ViewEvent[]; more: number; quiet: boolean } {
+  const timed: { time: number; text: string }[] = [];
+  // The last reaction reported in each skid, so the next one says which it is.
+  const lastReaction = new Map<number, ReactionEvent>();
+  for (const e of events) {
+    const text = eventText(e, e.kind === 'reaction' ? (lastReaction.get(e.skid) ?? null) : null);
+    if (e.kind === 'reaction') lastReaction.set(e.skid, e);
+    if (text !== null) timed.push({ time: e.time, text });
+  }
+  for (const hit of result.objectsHit) timed.push({ time: hit.time, text: S.events.hit });
+  // Stable: events at the same time keep the order above.
+  timed.sort((a, b) => a.time - b.time);
+  const shown = timed.slice(0, MAX_EVENTS_PER_PART - 1);
+  shown.push({ time: result.time, text: S.events.end[result.outcome] });
+  return {
+    events: shown.map((t) => ({ time: S.time(t.time), text: t.text })),
+    more: timed.length - (shown.length - 1),
+    quiet: timed.length === 0,
+  };
+}
+
+/**
+ * The coaching lines of every part, each once, grouped by tone (what happened, what to work on,
+ * what went right) in the order the parts gave them. "Nothing to correct" is dropped when a part
+ * has something to correct. With `partNames` (one per entry of `parts`, in a drill of several
+ * parts), each "To work on" line carries the names of the parts that gave it.
+ */
+export function mergeFeedback(
+  parts: readonly (readonly FeedbackLine[])[],
+  partNames: readonly string[] = [],
+): ViewCoachingLine[] {
+  const seen = new Map<string, ViewCoachingLine>();
+  parts.forEach((lines, i) => {
+    const name = partNames[i];
+    for (const l of lines) {
+      let merged = seen.get(l.key);
+      if (merged === undefined) {
+        merged = { ...l, parts: [] };
+        seen.set(l.key, merged);
+      }
+      if (l.tone === 'fix' && name !== undefined && !merged.parts.includes(name)) {
+        merged.parts.push(name);
+      }
+    }
+  });
+  let lines = [...seen.values()];
+  if (lines.some((l) => l.tone === 'fix')) lines = lines.filter((l) => l.key !== 'allGood');
+  const order: readonly FeedbackTone[] = ['info', 'fix', 'good'];
+  return order.flatMap((tone) => lines.filter((l) => l.tone === tone));
+}
+
+function breakdownTable(input: PostRunInput): ViewTable {
+  const { result, partIds } = input;
+  const multi = partIds.length > 1;
+  const scores = partIds.map((id) => result.parts.find((p) => p.partId === id)?.report.score);
+  const head = [S.componentColumn, ...(multi ? partIds.map(partName) : [S.pointsColumn])];
+  const ran = scores.filter((s): s is ScoreBreakdown => s !== undefined);
+  const first = ran[0];
+  const rows: ViewRow[] = [];
+  if (first === undefined) return { head, rows };
+  const cell = (s: ScoreBreakdown | undefined, f: (s: ScoreBreakdown) => string): string =>
+    s === undefined ? S.notRun : f(s);
+  for (const component of first.components) {
+    rows.push({
+      label: S.components[component.id],
+      cells: scores.map((s) =>
+        cell(s, (b) => {
+          const c = b.components.find((x) => x.id === component.id);
+          return c === undefined ? '' : S.points(c.points, c.weight);
+        }),
+      ),
+    });
+    if (component.id !== 'technique') continue;
+    for (const check of first.techniqueChecks) {
+      rows.push({
+        label: S.checks[check.id],
+        sub: true,
+        cells: scores.map((s) =>
+          cell(s, (b) => {
+            const ch = b.techniqueChecks.find((x) => x.id === check.id);
+            return ch === undefined ? '' : S.checkShare(ch.score);
+          }),
+        ),
+      });
+    }
+  }
+  if (multi) {
+    rows.push({
+      label: S.partTotal,
+      cells: scores.map((s) => cell(s, (b) => S.points(b.total, 100))),
+    });
+  }
+  return { head, rows };
+}
+
+function stopsTable(input: PostRunInput): ViewTable | null {
+  const { result, partIds, speedUnit } = input;
+  const scores = partIds.map((id) => result.parts.find((p) => p.partId === id)?.report.score);
+  const ran = scores.filter((s): s is ScoreBreakdown => s !== undefined);
+  if (!ran.some((s) => s.stoppingStartSpeed !== null)) return null;
+  const unit = STRINGS.settings.unitNames[speedUnit];
+  const row = (
+    label: string,
+    f: (s: ScoreBreakdown) => number | null,
+    show: (v: number) => string,
+  ): ViewRow => ({
+    label,
+    cells: scores.map((s) => {
+      if (s === undefined) return S.notRun;
+      const v = f(s);
+      return v === null ? S.noStop : show(v);
+    }),
+  });
+  const rows = [
+    row(
+      S.speedAtBraking,
+      (s) => s.stoppingStartSpeed,
+      (v) => S.speed(speedInUnit(v, speedUnit), unit),
+    ),
+    row(S.stoppingDistance, (s) => s.stoppingDistance, S.metres),
+  ];
+  if (ran.some((s) => s.stoppingReference !== null)) {
+    rows.push(row(S.referenceDistance, (s) => s.stoppingReference, S.metres));
+  }
+  const head = ['', ...(partIds.length > 1 ? partIds.map(partName) : [S.thisRun])];
+  return { head, rows };
+}
+
+/** The post-run screen of a finished drill, as text (see the module doc). */
+export function postRunView(input: PostRunInput): PostRunView {
+  const { result, partIds } = input;
+  const multi = partIds.length > 1;
+  const last = result.parts[result.parts.length - 1];
+  const outcomeLines: string[] = [
+    result.outcome === 'completed'
+      ? S.outcome.completed
+      : // A failed drill ends on its failed part (`nextDrillPart`): the last one run.
+        S.outcome.failed[last?.report.result.reason ?? 'timeLimit'],
+  ];
+  if (!result.finished && multi) {
+    outcomeLines.push(S.outcome.partsNotRun(result.parts.length, partIds.length));
+  }
+  const scoreNotes: string[] = [];
+  if (multi) scoreNotes.push(S.meanOfParts);
+  for (const part of result.parts) {
+    const cap = (part.report.score as ScoreBreakdown & CappedBreakdown).failedTotalCap;
+    if (cap) scoreNotes.push(S.capped(cap.cap, cap.uncappedTotal));
+  }
+  const events = result.parts.map((part) => ({
+    heading: multi ? S.eventsPart(partName(part.partId)) : null,
+    ...runEvents(part.report.events, part.report.result),
+  }));
+  return {
+    title: S.title(input.drillTitle),
+    outcome: result.outcome,
+    outcomeLines,
+    score: S.score(result.total),
+    scoreNotes,
+    breakdown: breakdownTable(input),
+    stops: stopsTable(input),
+    events,
+    coaching: mergeFeedback(
+      result.parts.map((p) => p.report.feedback),
+      multi ? result.parts.map((p) => partName(p.partId)) : [],
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// DOM
+
+export interface PostRunScreen {
+  root: HTMLElement;
+  retry: HTMLButtonElement;
+  /** Disabled until replay is available (#49): `setReplayAvailable`. */
+  replay: HTMLButtonElement;
+  drillList: HTMLButtonElement;
+  show: (view: PostRunView) => void;
+  setReplayAvailable: (available: boolean) => void;
+}
+
+function renderTable(table: ViewTable, className: string): HTMLTableElement {
+  const t = el('table', `post-run-table ${className}`);
+  const head = el('tr');
+  table.head.forEach((h, i) => {
+    const th = el('th', undefined, h);
+    th.scope = 'col';
+    if (i > 0) th.className = 'post-run-num';
+    head.append(th);
+  });
+  const thead = el('thead');
+  thead.append(head);
+  const tbody = el('tbody');
+  for (const row of table.rows) {
+    const tr = el('tr', row.sub ? 'post-run-sub' : undefined);
+    const th = el('th', undefined, row.label);
+    th.scope = 'row';
+    tr.append(th);
+    for (const c of row.cells) tr.append(el('td', 'post-run-num', c));
+    tbody.append(tr);
+  }
+  t.append(thead, tbody);
+  return t;
+}
+
+/** Builds the post-run screen (hidden; the app shell shows it). */
+export function buildPostRun(): PostRunScreen {
+  const heading = el('h2');
+  const root = screen('postRun', heading);
+  root.classList.add('post-run');
+  const outcome = el('div', 'post-run-outcome');
+  const score = el('p', 'post-run-score');
+  score.dataset['testid'] = 'post-run-score';
+  const scoreNotes = el('div', 'menu-notes');
+  const nav = el('nav', 'menu-nav');
+  const retry = button(S.retry, 'menu-button');
+  const replay = button(S.replay, 'menu-button');
+  const replayNote = el('span', 'menu-notes post-run-replay-note', S.replaySoon);
+  replayNote.id = 'post-run-replay-note';
+  const drillList = button(S.drillList, 'menu-button menu-back-inline');
+  nav.append(retry, replay, drillList, replayNote);
+  const keys = el('p', 'menu-notes', S.keys);
+  const body = el('div', 'post-run-body');
+  root.append(outcome, score, scoreNotes, nav, keys, body);
+
+  const setReplayAvailable = (available: boolean): void => {
+    replay.disabled = !available;
+    replayNote.hidden = available;
+    if (available) replay.removeAttribute('aria-describedby');
+    else replay.setAttribute('aria-describedby', replayNote.id);
+  };
+  setReplayAvailable(false);
+
+  const show = (view: PostRunView): void => {
+    heading.textContent = view.title;
+    root.dataset['outcome'] = view.outcome;
+    outcome.replaceChildren(
+      ...view.outcomeLines.map((line, i) => el('p', i === 0 ? 'post-run-result' : undefined, line)),
+    );
+    score.textContent = view.score;
+    scoreNotes.replaceChildren(...view.scoreNotes.map((n) => el('p', undefined, n)));
+
+    const coaching = el('section', 'post-run-section post-run-coaching');
+    coaching.append(el('h3', undefined, S.coachingTitle));
+    const list = el('ul', 'post-run-lines');
+    for (const line of view.coaching) {
+      const li = el('li', `post-run-line tone-${line.tone}`);
+      li.dataset['key'] = line.key;
+      const tone = S.tones[line.tone];
+      li.append(
+        el('strong', 'post-run-tone', line.parts.length > 0 ? S.toneParts(tone, line.parts) : tone),
+        el('span', undefined, line.text),
+      );
+      list.append(li);
+    }
+    coaching.append(list);
+
+    const events = el('section', 'post-run-section post-run-events');
+    events.append(el('h3', undefined, S.eventsTitle));
+    for (const group of view.events) {
+      if (group.heading !== null) events.append(el('h4', undefined, group.heading));
+      if (group.quiet) events.append(el('p', 'menu-notes post-run-quiet', S.noEvents));
+      const ol = el('ol', 'post-run-event-list');
+      for (const e of group.events) {
+        const li = el('li', 'post-run-event');
+        li.append(el('span', 'post-run-time', e.time), el('span', undefined, e.text));
+        ol.append(li);
+      }
+      events.append(ol);
+      if (group.more > 0) events.append(el('p', 'menu-notes', S.moreEvents(group.more)));
+    }
+
+    const scoreSection = el('section', 'post-run-section post-run-breakdown');
+    scoreSection.append(el('h3', undefined, S.scoreTitle));
+    const table = renderTable(view.breakdown, 'post-run-score-table');
+    const caption = el('caption', 'visually-hidden', S.scoreCaption);
+    table.prepend(caption);
+    scoreSection.append(table);
+
+    const sections: HTMLElement[] = [coaching, events, scoreSection];
+    if (view.stops !== null) {
+      const stops = el('section', 'post-run-section post-run-stops');
+      stops.append(el('h3', undefined, S.stopsTitle), renderTable(view.stops, 'post-run-stops'));
+      sections.splice(1, 0, stops);
+    }
+    body.replaceChildren(...sections);
+  };
+
+  return { root, retry, replay, drillList, show, setReplayAvailable };
+}
+
+/**
+ * The end-of-session message (`endOfSessionMessage`, src/coach/feedback.ts; concept, risks): what
+ * the simulator is not, and the official pages to read, opening in a new tab.
+ */
+export function buildEndOfSession(): HTMLElement {
+  const message = endOfSessionMessage();
+  const root = el('aside', 'end-of-session');
+  const heading = el('h3', undefined, message.title);
+  heading.id = 'end-of-session-title';
+  root.setAttribute('aria-labelledby', heading.id);
+  root.append(heading, ...message.lines.map((line) => el('p', undefined, line)));
+  const links = el('ul', 'end-of-session-links');
+  for (const link of [
+    { label: message.icbcLabel, href: message.icbcUrl },
+    { label: message.driveBcLabel, href: message.driveBcUrl },
+  ]) {
+    const item = el('li');
+    const a = el('a', undefined, link.label);
+    a.href = link.href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.append(el('span', 'visually-hidden', ` ${STRINGS.about.newTab}`));
+    item.append(a);
+    links.append(item);
+  }
+  root.append(links);
+  return root;
+}
