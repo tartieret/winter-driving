@@ -93,6 +93,5 @@ export const tinyScenario: Scenario = {
     safeSpeed: 50 / 3.6,
     safeSpeedZone: { road: 'main', stationStart: 40, stationEnd: 50 },
     techniqueChecks: ['pressAndHoldWithAbs', 'noAbsPumping'],
-    referenceTraceId: null,
   },
 };

@@ -400,16 +400,27 @@ export class TelemetryStrip {
     const steerBox = box('steer');
     zero(steerBox);
     label(steerBox, T.steering, T.scale(1));
+    // A reference longer than the run is cut at the run's end, not drawn over the right margin.
+    const clipToAxis = (draw: () => void): void => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(axis.left, 0, axis.right - axis.left, this.heightPx);
+      ctx.clip();
+      draw();
+      ctx.restore();
+    };
     if (reference.length > 0) {
-      trace(
-        steerBox,
-        reference.map((s) => s.steer),
-        -1,
-        1,
-        C.reference,
-        1,
-        true,
-        refTimes,
+      clipToAxis(() =>
+        trace(
+          steerBox,
+          reference.map((s) => s.steer),
+          -1,
+          1,
+          C.reference,
+          1,
+          true,
+          refTimes,
+        ),
       );
     }
     trace(steerBox, c.steer, -1, 1, C.steer);
@@ -421,8 +432,10 @@ export class TelemetryStrip {
     if (reference.length > 0) {
       const refThrottle = reference.map((s) => s.throttle);
       const refBrake = reference.map((s) => s.brake);
-      trace(pedalBox, refThrottle, 0, 1, C.reference, 1, true, refTimes);
-      trace(pedalBox, refBrake, 0, 1, C.reference, 1, true, refTimes);
+      clipToAxis(() => {
+        trace(pedalBox, refThrottle, 0, 1, C.reference, 1, true, refTimes);
+        trace(pedalBox, refBrake, 0, 1, C.reference, 1, true, refTimes);
+      });
     }
     trace(pedalBox, c.throttle, 0, 1, C.throttle);
     trace(pedalBox, c.brake, 0, 1, C.brake);

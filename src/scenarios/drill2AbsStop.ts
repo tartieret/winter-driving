@@ -134,7 +134,6 @@ export function absStopScenario(): Scenario {
         stationEnd: brake.station,
       },
       techniqueChecks: ['pressAndHoldWithAbs', 'noAbsPumping', 'steerAroundObstacle'],
-      referenceTraceId: null,
     },
   };
 }

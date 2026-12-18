@@ -124,7 +124,6 @@ export function understeerScenario(): Scenario {
         stationEnd: entry.station,
       },
       techniqueChecks: ['easeOffInSkid', 'noAddedLockInUndersteer'],
-      referenceTraceId: null,
     },
   };
 }

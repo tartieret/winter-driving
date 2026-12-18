@@ -58,11 +58,15 @@ npm run typecheck    # tsc --noEmit
 npm test             # Vitest, including the physics validation suite
 npm run build        # typecheck, then the production build into dist/
 npm run size         # compressed size of dist/ (after the build), fails over 10 MB (spec 10)
-npm run test:e2e     # Playwright smoke tests against a production preview (PREVIEW_PORT in .env, default 4173)
+npm run test:e2e     # Playwright browser tests against a production preview (PREVIEW_PORT in .env, default 4173)
+npm run test:smoke   # the @smoke subset on Chromium, as CI runs it on every PR
+npm run test:smoke:all  # the @smoke subset on Chromium, Firefox and WebKit
 ```
 
-Playwright needs its Chromium (`npx playwright install chromium`). On a machine with a
-preinstalled Chromium of another Playwright version, set `PW_CHROMIUM_PATH` to its executable.
+Playwright needs its Chromium (`npx playwright install chromium`; `firefox webkit` too for
+`test:smoke:all`). On a machine with a preinstalled Chromium of another Playwright version, set
+`PW_CHROMIUM_PATH` to its executable. A smoke test imports `test` from `tests/e2e/guard.ts`, which
+fails it on a console error or a request to another origin.
 
 ## Code Organisation (target)
 

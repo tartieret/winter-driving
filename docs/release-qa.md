@@ -16,6 +16,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
+  browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
+  the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the
+  disclaimer, drill 2 to the post-run screen with a score, the physics worker rate). Then open the
+  production build (`npm run build && npm run preview`) in desktop Firefox and Safari, run one
+  drill to the post-run screen, and check the browser console shows no error. Why: CI runs the
+  smoke tests on Chromium only; Firefox and WebKit, and real Safari, were not run by the change.
+
+- **Reference input traces (issue #51, R48).** On `/`, Drills, at 1280x800: run drills 1 to 7
+  once each, press Replay, and check that the dashed reference lines (steering, throttle, brake)
+  are readable under your own inputs and do not hide them, that the legend shows "reference
+  (scripted)", and that each reference looks like the technique the drill teaches (drill 2: brake
+  down and held, the wheel still as the car stops; drill 5: off the throttle as the front slides;
+  drill 6: off the brake as the rear slides). End a run early (off the road) and check that the
+  reference stops at the run's end. Why: the tests
+  check that each trace scores well when driven again; whether it helps a driver compare needs a
+  person.
+
 - **Frame rate, main-thread time and physics budget on the reference laptop (issue #53, R50).**
   On the reference laptop of R50 (Core i5-1135G7, Iris Xe, 8 GB dual-channel, 1920x1080 at 60 Hz,
   on mains power, Windows power mode "Best performance", current Chrome, no other tab or app

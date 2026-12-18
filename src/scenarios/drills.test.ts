@@ -5,6 +5,7 @@ import {
   DRILLS,
   SINGLE_PART_ID,
   successCriteria,
+  withReferenceTraces,
   type DrillPart,
 } from './drills';
 import { tinyScenario } from './examples/tiny';
@@ -139,5 +140,39 @@ describe('drill registry', () => {
   it('lists the drills whose scenarios have landed', () => {
     expect(DRILLS.get(FEEL_THE_GRIP_ID)?.titleKey).toBe('feelTheGrip');
     expect(DRILLS.get('drill-2-abs-stop')?.titleKey).toBe('absStop');
+  });
+
+  it('joins each part to its reference trace, and refuses a trace for no part or a bad one', () => {
+    const trace = {
+      note: 'test',
+      samples: [
+        { time: 0, steer: 0, throttle: 0.2, brake: 0 },
+        { time: 1, steer: 0.1, throttle: 0, brake: 1 },
+      ],
+    };
+    const one = withReferenceTraces({ scenario: clone(), titleKey: 'absStop' }, { run: trace });
+    const entry = createDrillRegistry([one]).get('tiny');
+    expect(entry?.parts.map((p) => [p.id, p.start, p.referenceTrace])).toEqual([
+      [SINGLE_PART_ID, tinyScenario.start, trace],
+    ]);
+    // No traces: the source unchanged.
+    const plain = { scenario: clone(), titleKey: 'absStop' } as const;
+    expect(withReferenceTraces(plain, undefined)).toBe(plain);
+    expect(() =>
+      withReferenceTraces({ scenario: clone(), titleKey: 'absStop' }, { other: trace }),
+    ).toThrow(/no part "other"/);
+    const bad = { ...trace, samples: [trace.samples[1], trace.samples[0]] } as typeof trace;
+    const badSource = withReferenceTraces({ scenario: clone(), titleKey: 'absStop' }, { run: bad });
+    expect(() => createDrillRegistry([badSource])).toThrow(/reference trace/);
+  });
+
+  it('gives every part of drills 1 to 7 its reference trace (issue #51)', () => {
+    expect(DRILLS.drills).toHaveLength(7);
+    for (const drill of DRILLS.drills) {
+      for (const part of drill.parts) {
+        expect(part.referenceTrace?.samples.length, `${drill.id}.${part.id}`).toBeGreaterThan(1);
+      }
+    }
+    expect(DRILLS.get(FEEL_THE_GRIP_ID)?.parts.map((p) => p.id)).toEqual(['dry', 'snow']);
   });
 });
