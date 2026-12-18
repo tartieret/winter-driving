@@ -1719,6 +1719,69 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   lock would replace `MouseTracker`'s absolute position with summed `movementX`; the reserved keys
   are one set in `bindings.ts`.
 
+### R38. Drill 1, feel the grip: two parts, end conditions, scoring and calibration
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #37 ·
+**PR:** #125
+
+- **Decided:**
+  - **Two parts, one drill.** The drill is the same stop twice: first on the dry strip, then on
+    the packed snow lane beside it, each from 50 km/h, 60 m before its stop line, aids on and
+    fixed (R31's `drill1Dry` and `drill1Snow` starts). The driver keeps the speed and brakes at the
+    line. When the dry part completes, the picture holds for 1.5 s with "Now the same stop on
+    packed snow, from the same speed.", then the car starts the snow part. A failed part ends the
+    drill. R (or Restart) starts the drill again from the dry part. Drills can now list parts
+    (`DrillPart` in `src/scenarios/drills.ts`); a drill without parts is one run, as before.
+  - **End conditions (each part):** completed once the car has stopped (under 0.2 m/s for 1 s);
+    failed on leaving the road (a car that never brakes runs off the end of the pad's lanes) or a
+    collision; failed at 30 s.
+  - **Score:** each part is scored as its own run (spec 8.4, W12 weights unchanged), and the
+    drill's score is the mean of the two parts, a part not run counting 0 (so a drill that stops
+    after a failed dry part never scores as passed).
+  - **Prevention:** safe speed 50 km/h (the drill's speed) from the start to the stop line, so
+    speeding up to the line costs points (the comparison is from the same speed).
+  - **Technique:** progressive braking only (R2). Gentle throttle, which R2 also lists for drill 1,
+    is left out: the car starts at speed, so a driver who never touches the throttle would score 0
+    on it, and TCS hides a floored pedal (issue #115, item 2).
+  - **Locked wheel, for this drill:** a wheel turning at a tenth of the road speed or less (slip
+    ratio -0.9 or below), as the braking validation reads a lock, instead of the default -0.5
+    (R30). With ABS on, the snow stop lets the slip ratio reach about -0.7 between 3 and 5 m/s
+    (the ABS reference speed runs low on snow), so the default read a correct ABS stop as up to a
+    quarter locked. With ABS on, the check now in effect rewards braking at all; it would judge
+    real locks if the drill ever ran with ABS off. Issue #127 (ABS slip on snow) is where the lock
+    threshold becomes shared again, once ABS holds the slip near the peak of the curve.
+  - **Reference stopping distance (outcome):** 12 m on dry (V1's upper bound, 48 m from
+    100 km/h, at 50 km/h) and 33 m on snow (V2's upper bound).
+  - **Shown:** when the drill ends, the end notice shows both stopping distances side by side,
+    then the shared drill-end line (R39): "Stopping distance: dry 12 m, packed snow 27 m. The run
+    is over. Press R to try again." (whole metres). The post-run screen (#48) will show the score
+    and feedback from `DriveSession.drillResult` (one shared run report per part, R39's
+    `drillRunReport`).
+  - **Not measured:** the four-second following distance the drill teaches (issue #115, item 4:
+    the scenario format has no field for it). The drill's brief says it (R34).
+- **Owner question:** with ABS on and the lock read at -0.9, the technique points cannot be lost
+  in this drill: holding the speed and pumping the brake (0.4 s on, 0.4 s off) still gets
+  technique 30/30 and scores about 86 against about 100 for press and hold (the gap is smoothness
+  and the longer stop; `tests/validation/drill1FeelTheGrip.test.ts`). Should drill 1's checks add
+  `noAbsPumping` or `pressAndHoldWithAbs`, so the post-run screen (#48) never shows full technique
+  to a driver who pumped with ABS (ICBC Learn to Drive Smart: press and hold, do not pump)?
+- **Alternatives:** two separate drills (dry, snow), which loses the side-by-side comparison; one
+  run with both stops (the pad is too short to stop, turn back and reach 50 km/h again on the
+  snow lane); the default lock threshold (penalises ABS at work); counting only the parts run in
+  the mean (a failed first part could score as well as a passed drill).
+- **Why:** the concept's drill 1 is "same speed, same stop, on dry then packed snow"; two parts
+  of one scenario keep the comparison in one drill with the start states R31 already set, and
+  nothing acts on the car during a run (a part starts as a reset does). Scored through the model
+  (`tests/validation/drill1FeelTheGrip.test.ts`): the stopping distances the drill reports are
+  within 2 % of the validation stops from the same speed, and keeping the speed and braking firmly
+  scores about 100 against about 70 for speeding up to the line and stabbing at the brake, and
+  about 86 for keeping the speed and pumping the brake.
+- **Where:** `src/scenarios/drill1FeelTheGrip.ts`, `src/scenarios/drills.ts` (parts, scoring
+  options), `src/coach/drillResult.ts` (a multi-part wrapper over `drillRunReport`),
+  `src/app/session.ts` (`driveDrill`, `stoppingDistancesLine`), `STRINGS.drillRun`.
+- **To reverse:** the constants and the scoring options in `src/scenarios/drill1FeelTheGrip.ts`;
+  the mean of the parts in `drillResult` (`src/coach/drillResult.ts`).
+
 ### R39. Drill 2, ABS emergency stop: start, end of the run, scoring options and end notice
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #38 ·
@@ -1869,6 +1932,67 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants in `src/scenarios/absOffDrill.ts`; set
   `ABS_OFF_THRESHOLD_USE` to 0 for the plain "no wheel locked" measure; drop `failedTotalCap` from
   the options to remove the cap.
+
+### R41. Drill 4, gentle start on a hill: start, end of the run, scoring and TCS in the gentle-throttle check
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #40
+
+- **Decided:**
+  - **Set-up:** R31's drill 4 start, unchanged: at rest in first gear, in the right lane halfway
+    up the training area's 8 % climb (50 m from its top), packed snow, ABS, TCS and ESC on, and
+    the driver may switch them (to feel the wheels spin without TCS, and see the TCS light with
+    it). Nothing holds the car: with no pedal it rolls back down the grade, as a real car on a
+    launch clutch would. Nothing about the car changes during the run (Product Rule 1).
+  - **End of the run:** it completes when the car crosses the top of the climb, whatever the time
+    it took; it fails on a hit, when every wheel leaves the road, or at **60 s** (a car that never
+    gets there). A gentle start (throttle 0.3) takes about 11 s. The top cannot be crossed tail
+    first from below, so no heading check (R29).
+  - **Scoring:** one technique check, `gentleThrottle`, W12's weights and no other option. Per
+    W17 (R26) the score never reads the time or distance of the climb: the outcome is only
+    "reached the top", and prevention's safe speed over the climb is **50 km/h**, above what any
+    start from rest reaches in the 50 m to the top (about 39 km/h at full throttle) or rolling back
+    to the foot, so it gives every run its full marks and rewards neither a slow nor a fast climb.
+  - **TCS in `gentleThrottle` (issue #115, item 2; every drill using the check):** the check now
+    counts a snapshot as not gentle when a front or rear wheel spins (slip 0.3 or more, as before)
+    **or TCS is acting**. Before, a floored pedal with TCS on earned full marks, because TCS held
+    the slip near 0.15. TCS acting means the pedal asked the tires for more than they had; the
+    check reads that through the tires, not a pedal threshold of its own. Drill 1 (#37) uses the
+    same check.
+  - **Scored on the model** (`tests/validation/hillStartDrill.test.ts`, steady pedals from the
+    start): throttle 0.3 with TCS on or off, 100 of 100 (front slip 0.13, TCS idle, top in
+    11.4 s); full throttle with TCS off, 70.8 (slip to the tire model's bound, top in 10.0 s);
+    full throttle with TCS on, 70.7 (TCS acting 97 % of the run, top in 10.3 s). The floored runs
+    reach the top sooner and still score lower (W17). The spin starts between throttle 0.3 and
+    0.4 on this grade; TCS starts acting in the same range.
+  - **V10 on the drill:** the same runs reproduce spec 11's V10 on the training area's grade:
+    with the road wheels at 5° from 3 s and ESC off, 1.20°/m with the wheels spinning against
+    1.80°/m at 0.3 with TCS on and 1.76°/m at full throttle with TCS on (67 % and 69 %, V10 asks
+    under 85 %).
+  - **Owner question, keyboard drivers:** the keyboard's Shift cap (spec 7: 50 %) is above where
+    the wheels start to spin here (0.3 to 0.4), so a keyboard driver holding Shift and the
+    accelerator spins the wheels (TCS off) or makes TCS act all the way up (TCS on), and scores
+    about 70. Tapping the key instead costs the smoothness marks (each tap is a pedal cycle) and,
+    scripted with the keyboard's ramps, often does not climb at all within 60 s. A gamepad
+    trigger has no such limit. **Proposed:** lower the Shift cap to 30 % (a spec 7 change, all
+    drills), or let the smoothness measure ignore throttle cycles under the Shift cap. Not done
+    here: both change shared controls or scoring beyond this drill.
+- **Alternatives:** score prevention with a lower safe speed (it would reward a slower climb,
+  which W17 rules out); weigh prevention at 0 and move its points to technique (a W12 change for
+  one drill); start below the climb and ask for a stop on the grade first (the format has no
+  "stopped, then crossed a line" condition, as R39 found); score `gentleThrottle` with a pedal
+  threshold (a number with no source; the tires already say when the pedal is too much); start
+  with TCS off (issue #115 suggested it; the issue asks for TCS on and off, and the TCS light
+  is part of the brief).
+- **Why:** teach what the sources support (ICBC Learn to Drive Smart p. 122: "Accelerate gently.
+  Sudden starts can send a vehicle into a skid or cause the wheels to spin."): spinning wheels
+  steer poorly and can start a skid, TCS keeps them near their peak, and a gentle pedal needs
+  neither; without claiming that flooring it climbs slower (W17).
+- **Where:** `src/scenarios/drill4HillStart.ts` (`HILL_START_CALIBRATION`),
+  `src/scenarios/drills.ts` (`DRILL_SOURCES`), `src/coach/score.ts` (`gentleThrottle`); tests in
+  `src/scenarios/drill4HillStart.test.ts`, `src/coach/score.test.ts`,
+  `tests/validation/hillStartDrill.test.ts`, `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `HILL_START_CALIBRATION`; drop the `tcs.active` term in
+  `gentleThrottle` (the floored run with TCS on then scores 100 again).
 
 ### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
 

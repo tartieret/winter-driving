@@ -151,6 +151,11 @@ test('the drill list shows drills 1 to 7, those not landed yet coming soon', asy
     /coming-soon/,
   );
   await expect(page.getByText('ABS emergency stop')).toBeVisible();
+  // Drill 4 is playable (#40).
+  await expect(page.locator('.drill-item[data-drill="drill-4-hill-start"]')).not.toHaveClass(
+    /coming-soon/,
+  );
+  await expect(page.getByText('Gentle start on a hill')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
   expect(errors).toEqual([]);
@@ -214,6 +219,28 @@ test('drill 3 (braking without ABS) runs from the drill list to its end (issue #
   await expect(app).toHaveAttribute('data-screen', 'driving');
   await expect(app).not.toHaveAttribute('data-run-outcome', /.*/);
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  expect(errors).toEqual([]);
+});
+
+test('drill 4: pull away up the hill, the run ends at the top with a score', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-4-hill-start"]');
+  await item.getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // At rest halfway up the 8 % climb, TCS on: hold the accelerator until the car crosses the top
+  // of the climb, 50 m ahead (about 10 s with TCS holding the wheels near their peak).
+  await page.keyboard.down('ArrowUp');
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 40_000 });
+  await page.keyboard.up('ArrowUp');
+  await expect(app).toHaveAttribute('data-run-outcome', 'completed', { timeout: 10_000 });
+  const score = Number(await app.getAttribute('data-run-score'));
+  // A floored pedal makes TCS act the whole climb: the gentle-throttle check loses its marks.
+  expect(score).toBeGreaterThan(0);
+  expect(score).toBeLessThan(90);
   expect(errors).toEqual([]);
 });
 

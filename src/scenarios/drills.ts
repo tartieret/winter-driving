@@ -9,7 +9,8 @@
  * add their entries to `DRILL_SOURCES` as their scenarios land (#36 to #43), with the scenario id
  * and title key that `PLANNED_DRILLS` (src/app/drills.ts, owner review R28) gives them, and the
  * drill's scoring options (`ScoreOptions`, src/coach/score.ts) when it needs more than the
- * defaults.
+ * defaults. A drill may have several parts, runs of its scenario from different start states
+ * (`DrillPart`; drill 1: the same stop on dry, then on snow; owner review R38).
  *
  * `createDrillRegistry` checks every entry once, when the app loads: the scenario passes
  * `validateScenario`, is a drill, and can be completed.
@@ -18,8 +19,10 @@
 import type { ScoreOptions } from '../coach/score';
 import type { DrillTitleKey } from '../ui/strings';
 import { absOffDrillSource } from './absOffDrill';
+import { FEEL_THE_GRIP } from './drill1FeelTheGrip';
 import { absStopDrillSource } from './drill2AbsStop';
-import type { EndCondition, Scenario, ScoringHooks, StationRange } from './types';
+import { hillStartDrillSource } from './drill4HillStart';
+import type { EndCondition, Scenario, ScoringHooks, StartState, StationRange } from './types';
 import { formatScenarioErrors, validateScenario } from './validate';
 
 /** What passing a drill takes, read off its scenario (spec 6.1 and 8.4). */
@@ -40,6 +43,28 @@ export interface SuccessCriteria {
   techniqueChecks: ScoringHooks['techniqueChecks'];
 }
 
+/**
+ * One part of a drill: a run of the drill's scenario from its own start state. Most drills are one
+ * part, from the scenario's start. A drill of several parts (drill 1: the same stop on dry, then on
+ * snow) runs them in order, each a run of its own (a `reset` to the part's start), and goes on to
+ * the next part only when a part completes. Nothing here acts on the car during a run: a part sets
+ * where the car starts, as the scenario's start does (Product Rule 1).
+ */
+export interface DrillPart {
+  /** Identifier, unique in the drill (also the key of the part's label in src/ui/strings.ts). */
+  readonly id: string;
+  /** Where, how fast and with which aids the part starts; it must pass as the scenario's start. */
+  readonly start: Readonly<StartState>;
+  /**
+   * Reference stopping distance of the part, m (> 0), for the score's outcome
+   * (`ScoreOptions.stoppingDistanceReference`, src/coach/score.ts), or undefined for none.
+   */
+  readonly stoppingDistanceReference?: number;
+}
+
+/** The id of the one part of a drill that lists no parts. */
+export const SINGLE_PART_ID = 'run';
+
 /** One drill as the app lists it. */
 export interface DrillEntry {
   /** The drill's id: its scenario's id. */
@@ -49,6 +74,11 @@ export interface DrillEntry {
   /** The validated scenario the worker loads (`loadScenario`). */
   readonly scenario: Readonly<Scenario>;
   readonly successCriteria: Readonly<SuccessCriteria>;
+  /**
+   * The drill's parts, in order, at least one. The first part's start is the scenario's start, so
+   * a restart of the loaded scenario restarts the drill.
+   */
+  readonly parts: readonly DrillPart[];
   /** The drill's scoring options (`scoreRun`, src/coach/score.ts); empty for the defaults. */
   readonly scoreOptions: Readonly<ScoreOptions>;
 }
@@ -59,8 +89,14 @@ export interface DrillSource {
   /** Key of the drill's title in `STRINGS.drills.planned` (src/ui/strings.ts). */
   titleKey: DrillTitleKey;
   /**
+   * The drill's parts, in order (see `DrillPart`). Omitted: one part, from the scenario's start.
+   * Given: the scenario's start is replaced by the first part's.
+   */
+  parts?: readonly DrillPart[];
+  /**
    * The drill's scoring options: check weights, a reference stopping distance, an obstacle zone
-   * (`ScoreOptions`, src/coach/score.ts). The defaults when absent.
+   * (`ScoreOptions`, src/coach/score.ts). The defaults when absent. A part's own reference
+   * stopping distance (`DrillPart`) replaces the one given here for that part.
    */
   scoreOptions?: ScoreOptions;
 }
@@ -98,7 +134,10 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
   const drills: DrillEntry[] = [];
   const byId = new Map<string, DrillEntry>();
   for (const source of sources) {
-    const validation = validateScenario(source.scenario);
+    const first = source.parts?.[0];
+    const validation = validateScenario(
+      first === undefined ? source.scenario : { ...source.scenario, start: first.start },
+    );
     if (!validation.ok) {
       throw new Error(
         `drill "${String(source.scenario.id)}": ${formatScenarioErrors(validation.errors)}`,
@@ -117,6 +156,7 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
       titleKey: source.titleKey,
       scenario,
       successCriteria: criteria,
+      parts: drillParts(scenario, source.parts),
       scoreOptions: source.scoreOptions ?? {},
     });
     drills.push(entry);
@@ -125,8 +165,46 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
   return { drills, get: (id) => byId.get(id) };
 }
 
+/**
+ * The checked parts of a drill: each part's start passes as the scenario's start, ids are unique,
+ * and a reference stopping distance is positive. No parts listed: one part from the scenario's
+ * start.
+ */
+function drillParts(scenario: Scenario, parts: readonly DrillPart[] | undefined): DrillPart[] {
+  if (parts === undefined) {
+    return [Object.freeze({ id: SINGLE_PART_ID, start: scenario.start })];
+  }
+  if (parts.length === 0) throw new Error(`drill "${scenario.id}" lists no parts`);
+  const ids = new Set<string>();
+  return parts.map((part) => {
+    if (ids.has(part.id)) throw new Error(`drill "${scenario.id}": part "${part.id}" listed twice`);
+    ids.add(part.id);
+    const reference = part.stoppingDistanceReference;
+    if (reference !== undefined && !(reference > 0 && Number.isFinite(reference))) {
+      throw new Error(`drill "${scenario.id}": part "${part.id}" stopping reference ${reference}`);
+    }
+    const checked = validateScenario({ ...scenario, start: part.start });
+    if (!checked.ok) {
+      throw new Error(
+        `drill "${scenario.id}", part "${part.id}": ${formatScenarioErrors(checked.errors)}`,
+      );
+    }
+    const start = checked.scenario.start;
+    return Object.freeze({
+      id: part.id,
+      start,
+      ...(reference === undefined ? {} : { stoppingDistanceReference: reference }),
+    });
+  });
+}
+
 /** The drills of the MVP, in order. Drills 1 to 7 add themselves here (#36 to #43). */
-export const DRILL_SOURCES: readonly DrillSource[] = [absStopDrillSource(), absOffDrillSource()];
+export const DRILL_SOURCES: readonly DrillSource[] = [
+  FEEL_THE_GRIP,
+  absStopDrillSource(),
+  absOffDrillSource(),
+  hillStartDrillSource(),
+];
 
 /** The app's drill registry. */
 export const DRILLS: DrillRegistry = createDrillRegistry(DRILL_SOURCES);

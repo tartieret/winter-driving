@@ -36,6 +36,8 @@ interface Frame {
   /** Front axle friction use, 0..1 (default 0). */
   frontUse?: number;
   collision?: boolean;
+  /** TCS switched on and acting (cutting torque or braking a wheel). */
+  tcsActive?: boolean;
 }
 
 function inputOf(f: Frame): DriverInput {
@@ -71,6 +73,8 @@ function synth(duration: number, at: (t: number) => Frame): ReplayRecord {
     });
     s.frontFrictionUse = f.frontUse ?? 0;
     s.collision = f.collision ?? false;
+    s.aids.tcs.enabled = f.tcsActive ?? false;
+    s.aids.tcs.active = f.tcsActive ?? false;
     s.input = inputOf(f);
     return s;
   };
@@ -556,6 +560,23 @@ describe('action technique checks', () => {
     // Twice as far, same technique: same score.
     const further = synth(3, () => ({ throttle: 0.3, wheelSlip: 0.1, speed: 6 }));
     expect(score(further)).toBe(score(gentle));
+  });
+
+  it('gentle throttle: TCS acting costs marks too, so it cannot hide a floored pedal (#115)', () => {
+    const s = drill(['gentleThrottle']);
+    const score = (r: ReplayRecord) =>
+      check(scoreRun(s, r, 'completed', { events: [] }), 'gentleThrottle')?.score;
+    // TCS holds the slip under the spin threshold, but acted for the last two of three seconds.
+    const floored = synth(3, (t) => ({
+      throttle: 1,
+      wheelSlip: 0.15,
+      speed: 4,
+      tcsActive: t >= 1,
+    }));
+    expect(score(floored)).toBeGreaterThan(0.3);
+    expect(score(floored)).toBeLessThan(0.36);
+    // TCS on but idle under a gentle pedal: full marks.
+    expect(score(synth(3, () => ({ throttle: 0.3, wheelSlip: 0.1, speed: 3 })))).toBe(1);
   });
 
   it('steer around the obstacle: steering while braking, half credit after a hit', () => {

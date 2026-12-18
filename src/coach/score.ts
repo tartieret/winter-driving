@@ -53,7 +53,9 @@
  *   drill 3), the front axle's friction use at or over it: the brake uses most of the front tires'
  *   grip without locking them.
  * - `gentleThrottle`: share of the time on the throttle with no wheel spinning (slip ratio at or
- *   above `wheelSpinSlip`). It never rewards climbing time or distance (W17).
+ *   above `wheelSpinSlip`) and TCS not acting: TCS acting means the pedal asked the tires for more
+ *   than they had, so a floored pedal does not earn full marks because TCS hid the spin (issue
+ *   #115, item 2; owner-review R41). It never rewards climbing time or distance (W17).
  * - `pressAndHoldWithAbs`: from the first firm application with ABS switched on until the car
  *   stops, the share of the time the pedal stayed at `firmBrake` or more.
  * - `noAbsPumping`: no pumping event (zero after any pumping); full marks when the brake was never
@@ -630,7 +632,7 @@ function gentleThrottle(run: Run): number | null {
   return shareGood(
     run,
     (s) => s.input.throttle > t.brakeReleased,
-    (s) => anyWheel(s, (k) => k >= c.wheelSpinSlip),
+    (s) => s.aids.tcs.active || anyWheel(s, (k) => k >= c.wheelSpinSlip),
   );
 }
 
