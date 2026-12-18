@@ -127,7 +127,7 @@ export const SEDAN: Readonly<VehicleParams> = {
 export const SEDAN_CHASSIS: Readonly<Chassis> = deriveChassis(SEDAN);
 
 /**
- * The sedan's body as one box (estimate, calibration; owner-review R20), the outline the renderer
+ * The sedan's body as one box (estimate, calibration; owner-review R22), the outline the renderer
  * draws (src/render/sedan.ts, `buildBody`): 0.95 m of front overhang ahead of the front axle and
  * 1.05 m behind the rear one (4.70 m long), 1.80 m wide, from the sills 0.22 m above the road to
  * the roof at 1.42 m, at rest on flat ground. The mirrors and the rounded corners are left out.

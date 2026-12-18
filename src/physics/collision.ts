@@ -38,7 +38,7 @@ export interface BodyContact {
   obstacleMass: number;
 }
 
-/** How the body bounces and slides on an obstacle. Calibration values (owner-review R20). */
+/** How the body bounces and slides on an obstacle. Calibration values (owner-review R22). */
 export interface ContactResponse {
   /** Coefficient of restitution e, 0..1, dimensionless. */
   restitution: number;
@@ -53,7 +53,7 @@ export interface ContactResponse {
 
 /**
  * The sedan's body against a guard rail, a stopped car or a cone (estimate, calibration;
- * owner-review R20):
+ * owner-review R22):
  * - e = 0.2: a car hitting a rigid barrier rebounds at a small fraction of its impact speed; its
  *   crumple zone takes most of the energy.
  * - μ = 0.3: painted sheet steel sliding on a steel rail or a painted body, low end of the 0.3 to

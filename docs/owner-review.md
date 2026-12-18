@@ -820,10 +820,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants there; `src/physics/aids/esc.test.ts` and
   `tests/validation/stabilityControl.test.ts` check each behaviour.
 
-### R20. Collisions: the car's body box, bounce and friction, cones knocked away
+### R22. Collisions: the car's body box, bounce and friction, cones knocked away
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #19 ·
-**PR:** see the issue
+**PR:** #97
 
 - **Decided:**
   - **The car's body is one box** 4.70 m long, 1.80 m wide, from the sills 0.22 m above the road to
@@ -892,6 +892,72 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Where:** `src/physics/tire.ts`, `tests/validation/braking.test.ts`, W15.
 - **To reverse:** set `FULL_SLIDE_SLIP_NORM` very large (the old split everywhere), or change it;
   `tire.test.ts` and `braking.test.ts` (V4) show the effect.
+
+### R23. Coach events: thresholds and how the spec's definitions are read
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #45
+
+- **Decided:** the five events of spec 8.2 use the spec's figures (front axle friction use 0.95 and
+  a yaw rate 20 % short of the target; body slip 4° and growing; recovery under 2° with both axles
+  under 0.9; overcorrection within 3 s; pumping within 2 s), plus these values the spec does not
+  set:
+  - a front-wheel skid needs a yaw rate target of at least 0.05 rad/s (about 3°/s), so a
+    straight-line stop on locked wheels is not a skid; no skid starts under 3 m/s;
+  - the front axle also counts as saturated when a front wheel's normalised combined slip
+    (computed from its recorded slip ratio, slip angle and surface) is 1 or more: friction use
+    falls past the peak (about 0.91 for a locked wheel on dry asphalt, 0.95 on packed snow), so
+    0.95 alone misses a locked front on dry asphalt and only just catches one on snow;
+  - the yaw rate target is the coach's own linear bicycle model, r = Vx·δ / (L + K·Vx²), from the
+    recorded forward speed and road-wheel angle and the car's wheelbase and understeer gradient
+    (as in R15), without the cap at ESC's friction estimate that `VehicleState.yawRateTarget`
+    carries: with the cap, a front-wheel skid would only be found with ESC off;
+  - a rear-wheel skid needs the car moving forward ("growing" means larger than at the previous
+    60 Hz snapshot);
+  - a reaction is the first change after onset of more than 0.02 of steering travel (about 10° of
+    steering wheel) or 0.1 of a pedal, compared with the input held at onset; by default it is
+    correct when nothing moved the wrong way (no pedal pressed harder, no steering toward the
+    skid), and a drill may give its own rule (spec 8.4);
+  - an input already moving at onset (changed within the last 0.05 s: a keyboard ramp, a wheel
+    being turned) is not the reaction for up to 0.7 s after onset, a driver's reaction time:
+    within it, that channel is measured from the moment it stops (no change for 0.05 s) or
+    reverses (from its value before the reversal), so a ramp that ends within that time is
+    not "adding lock" and letting go of the turn key is the reaction. A motion still going the same
+    way at 0.7 s is measured from its value then, so going on turning into an understeer (a turn
+    key held to full lock, a wheel still being turned in) or pressing a pedal further reads as a
+    wrong reaction, as spec 8.4 ("no added lock in understeer") and ICBC Learn to Drive Smart
+    (straighten the wheels in a front-wheel skid) ask. 0.7 s is the brake reaction time of an
+    alert driver to an expected signal, about 0.5 s to notice plus 0.2 s to move (Green, "How long does it take
+    to stop?", Transportation Human Factors 2(3), 2000; about 1.25 s when unexpected, 1.5 s when
+    surprised), so the coach does not blame the fastest driver for a motion they could not yet
+    have stopped. The
+    price: a driver who needs longer to notice the skid is told they added lock;
+  - after a wrong first reaction the coach also reports the first correct one (spec 8.4, "skid
+    onset to first correct input"), with the baselines taken again the same way but without the
+    0.7 s limit (the rest of a wrong motion is measured from where it stops or reverses); a skid
+    has at most these two reaction events;
+  - not detected yet (follow-up): a front-wheel skid that turns into a rear-wheel skid on the
+    same side stays one front skid, and two front skids in opposite turns within 3 s (an evasive
+    lane change that understeers twice) count as an overcorrection;
+  - a skid that swings to the other side without passing the recovery thresholds (a fishtail)
+    counts as an overcorrection with 0 s since recovery;
+  - pumping is the brake released (pedal at or under 0.1) and reapplied (at or over 0.3) at least
+    twice within 2 s, with ABS switched on and active within the last 2 s, above 3 m/s; one event
+    per two reapplications. Pumping with ABS off is not flagged (it is the technique without ABS).
+- **Alternatives:** recovery required before any overcorrection, as the spec reads literally
+  (misses the most common overcorrection, the fishtail, where the axles stay saturated as the tail
+  swings across); a reaction threshold of 0.01 of steering (too close to keyboard ramp noise);
+  counting reapplications at any brake pressure (a driver modulating gently would read as pumping);
+  reading `VehicleState.yawRateTarget` (ties the coach to ESC's state); measuring every reaction
+  from the input held at onset (a keyboard ramp reads as a wrong reaction 15 ms after onset);
+  excusing a motion under way at onset for as long as it goes on (the coach then rewards a driver
+  who keeps turning into an understeer); a grace of 0.5 s (Green's noticing time alone: blames
+  the fastest driver for the 0.2 s it takes to move the hand); a grace of 1.25 s or 1.5 s (Green's
+  unexpected and surprise cases: lets most of a wrong turn-in go unscored).
+- **Why:** each value keeps a quiet drive, a straight ABS stop and a press-and-hold free of events,
+  and finds the model's own skids (tests in `tests/validation/coachEvents.test.ts`).
+- **Where:** `src/coach/events.ts` (`COACH_EVENT_THRESHOLDS`, `classifyReaction`).
+- **To reverse:** change the constants or the rule there; `src/coach/events.test.ts` checks each
+  threshold with a positive and a negative case.
 
 ## Blocked
 
