@@ -74,6 +74,11 @@ jobs:
         if: steps.pkg.outputs.present == 'true'
         run: npm run build
 
+      # Spec 10: under 10 MB compressed for the first drill (the whole build is measured)
+      - name: Download size
+        if: steps.pkg.outputs.present == 'true'
+        run: npm run size
+
   smoke:
     # Browser smoke tests (issue #52, docs/spec.md section 12): the production build served by
     # vite preview, on Chromium with software WebGL. The @smoke subset only: the timing and frame

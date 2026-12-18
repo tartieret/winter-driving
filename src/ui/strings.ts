@@ -327,6 +327,8 @@ export const STRINGS = {
     canvasLabel: 'The car on the road',
     /** Tooltip of the mouse steering mark (src/app/session.ts). */
     mouseCentre: 'Mouse steering: the centre mark is straight ahead, the end marks full lock.',
+    /** The `?perf` frame-cost readout before a run goes on the road (developer-facing, #53). */
+    perfWaiting: 'Frame cost: measured while driving.',
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
     /**

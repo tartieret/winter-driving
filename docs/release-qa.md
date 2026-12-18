@@ -34,6 +34,38 @@ the checks under `Unreleased`, then rename that heading to the release version.
   check that each trace scores well when driven again; whether it helps a driver compare needs a
   person.
 
+- **Frame rate, main-thread time and physics budget on the reference laptop (issue #53, R50).**
+  On the reference laptop of R50 (Core i5-1135G7, Iris Xe, 8 GB dual-channel, 1920x1080 at 60 Hz,
+  on mains power, Windows power mode "Best performance", current Chrome, no other tab or app
+  open). Record the exact model, the Windows display scaling and Chrome's version.
+  1. Open the release build at `/?perf` (or locally: `npm run build && npm run preview`, then
+     `http://localhost:4173/?perf`). Press F11 for full screen. In Settings, check that the quality
+     preset is Medium (the default).
+  2. Free drive, Mountain highway, Start. Drive in the right lane at about 80 km/h for the whole
+     road. The readout at the top of the view shows the frame rate, the mean and 95th percentile
+     main-thread time per frame, the render call's share, and the draw calls and triangles. Write
+     down all of them after 10 s on the straight at the start, on the bridge, and in the shaded
+     curve after it (let each settle for about 5 s).
+  3. Pass: at least 59 fps and a mean under 12 ms at all three places, and the low-frame-rate and
+     "running slow" warnings never show. If it fails, note the draw calls and triangles and try
+     the Low preset (Settings) to see whether the GPU or the main thread is the limit (a frame rate
+     that rises on Low while the main-thread time stays well under 12 ms points at the GPU).
+  4. Main-thread work outside the frame callback (input timer, worker messages, HUD layout and
+     paint, garbage collection): with DevTools open (F12, then the Performance panel; DevTools makes
+     the page a little slower), record 10 s of driving on the bridge. In the Main track, check that
+     the work of each frame (the tasks between two frame markers) stays under 12 ms apart from rare
+     spikes, and note the longest.
+  5. Physics real-time ratio: in the same recording, open the physics worker's track (a worker
+     thread named after `physics.worker`), select the 10 s and read "Scripting" in the Summary tab: under 1 s (10 % of a core,
+     spec 10). Then open `/?worker&seconds=30`: it must report 1000 steps per second (within 1 %),
+     never running slow.
+  6. Repeat steps 1 to 3 in Firefox (the readout works the same; Firefox's timer is coarser, so
+     trust the mean more than the 95th percentile). Put the figures in
+     `docs/reports/mvp.md` (Performance).
+  Why: tests run headless with software WebGL (SwiftShader) on a cloud machine with no GPU, at
+  about 5 to 10 fps; the frame rate and the cost of the draw calls on a laptop GPU can only be
+  measured on the laptop.
+
 - **Replay viewer and telemetry strip (issue #49, PR #141, R47).** On `/`, Drills, at 1280x800 and
   1920x1080, in Chrome and Firefox on a laptop with integrated graphics: run drills 1, 2, 5, 6 and
   7 (once well, once badly), press Replay (or P) on the post-run screen. Check that the replay
