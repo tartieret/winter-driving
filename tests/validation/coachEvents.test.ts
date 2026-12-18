@@ -199,6 +199,39 @@ describe('coach events on recorded runs of the model (spec 8.2)', () => {
     expect(run.live).toEqual(run.replay);
   });
 
+  it('front-wheel skid on locked wheels on dry asphalt (friction use fallen past the peak)', () => {
+    const run = recordRun(
+      'dryAsphalt',
+      50,
+      [...LOCKED_TURN, { at: 1.6, set: { brake: 0, steer: 0.03 }, ramp: 0.2 }],
+      AIDS_OFF,
+      3,
+    );
+    print('front skid on dry asphalt, brake released', run.replay);
+    expect(kinds(run.replay)).toEqual(['skidOnset', 'reaction', 'recovery']);
+    expect(run.replay[0]).toMatchObject({ type: 'front', direction: 1 });
+    expect(ofKind(run.replay, 'reaction')[0]).toMatchObject({ first: true, correct: true });
+    expect(run.live).toEqual(run.replay);
+  });
+
+  it('front-wheel skid, more lock then unwinding: wrong first move, then the first correct one', () => {
+    const run = recordRun(
+      'packedSnow',
+      50,
+      [...LOCKED_TURN, { at: 1.5, set: { steer: 0.4 } }, { at: 2, set: { steer: 0.1 } }],
+      AIDS_OFF,
+      3,
+    );
+    print('front skid, more lock then unwinding', run.replay);
+    const reactions = ofKind(run.replay, 'reaction');
+    expect(reactions.map((r) => [r.first, r.correct])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    expect(reactions[1]?.time).toBeCloseTo(2.001, 6);
+    expect(run.live).toEqual(run.replay);
+  });
+
   it('front-wheel skid on locked wheels, more lock added: wrong reaction, no recovery', () => {
     const run = recordRun(
       'packedSnow',

@@ -3,8 +3,10 @@
  * and pumping, detected from what the replay record holds (src/coach/replay.ts).
  *
  * The detectors read only the recorded run: the driver input of every step and the 60 Hz state
- * snapshots (`VehicleState` fields such as `frontFrictionUse`, `bodySlipAngle`, `yawRateTarget`,
- * `aids.abs.active`). They never reach into the vehicle model, so a replay finds exactly the
+ * snapshots (`VehicleState` fields such as `frontFrictionUse`, `bodySlipAngle`, `roadWheelAngle`,
+ * the front wheels' slips and surface, `aids.abs.active`), plus the car's fixed parameters
+ * (wheelbase, understeer gradient). They never reach into the vehicle's running state, so a replay
+ * finds exactly the
  * events the live run found: `CoachEventDetector` is fed step by step during a run (the worker
  * records the same inputs and snapshots), and `detectEvents` feeds it a decoded record in the same
  * order. Both give the same events for the same record (tested in events.test.ts).
@@ -17,17 +19,36 @@
  * ## Definitions
  *
  * - **Skid onset** (checked at each snapshot, speed at least `minSpeed`):
- *   - front-wheel skid: front axle friction use above `frontFrictionUse` and the yaw rate short of
- *     the bicycle-model target (`yawRateTarget`) by more than `yawRateShortfall` of it, with a
- *     target of at least `minYawRateTarget` (a straight-line stop asks for no yaw, so it is never
- *     a front-wheel skid). Direction: the side of the turn asked for.
+ *   - front-wheel skid: the front axle saturated and the yaw rate short of the bicycle-model
+ *     target by more than `yawRateShortfall` of it, with a target of at least `minYawRateTarget`
+ *     (a straight-line stop asks for no yaw, so it is never a front-wheel skid). Direction: the
+ *     side of the turn asked for.
+ *     - Saturated: front axle friction use above `frontFrictionUse`, or a front wheel on the
+ *       ground with a normalised combined slip (`TireForces.slipNorm`, from its recorded slip
+ *       ratio, slip angle and surface) of at least `frontSlipNorm`. Friction use falls again past
+ *       the peak (about 0.91 for a locked wheel on dry asphalt), so it cannot see a sliding tire on
+ *       its own (src/physics/tire.ts).
+ *     - Target: the coach's own linear bicycle model, r = Vx·δ / (L + K·Vx²) with the recorded
+ *       forward speed and road-wheel angle and the car's wheelbase and understeer gradient (spec
+ *       4.5; owner-review R15), 0 under 1 m/s. Not `VehicleState.yawRateTarget`, which is capped
+ *       by ESC's friction estimate: the coach must find the same skid with ESC on or off.
  *   - rear-wheel skid: body slip angle above `rearBodySlipAngle` and larger than at the previous
  *     snapshot, the car moving forward. Direction: the side the nose swings to, the opposite of
  *     the body slip angle's sign (tail out to the right, β < 0: direction +1, left).
- * - **Driver reaction:** the first input change after onset, against the input held at onset:
- *   steering by more than `reactionSteer`, a pedal by more than `reactionPedal`. Classified with
- *   the default rule of `classifyReaction` (the official technique, see there) unless a drill
- *   gives its own (spec 8.4: "per drill").
+ * - **Driver reaction:** the first input change after onset: steering by more than
+ *   `reactionSteer`, a pedal by more than `reactionPedal`, against each channel's baseline.
+ *   Classified with the default rule of `classifyReaction` (the official technique, see there)
+ *   unless a drill gives its own (spec 8.4: "per drill").
+ *   - Baseline: a channel still at rest at onset (no change within `inputMotionWindow`) is
+ *     measured from its value at onset. A channel moving at onset (a keyboard ramp, a steering
+ *     wheel being turned) is not the driver's reaction to a skid that has only just started: it
+ *     is measured from the moment it stops (no change for `inputMotionWindow`: its value then)
+ *     or reverses (its value before the reversal), so letting go of a turn key counts and the
+ *     rest of the ramp does not.
+ *   - After a wrong first reaction the detector keeps looking for the first correct one (spec
+ *     8.4: "skid onset to first correct input"), with the baselines taken again the same way. A
+ *     skid has at most two reaction events: the first (`first: true`) and, if that was wrong, the
+ *     first correct one (`first: false`).
  * - **Recovery:** body slip angle back under `recoveryBodySlipAngle` and both axles under
  *   `recoveryFrictionUse`. Ends the skid.
  * - **Overcorrection:** a skid onset in the direction opposite to the previous skid, within
@@ -38,16 +59,31 @@
  *   `pumpingWindow`, speed at least `minSpeed`), the brake released (pedal at or under
  *   `brakeReleased`) and reapplied (at or over `brakeApplied`) at least `pumpingReapplies` times
  *   within `pumpingWindow`. One event per such group: the count starts again after it.
+ *
+ * Times: every time is step × physicsStep, for inputs and snapshots alike, so live and replay
+ * compare the same numbers even when a replay stores `state.time` in single precision.
+ *
+ * Not detected yet: a front-wheel skid that turns into a rear-wheel skid on the same side
+ * (understeer, then lift-off oversteer) stays one front skid; two front skids in opposite turns
+ * within `overcorrectionWindow` (an evasive lane change that understeers twice) count as an
+ * overcorrection (owner-review R20).
  */
 
+import { SURFACES } from '../physics/surfaces';
+import { computeTireForces, createTireForces } from '../physics/tire';
 import type { DriverInput, VehicleState } from '../physics/types';
 import { degreesToRadians } from '../physics/units';
+import { understeerGradient } from '../physics/vehicle';
+import { deriveChassis, type VehicleParams } from '../physics/vehicles/params';
+import { SEDAN, SEDAN_CHASSIS } from '../physics/vehicles/sedan';
 import type { ReplayRecord } from './replay';
 
 /** Calibration values of the detectors (spec 8.2; owner-review R20). SI units. */
 export interface CoachEventThresholds {
   /** Front axle friction use above which a yaw shortfall is a front-wheel skid (spec: 0.95). */
   frontFrictionUse: number;
+  /** Normalised combined slip of one front wheel at or above which the axle is saturated (1: peak). */
+  frontSlipNorm: number;
   /** Share of the yaw rate target the car must fall short by (spec: 20 %), 0..1. */
   yawRateShortfall: number;
   /** Smallest yaw rate target, rad/s, for a front-wheel skid: below it the driver asks for none. */
@@ -72,6 +108,12 @@ export interface CoachEventThresholds {
   reactionSteer: number;
   /** Pedal change that counts as a reaction, 0..1. */
   reactionPedal: number;
+  /**
+   * An input channel that changed within this time is moving, s: at onset its reaction is measured
+   * from when it stops or reverses. Longer than a 30 Hz input frame, so a ramp fed frame by frame
+   * reads as one motion.
+   */
+  inputMotionWindow: number;
   /** Speed under which no skid starts and no pumping counts, m/s. */
   minSpeed: number;
 }
@@ -79,6 +121,7 @@ export interface CoachEventThresholds {
 /** Default calibration (owner-review R20). */
 export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   frontFrictionUse: 0.95,
+  frontSlipNorm: 1,
   yawRateShortfall: 0.2,
   minYawRateTarget: 0.05,
   rearBodySlipAngle: degreesToRadians(4),
@@ -92,6 +135,7 @@ export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   // About 10° of steering wheel on the sedan (full lock ±525°).
   reactionSteer: 0.02,
   reactionPedal: 0.1,
+  inputMotionWindow: 0.05,
   minSpeed: 3,
 };
 
@@ -107,7 +151,7 @@ export type InputChannel = 'steer' | 'throttle' | 'brake';
 /** One input channel that changed past its reaction threshold. */
 export interface InputChange {
   channel: InputChannel;
-  /** Value now minus value at onset (normalised steer, +left; pedals 0..1). */
+  /** Value now minus the channel's baseline (normalised steer, +left; pedals 0..1). */
   delta: number;
 }
 
@@ -132,7 +176,12 @@ export interface ReactionEvent extends EventBase {
   skid: number;
   /** Time from the skid onset to this input, s. */
   reactionTime: number;
-  /** Every channel past its threshold at this step. */
+  /**
+   * True for the first input change of the skid; false for the first correct change after a wrong
+   * first one (spec 8.4: "skid onset to first correct input").
+   */
+  first: boolean;
+  /** Every channel past its threshold at this step, against its baseline (see the module doc). */
   changes: InputChange[];
   /** Whether the reaction follows the technique (`classifyReaction` or the drill's rule). */
   correct: boolean;
@@ -208,6 +257,40 @@ export interface CoachEventOptions {
   thresholds?: Partial<CoachEventThresholds>;
   /** Reaction rule of the drill (default `classifyReaction`). */
   reactionRule?: ReactionRule;
+  /** The car that was driven, for the bicycle-model yaw rate target (default the sedan). */
+  vehicle?: Readonly<VehicleParams>;
+}
+
+/**
+ * Intended yaw rate of the linear bicycle model, r = Vx·δ / (L + K·Vx²), rad/s, +left; 0 when
+ * |Vx| is under 1 m/s (spec 4.5). Uncapped: unlike `VehicleState.yawRateTarget` it does not
+ * depend on ESC's friction estimate.
+ *
+ * @param forwardSpeed Vx, m/s, vehicle frame
+ * @param roadWheelAngle δ, rad, +left
+ * @param wheelbase L, m
+ * @param understeerGradient K, rad/(m/s²)
+ */
+export function bicycleYawRate(
+  forwardSpeed: number,
+  roadWheelAngle: number,
+  wheelbase: number,
+  understeerGradient: number,
+): number {
+  if (Math.abs(forwardSpeed) < 1) return 0;
+  return (
+    (forwardSpeed * roadWheelAngle) / (wheelbase + understeerGradient * forwardSpeed * forwardSpeed)
+  );
+}
+
+const INPUT_CHANNELS: readonly InputChannel[] = ['steer', 'throttle', 'brake'];
+
+/** How one input channel is measured during a skid. */
+interface ChannelBaseline {
+  /** The value changes are measured from; null while the motion under way at onset goes on. */
+  value: number | null;
+  /** Direction of that motion (+1 increasing, -1 decreasing); 0 when measured. */
+  ramp: number;
 }
 
 interface ActiveSkid {
@@ -216,7 +299,11 @@ interface ActiveSkid {
   direction: Side;
   onsetTime: number;
   inputAtOnset: DriverInput;
+  baselines: Record<InputChannel, ChannelBaseline>;
+  /** A first reaction was reported. */
   reacted: boolean;
+  /** A correct reaction was reported: nothing more to look for. */
+  done: boolean;
   peakBodySlipAngle: number;
 }
 
@@ -240,8 +327,19 @@ export class CoachEventDetector {
 
   private readonly t: CoachEventThresholds;
   private readonly rule: ReactionRule;
+  private readonly wheelbase: number;
+  private readonly understeerGradient: number;
+  private readonly tire = createTireForces();
   private step = 0;
   private input: DriverInput | null = null;
+  /** Each channel's value at the step before the current one. */
+  private readonly previous: Record<InputChannel, number> = { steer: 0, throttle: 0, brake: 0 };
+  /** Time each channel last changed, s, and the sign of that change. */
+  private readonly lastChange: Record<InputChannel, { time: number; sign: number }> = {
+    steer: { time: -Infinity, sign: 0 },
+    throttle: { time: -Infinity, sign: 0 },
+    brake: { time: -Infinity, sign: 0 },
+  };
   private previousSlip: number | null = null;
   private speed = 0;
   private skids = 0;
@@ -262,14 +360,29 @@ export class CoachEventDetector {
   ) {
     this.t = { ...COACH_EVENT_THRESHOLDS, ...options.thresholds };
     this.rule = options.reactionRule ?? classifyReaction;
+    const vehicle = options.vehicle ?? SEDAN;
+    this.wheelbase = vehicle.wheelbase;
+    this.understeerGradient = understeerGradient(
+      vehicle === SEDAN ? SEDAN_CHASSIS : deriveChassis(vehicle),
+    );
   }
 
   /** The input applied at the next step. */
   addInput(input: Readonly<DriverInput>): CoachEvent[] {
+    // The first input has nothing before it: it counts as no change.
+    const before = this.input ?? input;
+    for (const c of INPUT_CHANNELS) this.previous[c] = before[c];
     this.step += 1;
     this.input = copyInput(input);
     const time = this.step * this.physicsStep;
     const found: CoachEvent[] = [];
+    for (const c of INPUT_CHANNELS) {
+      const d = input[c] - this.previous[c];
+      if (d !== 0) {
+        this.lastChange[c].time = time;
+        this.lastChange[c].sign = Math.sign(d);
+      }
+    }
     this.checkReaction(time, found);
     this.checkPumping(time, found);
     return this.emit(found);
@@ -282,7 +395,7 @@ export class CoachEventDetector {
     }
     const found: CoachEvent[] = [];
     this.speed = state.speed;
-    if (state.aids.abs.active) this.lastAbsTime = state.time;
+    if (state.aids.abs.active) this.lastAbsTime = this.step * this.physicsStep;
     if (this.step > 0) this.checkSkid(state, found);
     this.previousSlip = state.bodySlipAngle;
     return this.emit(found);
@@ -295,6 +408,7 @@ export class CoachEventDetector {
 
   private checkSkid(s: Readonly<VehicleState>, found: CoachEvent[]): void {
     const t = this.t;
+    const time = s.step * this.physicsStep;
     const slip = Math.abs(s.bodySlipAngle);
     const active = this.active;
     if (active !== null) active.peakBodySlipAngle = Math.max(active.peakBodySlipAngle, slip);
@@ -317,13 +431,13 @@ export class CoachEventDetector {
       ) {
         found.push({
           kind: 'recovery',
-          time: s.time,
+          time,
           step: s.step,
           skid: active.index,
-          duration: s.time - active.onsetTime,
+          duration: time - active.onsetTime,
           peakBodySlipAngle: active.peakBodySlipAngle,
         });
-        this.recovered = { index: active.index, direction: active.direction, time: s.time };
+        this.recovered = { index: active.index, direction: active.direction, time };
         this.active = null;
       }
       return;
@@ -332,8 +446,8 @@ export class CoachEventDetector {
     if (onset === null) return;
     const r = this.recovered;
     const over =
-      r !== null && r.direction !== onset.direction && s.time - r.time <= t.overcorrectionWindow
-        ? { previousSkid: r.index, sinceRecovery: s.time - r.time }
+      r !== null && r.direction !== onset.direction && time - r.time <= t.overcorrectionWindow
+        ? { previousSkid: r.index, sinceRecovery: time - r.time }
         : null;
     this.startSkid(s, onset.type, onset.direction, found, over);
   }
@@ -347,15 +461,52 @@ export class CoachEventDetector {
     if (s.velocity.x > 0 && slip > t.rearBodySlipAngle && slip > previous) {
       return { type: 'rear', direction: s.bodySlipAngle > 0 ? -1 : 1 };
     }
-    const target = s.yawRateTarget;
+    const target = bicycleYawRate(
+      s.velocity.x,
+      s.roadWheelAngle,
+      this.wheelbase,
+      this.understeerGradient,
+    );
     if (
-      s.frontFrictionUse > t.frontFrictionUse &&
       Math.abs(target) >= t.minYawRateTarget &&
+      this.frontSaturated(s) &&
       s.angularVelocity.z * Math.sign(target) < (1 - t.yawRateShortfall) * Math.abs(target)
     ) {
       return { type: 'front', direction: target > 0 ? 1 : -1 };
     }
     return null;
+  }
+
+  /** Front axle friction use over the threshold, or a front wheel past its peak slip. */
+  private frontSaturated(s: Readonly<VehicleState>): boolean {
+    if (s.frontFrictionUse > this.t.frontFrictionUse) return true;
+    for (let i = 0; i < 2; i++) {
+      const w = s.wheels[i];
+      if (w === undefined || !w.inContact) continue;
+      // Fz = Fz0 = 1: the normalised slip does not depend on the load.
+      const tire = computeTireForces(
+        SURFACES[w.surface],
+        1,
+        1,
+        w.slipRatio,
+        w.slipAngle,
+        this.tire,
+      );
+      if (tire.slipNorm >= this.t.frontSlipNorm) return true;
+    }
+    return false;
+  }
+
+  /** Takes each channel's baseline from now on (see the module doc). */
+  private baselinesAt(time: number): Record<InputChannel, ChannelBaseline> {
+    const input = this.input as DriverInput;
+    const out = {} as Record<InputChannel, ChannelBaseline>;
+    for (const c of INPUT_CHANNELS) {
+      const last = this.lastChange[c];
+      const moving = time - last.time <= this.t.inputMotionWindow;
+      out[c] = moving ? { value: null, ramp: last.sign } : { value: input[c], ramp: 0 };
+    }
+    return out;
   }
 
   private startSkid(
@@ -366,49 +517,72 @@ export class CoachEventDetector {
     over: { previousSkid: number; sinceRecovery: number } | null,
   ): void {
     const index = this.skids++;
+    const time = s.step * this.physicsStep;
     this.active = {
       index,
       type,
       direction,
-      onsetTime: s.time,
+      onsetTime: time,
       inputAtOnset: copyInput(this.input as DriverInput),
+      baselines: this.baselinesAt(time),
       reacted: false,
+      done: false,
       peakBodySlipAngle: Math.abs(s.bodySlipAngle),
     };
     this.recovered = null;
-    found.push({ kind: 'skidOnset', time: s.time, step: s.step, skid: index, type, direction });
+    found.push({ kind: 'skidOnset', time, step: s.step, skid: index, type, direction });
     if (over !== null) {
-      found.push({ kind: 'overcorrection', time: s.time, step: s.step, skid: index, ...over });
+      found.push({ kind: 'overcorrection', time, step: s.step, skid: index, ...over });
     }
   }
 
   private checkReaction(time: number, found: CoachEvent[]): void {
     const a = this.active;
-    if (a === null || a.reacted) return;
+    if (a === null || a.done) return;
     const now = this.input as DriverInput;
-    const before = a.inputAtOnset;
     const changes: InputChange[] = [];
-    const steer = now.steer - before.steer;
-    if (Math.abs(steer) > this.t.reactionSteer) changes.push({ channel: 'steer', delta: steer });
-    for (const channel of ['throttle', 'brake'] as const) {
-      const delta = now[channel] - before[channel];
-      if (Math.abs(delta) > this.t.reactionPedal) changes.push({ channel, delta });
+    for (const c of INPUT_CHANNELS) {
+      const b = a.baselines[c];
+      if (b.value === null) {
+        const d = now[c] - this.previous[c];
+        if (d !== 0 && Math.sign(d) === -b.ramp) {
+          // Reversed: measured from the value before the reversal.
+          b.value = this.previous[c];
+        } else if (d === 0 && time - this.lastChange[c].time > this.t.inputMotionWindow) {
+          // Stopped: measured from where it stopped.
+          b.value = now[c];
+        } else {
+          continue;
+        }
+        b.ramp = 0;
+      }
+      const delta = now[c] - b.value;
+      const threshold = c === 'steer' ? this.t.reactionSteer : this.t.reactionPedal;
+      if (Math.abs(delta) > threshold) changes.push({ channel: c, delta });
     }
     if (changes.length === 0) return;
+    const correct = this.rule({
+      type: a.type,
+      direction: a.direction,
+      inputAtOnset: a.inputAtOnset,
+      changes,
+    });
+    const first = !a.reacted;
     a.reacted = true;
+    if (correct) a.done = true;
+    // After a wrong move, look for the first correct one, from baselines taken again now. The
+    // channel that just moved counts as moving, so the rest of a wrong ramp is not reported.
+    else a.baselines = this.baselinesAt(time);
+    if (!first && !correct) return;
     found.push({
       kind: 'reaction',
       time,
       step: this.step,
       skid: a.index,
       reactionTime: time - a.onsetTime,
+      first,
       changes,
-      correct: this.rule({
-        type: a.type,
-        direction: a.direction,
-        inputAtOnset: before,
-        changes,
-      }),
+      correct,
     });
   }
 

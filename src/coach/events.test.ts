@@ -4,9 +4,12 @@ import type { DriverInput, VehicleState } from '../physics/types';
 import { degreesToRadians } from '../physics/units';
 import { SCENARIO_FORMAT_VERSION } from '../scenarios/types';
 import { isSnapshotStep } from '../worker/recorder';
+import { understeerGradient } from '../physics/vehicle';
+import { SEDAN, SEDAN_CHASSIS } from '../physics/vehicles/sedan';
 import {
   COACH_EVENT_THRESHOLDS,
   CoachEventDetector,
+  bicycleYawRate,
   classifyReaction,
   detectEvents,
   type CoachEvent,
@@ -34,7 +37,12 @@ interface Frame {
   vx?: number;
   slip?: number;
   yawRate?: number;
-  target?: number;
+  /** Yaw rate as a share of the bicycle-model target (overrides `yawRate`). */
+  yawShare?: number;
+  /** `VehicleState.yawRateTarget`, the ESC-capped sensor the coach must not read (default 0). */
+  sensorTarget?: number;
+  /** Slip ratio of both front wheels (default 0). */
+  frontSlipRatio?: number;
   front?: number;
   rear?: number;
   absActive?: boolean;
@@ -50,16 +58,39 @@ function inputOf(f: Frame): DriverInput {
   };
 }
 
+const K = understeerGradient(SEDAN_CHASSIS);
+
+/** The coach's yaw rate target for a frame. */
+function targetOf(f: Frame): number {
+  const speed = f.speed ?? 20;
+  return bicycleYawRate(
+    f.vx ?? speed,
+    (f.steer ?? 0) * SEDAN.maxRoadWheelAngle,
+    SEDAN.wheelbase,
+    K,
+  );
+}
+
 function stateOf(step: number, f: Frame): VehicleState {
   const s = createVehicleState();
   const speed = f.speed ?? 20;
   s.step = step;
-  s.time = step * DT;
+  // Rounded as a single-precision replay would: the detector must not read it.
+  s.time = Math.fround(step * DT);
   s.speed = speed;
   s.velocity = { x: f.vx ?? speed, y: 0, z: 0 };
   s.bodySlipAngle = f.slip ?? 0;
-  s.angularVelocity = { x: 0, y: 0, z: f.yawRate ?? 0 };
-  s.yawRateTarget = f.target ?? 0;
+  const yawRate = f.yawShare === undefined ? (f.yawRate ?? 0) : f.yawShare * targetOf(f);
+  s.angularVelocity = { x: 0, y: 0, z: yawRate };
+  s.yawRateTarget = f.sensorTarget ?? 0;
+  s.roadWheelAngle = (f.steer ?? 0) * SEDAN.maxRoadWheelAngle;
+  for (const i of [0, 1]) {
+    const w = s.wheels[i];
+    if (w === undefined) continue;
+    w.surface = 'dryAsphalt';
+    w.inContact = true;
+    w.slipRatio = f.frontSlipRatio ?? 0;
+  }
   s.frontFrictionUse = f.front ?? 0.2;
   s.rearFrictionUse = f.rear ?? 0.1;
   s.aids.abs.enabled = f.abs ?? true;
@@ -112,14 +143,13 @@ const ofKind = <K extends CoachEvent['kind']>(list: readonly CoachEvent[], kind:
 /** A left turn whose rear lets go at 1 s: body slip grows to -8° by 1.5 s (tail out right). */
 function rearSkidLeft(t: number): Frame {
   const slip = t < 1 ? 0 : -Math.min(8, ((t - 1) / 0.5) * 8) * DEG;
-  return { steer: 0.1, slip, yawRate: 0.5, target: 0.35, front: 0.9, rear: 1 };
+  return { steer: 0.1, slip, yawRate: 0.5, front: 0.9, rear: 1 };
 }
 
 describe('skid onset (spec 8.2)', () => {
-  const frontSkid = (f: Frame) => () => ({
+  const frontSkid = (f: Frame) => (): Frame => ({
     steer: 0.2,
-    target: 0.4,
-    yawRate: 0.2,
+    yawShare: 0.5,
     front: 0.97,
     ...f,
   });
@@ -133,15 +163,28 @@ describe('skid onset (spec 8.2)', () => {
   });
 
   it('gives a front-wheel skid in a right turn the direction -1', () => {
-    const found = events(0.5, frontSkid({ steer: -0.2, target: -0.4, yawRate: -0.2 }));
+    const found = events(0.5, frontSkid({ steer: -0.2 }));
     expect(found[0]).toMatchObject({ type: 'front', direction: -1 });
+  });
+
+  it('uses its own uncapped yaw rate target, not the ESC-capped sensor', () => {
+    // With ESC on, the sensor target is capped near the yaw rate the car manages.
+    const found = events(0.5, frontSkid({ sensorTarget: 0.5 * targetOf({ steer: 0.2 }) }));
+    expect(found[0]).toMatchObject({ type: 'front', direction: 1 });
+  });
+
+  it('finds a front-wheel skid on a locked front wheel whose friction use has fallen to 0.91', () => {
+    const found = events(0.5, frontSkid({ front: 0.91, frontSlipRatio: -1 }));
+    expect(found[0]).toMatchObject({ type: 'front', direction: 1 });
   });
 
   it.each<[string, Frame]>([
     ['the front axle is at 0.94 friction use', { front: 0.94 }],
-    ['the yaw rate is only 12.5 % short', { yawRate: 0.35 }],
-    ['the yaw rate is above the target', { yawRate: 0.5 }],
-    ['the driver asks for no yaw (a straight-line stop)', { target: 0.03, yawRate: 0 }],
+    ['the front wheels are just under their peak slip', { front: 0.94, frontSlipRatio: -0.09 }],
+    ['the yaw rate is only 12.5 % short', { yawShare: 0.875 }],
+    ['the yaw rate is above the target', { yawShare: 1.25 }],
+    ['the driver asks for no yaw (a straight-line stop)', { steer: 0.005, yawShare: 0 }],
+    ['the driver asks for no yaw on locked wheels', { steer: 0, frontSlipRatio: -1 }],
     ['the car is slower than 3 m/s', { speed: 2 }],
   ])('finds no front-wheel skid when %s', (_, f) => {
     expect(events(0.5, frontSkid(f))).toEqual([]);
@@ -255,7 +298,7 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
     const found = events(2, reactAt({ steer: -0.05 }));
     const onset = ofKind(found, 'skidOnset')[0];
     const reaction = ofKind(found, 'reaction')[0];
-    expect(reaction).toMatchObject({ skid: 0, correct: true });
+    expect(reaction).toMatchObject({ skid: 0, first: true, correct: true });
     expect(reaction?.changes).toEqual([{ channel: 'steer', delta: expect.closeTo(-0.15, 4) }]);
     // The input of step 1501 is the first one held from 1.5 s.
     expect(reaction?.step).toBe(1501);
@@ -283,12 +326,87 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
       (steer: number) =>
       (t: number): Frame => ({
         steer: t < 0.3 ? 0.2 : steer,
-        target: 0.4,
-        yawRate: 0.2,
+        yawShare: 0.5,
         front: 0.97,
       });
     expect(ofKind(events(0.5, front(0.1)), 'reaction')[0]?.correct).toBe(true);
     expect(ofKind(events(0.5, front(0.3)), 'reaction')[0]?.correct).toBe(false);
+  });
+
+  /**
+   * A front-wheel skid (axle saturated from `from` s, yaw at 60 % of the target) under the given
+   * steering.
+   */
+  const understeer =
+    (steer: (t: number) => number, from = 0) =>
+    (t: number): Frame => ({ steer: steer(t), yawShare: 0.6, front: t < from ? 0.5 : 0.97 });
+  /** Keyboard steering: ramps at 1/0.75 per s toward `range`, released at `release` s. */
+  const keyboard =
+    (range: number, release: number, frames = false) =>
+    (t: number) => {
+      // The browser samples the keyboard once per 60 Hz frame; the worker holds it between frames.
+      const at = frames ? Math.floor(t * 60) / 60 : t;
+      const held = Math.min(range, at / 0.75);
+      if (at < release) return held;
+      const peak = Math.min(range, release / 0.75);
+      return Math.max(0, peak - (at - release) / 0.25);
+    };
+
+  it.each([
+    ['every step', false],
+    ['once per 60 Hz frame', true],
+  ])('ignores a keyboard ramp under way at onset and times the release (input %s)', (_, frames) => {
+    const found = events(1, understeer(keyboard(0.3, 0.5, frames), 0.1));
+    const onset = ofKind(found, 'skidOnset')[0];
+    // The onset comes while the turn key is still ramping the steering (0.3 at 0.225 s).
+    expect(onset?.time).toBeGreaterThanOrEqual(0.1);
+    expect(onset?.time).toBeLessThan(0.12);
+    const reactions = ofKind(found, 'reaction');
+    expect(reactions).toHaveLength(1);
+    expect(reactions[0]).toMatchObject({ first: true, correct: true });
+    expect(reactions[0]?.changes[0]?.channel).toBe('steer');
+    expect(reactions[0]?.changes[0]?.delta).toBeLessThan(0);
+    // Released at 0.5 s; past 0.02 of unwinding 16 ms later (one more frame when sampled).
+    expect(reactions[0]?.time).toBeGreaterThan(0.5);
+    expect(reactions[0]?.time).toBeLessThan(0.5 + 0.02 * 0.25 + 1 / 60 + 2 * DT);
+  });
+
+  it('measures a key released mid-ramp from the steering it had reached', () => {
+    const found = events(1, understeer(keyboard(1, 0.2), 0.1));
+    const reaction = ofKind(found, 'reaction');
+    expect(reaction).toHaveLength(1);
+    expect(reaction[0]).toMatchObject({ first: true, correct: true });
+    expect(reaction[0]?.time).toBeLessThanOrEqual(0.2 + 0.02 * 0.25 + 2 * DT);
+  });
+
+  it('reports no reaction while a keyboard ramp under way at onset only goes on', () => {
+    expect(kinds(events(1, understeer(keyboard(0.3, Infinity), 0.1)))).toEqual(['skidOnset']);
+  });
+
+  it('reports the first correct input after a wrong first move', () => {
+    // Steering 0.2, more lock at 0.3 s (wrong), unwound to 0.1 at 0.6 s (correct).
+    const found = events(
+      1,
+      understeer((t) => (t < 0.3 ? 0.2 : t < 0.6 ? 0.3 : 0.1)),
+    );
+    const onset = ofKind(found, 'skidOnset')[0];
+    const reactions = ofKind(found, 'reaction');
+    expect(reactions.map((r) => [r.first, r.correct])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    expect(reactions[0]?.step).toBe(301);
+    expect(reactions[1]?.step).toBe(601);
+    expect(reactions[1]?.reactionTime).toBeCloseTo(0.601 - (onset?.time ?? 0), 9);
+    expect(reactions[1]?.changes).toEqual([{ channel: 'steer', delta: expect.closeTo(-0.2, 4) }]);
+  });
+
+  it('reports nothing more once a correct reaction is found', () => {
+    const found = events(
+      1,
+      understeer((t) => (t < 0.3 ? 0.2 : t < 0.6 ? 0.1 : 0.4)),
+    );
+    expect(ofKind(found, 'reaction').map((r) => r.correct)).toEqual([true]);
   });
 
   it('ignores changes under the thresholds (steer 0.02, pedals 0.1)', () => {

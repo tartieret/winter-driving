@@ -716,12 +716,31 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   set:
   - a front-wheel skid needs a yaw rate target of at least 0.05 rad/s (about 3°/s), so a
     straight-line stop on locked wheels is not a skid; no skid starts under 3 m/s;
+  - the front axle also counts as saturated when a front wheel's normalised combined slip
+    (computed from its recorded slip ratio, slip angle and surface) is 1 or more: friction use
+    falls past the peak (about 0.91 for a locked wheel on dry asphalt, 0.95 on packed snow), so
+    0.95 alone misses a locked front on dry asphalt and only just catches one on snow;
+  - the yaw rate target is the coach's own linear bicycle model, r = Vx·δ / (L + K·Vx²), from the
+    recorded forward speed and road-wheel angle and the car's wheelbase and understeer gradient
+    (as in R15), without the cap at ESC's friction estimate that `VehicleState.yawRateTarget`
+    carries: with the cap, a front-wheel skid would only be found with ESC off;
   - a rear-wheel skid needs the car moving forward ("growing" means larger than at the previous
     60 Hz snapshot);
   - a reaction is the first change after onset of more than 0.02 of steering travel (about 10° of
     steering wheel) or 0.1 of a pedal, compared with the input held at onset; by default it is
     correct when nothing moved the wrong way (no pedal pressed harder, no steering toward the
     skid), and a drill may give its own rule (spec 8.4);
+  - an input already moving at onset (changed within the last 0.05 s: a keyboard ramp, a wheel
+    being turned) is not the reaction: that channel is measured from the moment it stops (no
+    change for 0.05 s) or reverses (from its value before the reversal). Holding the turn key
+    when the front washes out is not "adding lock"; letting go of it is the reaction. The price:
+    a deliberate turn-in already under way at onset is not scored until it stops;
+  - after a wrong first reaction the coach also reports the first correct one (spec 8.4, "skid
+    onset to first correct input"), with the baselines taken again the same way; a skid has at
+    most these two reaction events;
+  - not detected yet (follow-up): a front-wheel skid that turns into a rear-wheel skid on the
+    same side stays one front skid, and two front skids in opposite turns within 3 s (an evasive
+    lane change that understeers twice) count as an overcorrection;
   - a skid that swings to the other side without passing the recovery thresholds (a fishtail)
     counts as an overcorrection with 0 s since recovery;
   - pumping is the brake released (pedal at or under 0.1) and reapplied (at or over 0.3) at least
@@ -730,7 +749,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **Alternatives:** recovery required before any overcorrection, as the spec reads literally
   (misses the most common overcorrection, the fishtail, where the axles stay saturated as the tail
   swings across); a reaction threshold of 0.01 of steering (too close to keyboard ramp noise);
-  counting reapplications at any brake pressure (a driver modulating gently would read as pumping).
+  counting reapplications at any brake pressure (a driver modulating gently would read as pumping);
+  reading `VehicleState.yawRateTarget` (ties the coach to ESC's state); measuring every reaction
+  from the input held at onset (a keyboard ramp reads as a wrong reaction 15 ms after onset).
 - **Why:** each value keeps a quiet drive, a straight ABS stop and a press-and-hold free of events,
   and finds the model's own skids (tests in `tests/validation/coachEvents.test.ts`).
 - **Where:** `src/coach/events.ts` (`COACH_EVENT_THRESHOLDS`, `classifyReaction`).
