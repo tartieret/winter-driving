@@ -2765,8 +2765,8 @@ R40, R43 and R44
   - **Trees:** snow-laden spruces (three branch layers, 7 to 17 m tall, varied tint and taper):
     dark green needles on the steep skirt of each layer and snow on its shallow upper face (the
     snow follows each facet's slope), from 10 m beyond any road's paved edge out to the terrain's
-    edge, thinner near the road and in clusters, none in the creek under the bridge. Scenery only: no collider, no shadow. Low draws
-    40 % of them, for margin on a weak laptop.
+    edge, thinner near the road and in clusters, none in the creek under the bridge. Scenery
+    only: no collider, no shadow. Low draws 40 % of them, for margin on a weak laptop.
   - **Guard rails:** drawn as a galvanised W-beam (two ridges) on posts. Until now each rail's
     collider boxes were also drawn, as a grey wall that hid the beam and the posts; they are no
     longer drawn (the collider is unchanged). The beam's face toward the road is the collider's
@@ -2781,10 +2781,10 @@ R40, R43 and R44
   W11 chose code); (2) all trees at low too (they are instanced, but a weak laptop gains margin
   from fewer), or a shorter tree draw distance at low (thinning keeps the forest's look); (3)
   tree shadows (the sun's shadow covers only the 24 m around the car, which no tree reaches);
+  (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m);
   (5) for the driver camera, a modelled door mirror instead of the cabin (it shows at the edge of
   the view without framing it, and a mirror with a working reflection costs a second render), or
-  no cabin at all (the hood alone, with the door mirror floating in the corner);
-  (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m).
+  no cabin at all (the hood alone, with the door mirror floating in the corner).
 - **Why:** the owner asked for a clear step toward realism before the simulator is shared
   (2026-12-18, #108); a car, rails and trees that read as real ones are what a driver looks at
   most. Product rule 1 holds: the render reads the physics state and never writes it.
@@ -2794,6 +2794,55 @@ R40, R43 and R44
   `src/render/materials/`, `src/render/quality.ts`.
 - **To reverse:** set the preset fields back (`materialTier: 'basic'` everywhere gives the old
   cost), or revert the PR.
+
+### R54. Graphics upgrade, wheels: tire tracks and snow spray, and the cabin's mirror
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** the tracks and spray PR
+
+- **Decided:**
+  - **Tire tracks:** on packed snow each wheel leaves a track where its contact point has been,
+    taken from the car as it is drawn (render state only). A rolling tyre prints its tread: snow
+    pressed a step darker and a little glossier than the snow beside it, with the block pattern
+    of a winter tyre and soft edges. A sliding tyre (slip angle above about 6°, or a wheel locked
+    or spinning, from the slip the physics reports) leaves a wider, smoothed mark: its width is
+    the tyre's width and contact patch length seen across the direction it moves, plus the snow
+    it pushes aside, and the tread blocks smear into streaks. No tracks on dry asphalt or in the
+    air. Tracks fade out over the last third of their length behind the car: 60 m at low, 150 m
+    at medium, 300 m at high (`trackLength`, a new preset field), and are cleared when a run
+    restarts or a replay goes back in time (a jump forward leaves a gap). One draw call for all
+    four wheels.
+  - **Snow spray:** small soft white particles thrown from the wheels on packed snow, a little at
+    speed and much more with slip (wheelspin, a locked wheel, a slide), tossed higher the faster
+    the tyre slips, falling and fading within about a second. None at low, up to 240 at once at
+    medium, 640 at high (`sprayParticles`, a new preset field). One draw call.
+  - **Looks only, no grip and no cue the physics does not give:** the tracks and the spray are
+    drawn from the state the car is drawn from and nothing reads them back. A fresh track has
+    exactly the grip of the snow beside it (Product Rule 1, as in R52). A smeared mark appears
+    only where the tyre model reports a slide, so it shows what the car did, never a slide the
+    physics did not produce.
+  - **Cabin (R53 follow-up):** the dashboard and the roof's edge reach just inside the body sides,
+    and a dark lower dashboard toward the knees and door trim under the side windows hide the
+    body's belt line, which runs through the cabin inside the car model, so no gap and no red
+    paint show at a wide field of view (checked up to 90°: the bottom of the view is dark trim,
+    and the lower left corner looks out through the side window). The interior mirror moves from about 30° right and 17° up to
+    about 32° right and 12° up, mounted on the windscreen by a short stem, so at 1280x800 it sits
+    under the HUD's grip and heading panel and right of the coaching text instead of behind the
+    panel. The HUD is unchanged.
+- **Alternatives:** (1) decals projected onto the road (exact on any surface, but a draw call or
+  a shader pass per mark); (2) tracks that never fade (memory grows with the drive); (3) spray at
+  low too (a few hundred points are cheap, but low is kept for the weakest laptops); (4) moving
+  the HUD panel instead of the mirror (the panel's place is shared by every view; the mirror is
+  only in the driver view); (5) rebuilding the tracks from the recording after a replay scrub
+  (exact, but a larger change; the tracks start again from a point scrubbed back to).
+- **Why:** #108: what the wheels leave in the snow is what a driver sees of a skid in the mirror
+  and in a replay, and it makes the road look driven on. Product Rule 1 holds: render only.
+- **Where:** `src/render/tireTracks.ts`, `src/render/snowSpray.ts`, `src/render/wheelEffects.ts`,
+  `src/render/materials/tracks.ts`, `src/render/materials/spray.ts`,
+  `src/render/materials/proceduralMaps.ts`, `src/render/sedanInterior.ts`,
+  `src/render/quality.ts`.
+- **To reverse:** set `sprayParticles` to 0 and `trackLength` to 0 in every preset (a zero
+  length draws no track), or revert the PR; the mirror's place is `INTERIOR_LAYOUT.mirror`.
 
 ### R55. Graphics upgrade, trees: BC conifers in winter, near and far
 
@@ -2830,8 +2879,8 @@ R40, R43 and R44
   - **Textures:** generated at load (W19), painted in a worker so the page does not stall while
     they are made (about 150 ms off the main thread); the trees are invisible for that moment
     after the first load. If the worker has not answered within 4 s, the textures are painted on
-    the main thread instead, so the trees never stay invisible. No specular sheen on needles and snow, so cards seen edge-on do not
-    catch the sky.
+    the main thread instead, so the trees never stay invisible. No specular sheen on needles and
+    snow, so cards seen edge-on do not catch the sky.
   - **Cost:** the trees are drawn in four draw calls whatever their number (one impostor mesh,
     one near mesh per species), against one per 200 m cell before.
   - **Test:** the end-to-end highway test now records the reset notice in the page instead of

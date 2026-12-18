@@ -54,6 +54,12 @@ export interface QualityPreset {
   snowSparkle: boolean;
   /** Anisotropic filtering of the generated textures (samples); the GPU's maximum caps it. */
   textureAnisotropy: number;
+  /**
+   * Length of the tire tracks the car leaves in snow before they fade out, m (./tireTracks.ts). One draw call for all four wheels whatever the length.
+   */
+  trackLength: number;
+  /** Most snow spray particles thrown by the wheels at once (./snowSpray.ts); 0 draws none. */
+  sprayParticles: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
@@ -72,6 +78,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     environmentLighting: false,
     snowSparkle: false,
     textureAnisotropy: 4,
+    trackLength: 60,
+    sprayParticles: 0,
   },
   medium: {
     shadows: true,
@@ -88,6 +96,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     environmentLighting: true,
     snowSparkle: false,
     textureAnisotropy: 8,
+    trackLength: 150,
+    sprayParticles: 240,
   },
   high: {
     shadows: true,
@@ -104,6 +114,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     environmentLighting: true,
     snowSparkle: true,
     textureAnisotropy: 16,
+    trackLength: 300,
+    sprayParticles: 640,
   },
 };
 
@@ -140,6 +152,8 @@ export interface RenderSettings {
   environmentLighting: boolean;
   snowSparkle: boolean;
   textureAnisotropy: number;
+  trackLength: number;
+  sprayParticles: number;
 }
 
 /** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
@@ -173,5 +187,7 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     environmentLighting: preset.environmentLighting,
     snowSparkle: preset.physicalMaterials && preset.snowSparkle,
     textureAnisotropy: preset.textureAnisotropy,
+    trackLength: preset.trackLength,
+    sprayParticles: preset.sprayParticles,
   };
 }
