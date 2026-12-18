@@ -996,6 +996,88 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   `src/app/preview.ts` to apply inputs on arrival; for the benchmark, change the factor in
   `physicsBudget.test.ts`.
 
+### R26. Handling validation: snow lateral tire shape, and ESC against a braked lift-off
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #23 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Lift from a steady state.** V8 and V9 (spec 11) now lift 15 s into the run, once the test
+    driver has settled the car on the circle (0.25 g within 0.01 g, radial error under 0.1 m,
+    both checked before the lift). The earlier run lifted at 6 s, while the driver was still
+    correcting its line (the car at about 0.28 g and turning faster than steady): its 6.1° with
+    ESC off came from that swing. From the steady state the same model gave 3.7° (V8 not met)
+    and 3.7° with ESC on (V9 not met). The lift and the brake move over 0.1 s from the driver's
+    last pedal values (`releaseRamp` of the test driver, PR #88 review), as V8 says.
+  - **Packed snow lateral shape:** C 1.45 (was 1.3), peak at 8° (was 10°), E 0. The cornering
+    stiffness (the slope at small slip, B·C about 19.4 per rad) is unchanged within 1 %, so steady
+    cornering, the relaxation lengths and V6 barely move; the peak is sharper and a fully sliding
+    tire keeps about 76 % of its peak lateral force (sin(C·π/2)) instead of 89 %. A rear axle
+    pushed past its peak by the lift and the brake then loses grip, and the tail swings: V8 6.64°
+    within 2 s (over 5°). Dry asphalt keeps C 1.3 at 7°.
+  - **ESC** (amends R21):
+    - **Oversteer dead band** 0.01 rad/s (about 0.6°/s) plus 3 % of the intended yaw rate,
+      narrower than the understeer band (0.05 rad/s plus 15 %, unchanged). The car never turns
+      faster than the linear model in steady driving, and on snow a sliding tail shows only a
+      small yaw rate excess (about 0.02 rad/s) while the body slip builds.
+    - **Inner rear released against oversteer.** While ESC brakes the outer front wheel against
+      oversteer, it sets a pressure ceiling of 0 on the inner rear wheel (the hook's `ceiling`,
+      which ESC did not use before): a braked inner rear both pulls the car into the turn and
+      spends the rear grip the tail needs. It only matters while the driver brakes, and the
+      HUD shows that wheel as acted on only then. Production ESC lowers as well as raises single
+      wheels' pressures (van Zanten, SAE 2000-01-1633); the choice of wheel is calibration.
+    - **Body slip first** (PR #96 review): a demand that would add rotation in the direction that
+      grows the body slip (the inner rear brake against apparent understeer while the tail is
+      out) is dropped once the body slip estimate passes half the 6° threshold (van Zanten, SAE
+      2000-01-1633).
+    - Unchanged: the 6° body slip threshold, its 0.1 s estimator lag, the gains, the friction
+      estimate.
+- **Measured** (`tests/validation/steadyStateCircle.test.ts`, `tests/validation/liftOff.test.ts`,
+  1 ms step), before, then after:
+  - V6 snow 0.356 g, then 0.358 g (0.30 to 0.40); dry 0.853 g both (0.80 to 0.95). Peak lateral
+    acceleration averaged over 0.5 s, speed raised at 0.1 m/s² on the 100 m circle.
+  - V7 snow: front saturates first, rear never, both; understeer gradient 1.52°/g, then 1.27°/g
+    below 80 % of the peak (0.81 and 0.71°/g over its lower half), with the path curvature r/V in
+    place of the nominal 1/R (PR #88 review; amends R17).
+  - V8 (lift and brake 0.3 from the steady state, ESC off): 3.69°, then 6.64° within 2 s (over
+    5°). The lift alone, not asserted: 1.49°, then 1.43°.
+  - V9 (same, ESC on): 3.72°, then 2.56° (under 3°); ESC brakes the outer front wheel for 0.12 s
+    and releases the inner rear for the same time, and never touches the other two wheels.
+  - Also moved: sine with dwell (CMVSS 126) still passes at 90° to 270° (0 % yaw rate at +1 s
+    and +1.75 s; lateral 2.99 to 3.25 m at 1.07 s, was 3.22 to 3.47 m; at least 1.83 m). V4 0.0°,
+    V5 39.3° and 5.67 m (was 35.4° and 5.71 m). V1 to V3 unchanged. In the 60 s worker drive
+    (V11) ESC acts on 5242 steps instead of 2882, from the narrower oversteer band; steady
+    cornering below the limit (dry 0.5 and 0.7 g, snow 0.25 g) still never wakes it.
+- **Alternatives:**
+  - **Assert V8 and V9 on the 6 s lift**, as the merged run measured them: the result came from
+    the test driver's correction, not the car, so no.
+  - **Restate V8** (for example a larger brake, or the lift alone at a higher lateral
+    acceleration): the brake at 0.4 gave 4.5 to 8.8° with the old shape, depending on the lift time; restating a
+    target is the owner's call, and the shape change meets the spec as written.
+  - **Other snow shapes:** C 1.5 at 7° (V8 6.5 to 6.7°, but 9 % stiffer in cornering); C 1.4 at
+    8° (V8 5.4 to 5.8°, little margin). C 1.3 with the peak at 5°, 7° or 10° left V8 at 2.5 to 3.6°.
+  - **A body slip threshold that falls with the friction estimate** (van Zanten's rule that the
+    controllable body slip is smaller on low friction): on its own it left V9 at 6.3 to 6.6°, and
+    it woke ESC in steady cornering at 0.33 g on snow, where the body slip is
+    already 3.2 to 3.5°.
+  - **Braking the outer front sooner, without the rear release** (the narrow oversteer band
+    alone): the front tires are already at their limit under the pedal, and V9 stayed at 5.1 to
+    6.8°.
+- **Why:** V8 and V9 are measured from the state the spec names; each change is the smallest
+  found that meets them, and none adds force, grip or steering: the tire curve and the aids'
+  brake pressures do it. The open question is the snow tire's sliding level: the sourced
+  longitudinal snow shape (MathWorks) keeps about 90 % of its peak when sliding, the new lateral
+  shape 76 %. No source for the lateral curve of a winter tire on packed snow was found; a
+  measured curve would settle it.
+- **Where:** `src/physics/surfaces.ts` (`SNOW_LATERAL_C`, `SNOW_LATERAL_PEAK`),
+  `src/physics/aids/esc.ts` (`ESC_OVERSTEER_DEADBAND`, `ESC_OVERSTEER_DEADBAND_SHARE`,
+  `ESC_OVERSTEER_REAR_CEILING`, `ESC_BODY_SLIP_PRIORITY_SHARE`), spec 4.3 and 4.5,
+  `tests/validation/harness/driver.ts` (`releaseRamp`), `tests/validation/harness/metrics.ts`
+  (`understeerGradient`).
+- **To reverse:** put the constants back (snow C 1.3 at 10°; the oversteer band equal to the
+  understeer one; the ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on
+  V8 and V9, and `esc.test.ts` names each behaviour.
+
 ## Blocked
 
 ### B1. Hosting for the public site

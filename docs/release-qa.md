@@ -16,6 +16,16 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Handling on snow: understeer at the limit, lift-off, and ESC catching it (#23, R26).** In the
+  drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend faster
+  and faster with ESC off; the front should wash wide first, progressively. Then, in the same bend
+  at a moderate speed, lift off and brake gently: with ESC off the tail should step out and need a
+  counter-steer; with ESC on it should stay nearly in line, the ESC light should flash, and the
+  car should not feel as if the brake pedal was taken away from you. Why: the snow tire now loses
+  more grip once it slides (R26), and ESC releases the inner rear wheel's brake while you brake in
+  a slide; the tests check the angles, not how a slide builds or whether the ESC intervention
+  feels natural.
+
 - **Input latency (#25, W16).** In the drivable preview (`/`), with the keyboard and, if available,
   a gamepad, at 60 fps and with the browser throttled to about 30 fps: steer into a bend, flick
   the wheel for a lane change, brake hard, and on packed snow catch a quick oversteer (lift off in

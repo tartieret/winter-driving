@@ -1,15 +1,7 @@
 /**
- * Electronic stability control in scripted runs (docs/spec.md, section 4.5 and section 11, V8 and
- * V9; issue #17). ESC itself is `src/physics/aids/esc.ts`; its unit tests are next to it.
+ * Electronic stability control in scripted runs (docs/spec.md, section 4.5; issue #17). ESC itself is `src/physics/aids/esc.ts`; its unit tests are next to it.
  *
- * - **Lift-off oversteer on snow** (V8's manoeuvre, V9's check on the braked wheel): the car on
- *   the 100 m circle at 0.25 g, the throttle lifted in 0.1 s with the brake at 0.3 (V8: "throttle
- *   lifted in 0.1 s or brake 0.3 applied"), the steering wheel held. Source: Transport Canada,
- *   Electronic Stability Control (against oversteer, ESC brakes the outer front wheel). Since the
- *   sliding-tire direction of W15 the run reaches about 6.1° of body slip with ESC off (V8 wants
- *   over 5°), but ESC only brings it to about 5.9° (V9 wants under 3°: a calibration question for
- *   ESC), so neither is asserted here; the run checks which wheel ESC brakes and that it lowers
- *   the slip.
+ * - **Lift-off oversteer on snow** (V8 and V9) is in ./liftOff.test.ts.
  * - **Sine with dwell** on dry asphalt at 80 km/h: the steering of Canada's and the United States'
  *   ESC standard (CMVSS 126, which adopts FMVSS No. 126, S7.9: a 0.7 Hz sine with a 500 ms dwell
  *   at its second peak). Its stability criteria (S5.2.1, S5.2.2): one second after the steering
@@ -25,16 +17,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { createDriverAids } from '../../src/physics/aids/driverAids';
-import type { Esc } from '../../src/physics/aids/esc';
 import { SURFACES, type SurfaceParams } from '../../src/physics/surfaces';
 import type { AidSwitches, DriverInput, SurfaceId, VehicleState } from '../../src/physics/types';
-import { GRAVITY, kmhToMetresPerSecond, radiansToDegrees } from '../../src/physics/units';
+import { GRAVITY, kmhToMetresPerSecond } from '../../src/physics/units';
 import { SEDAN } from '../../src/physics/vehicles/sedan';
 import {
   circlePad,
   flatPad,
   indexAt,
-  maxBodySlip,
   pathDriver,
   runManoeuvre,
   steerForSteeringWheelDeg,
@@ -66,37 +56,6 @@ function onTime(values: readonly number[], t: readonly number[], from = 0): numb
     if ((t[i] ?? 0) > from && values[i] === 1) total += (t[i] ?? 0) - (t[i - 1] ?? 0);
   }
   return total;
-}
-
-const LIFT_AT = 6;
-
-/** V8's manoeuvre with the brake option: lift and brake 0.3 at 6 s on the 100 m circle. */
-function liftOff(surface: SurfaceId, esc: boolean) {
-  const radius = 100;
-  const speed = Math.sqrt(0.25 * GRAVITY * radius);
-  const world = circlePad(surface, radius);
-  const base = timeline(
-    [{ at: LIFT_AT, set: { throttle: 0, brake: 0.3 }, ramp: 0.1 }],
-    switches(esc),
-  );
-  const path = world.path;
-  if (!path) throw new Error('circle pad without a path');
-  const input = pathDriver({
-    path,
-    base,
-    speed: () => speed,
-    release: (s) => s.time >= LIFT_AT,
-  });
-  const aids = createDriverAids(SEDAN);
-  const run = runManoeuvre({
-    world,
-    input,
-    speed,
-    aids,
-    duration: LIFT_AT + 4,
-    probes: ESC_PROBES,
-  });
-  return { ...run, esc: aids.esc as Esc };
 }
 
 /** Steering wheel sine with dwell (FMVSS No. 126, S7.9), starting at `start`, s. */
@@ -140,40 +99,6 @@ function sineWithDwellRun(surface: SurfaceId, amplitudeDeg: number, esc = true) 
     probes: ESC_PROBES,
   });
 }
-
-describe('ESC in a lift-off oversteer on snow (spec 11 V8 manoeuvre, V9)', () => {
-  it('brakes the outer front wheel, and only it, and lowers the body slip', () => {
-    const off = liftOff('packedSnow', false);
-    const on = liftOff('packedSnow', true);
-    const t = on.trace.t;
-    const x = on.trace.extra;
-    const outerFront = onTime(x.escFR ?? [], t, LIFT_AT);
-    const others =
-      onTime(x.escFL ?? [], t, LIFT_AT) +
-      onTime(x.escRL ?? [], t, LIFT_AT) +
-      onTime(x.escRR ?? [], t, LIFT_AT);
-    const slipOff = radiansToDegrees(maxBodySlip(off.trace, LIFT_AT));
-    const slipOn = radiansToDegrees(maxBodySlip(on.trace, LIFT_AT));
-    process.stdout.write(
-      `lift-off + brake 0.3, snow, 100 m at 0.25 g: body slip ${slipOff.toFixed(2)}° ESC off, ` +
-        `${slipOn.toFixed(2)}° ESC on; ESC on the outer (right) front ${outerFront.toFixed(3)} s, ` +
-        `other wheels ${others.toFixed(3)} s\n`,
-    );
-    // A left circle: the outer front wheel is the right one.
-    expect(outerFront).toBeGreaterThan(0.05);
-    expect(others).toBe(0);
-    expect(slipOn).toBeLessThan(slipOff);
-  });
-
-  it('measures the snow: the friction estimate comes down near the grip the car uses', () => {
-    const on = liftOff('packedSnow', true);
-    const mu = on.trace.extra.mu ?? [];
-    const lowest = Math.min(...mu);
-    process.stdout.write(`lift-off on snow: lowest friction estimate ${lowest.toFixed(3)}\n`);
-    expect(lowest).toBeLessThan(0.45);
-    expect(lowest).toBeGreaterThan(0.2);
-  });
-});
 
 describe('ESC in a sine with dwell on dry asphalt, 80 km/h (CMVSS 126, FMVSS No. 126)', () => {
   const start = SINE_START;

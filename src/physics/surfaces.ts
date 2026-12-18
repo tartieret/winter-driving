@@ -105,13 +105,20 @@ export function magicFormulaPeakX(shape: MagicFormulaShape, xMax = 1): number {
   return (lo + hi) / 2;
 }
 
-/** Lateral shape factor C on both MVP surfaces (calibration, spec 4.3). */
-const LATERAL_C = 1.3;
+/** Lateral shape factor C on dry asphalt (calibration, spec 4.3; Pacejka's typical lateral C). */
+const DRY_LATERAL_C = 1.3;
+/**
+ * Lateral shape factor C on packed snow (calibration, spec 4.3; owner-review, V8 calibration): a
+ * sharper peak than dry, the sliding force falling to about 76 % of the peak (sin(C·π/2)), so a
+ * rear axle pushed past its peak loses grip as V8's lift-off asks. With `SNOW_LATERAL_PEAK` it
+ * keeps the cornering stiffness of the earlier C 1.3 at 10° (B·C about 19.4 per rad).
+ */
+const SNOW_LATERAL_C = 1.45;
 
 /** Lateral peak slip angle on dry asphalt, rad: 7° (calibration, spec 4.3; checked by V4 to V9). */
 const DRY_LATERAL_PEAK = 7 * DEG;
-/** Lateral peak slip angle on packed snow, rad: 10° (calibration, spec 4.3; checked by V4 to V9). */
-const SNOW_LATERAL_PEAK = 10 * DEG;
+/** Lateral peak slip angle on packed snow, rad: 8° (calibration, spec 4.3; checked by V4 to V9). */
+const SNOW_LATERAL_PEAK = 8 * DEG;
 
 /**
  * Parameters of each MVP surface (spec 4.3). Indexed by `SurfaceId`; adding a surface to
@@ -130,7 +137,7 @@ export const SURFACES: Readonly<Record<SurfaceId, Readonly<SurfaceParams>>> = {
     // Peaks at κ ≈ 0.180 (spec 4.3).
     longitudinalPeakSlip: magicFormulaPeakX({ B: 10, C: 1.9, E: 0.97 }),
     // C and E (calibration, spec 4.3); B derived so the peak sits at DRY_LATERAL_PEAK.
-    lateral: { B: magicFormulaBForPeak(DRY_LATERAL_PEAK, LATERAL_C), C: LATERAL_C, E: 0 },
+    lateral: { B: magicFormulaBForPeak(DRY_LATERAL_PEAK, DRY_LATERAL_C), C: DRY_LATERAL_C, E: 0 },
     lateralPeakSlipAngle: DRY_LATERAL_PEAK,
     // (calibration) spec 4.2.
     rollingResistance: 0.012,
@@ -148,7 +155,11 @@ export const SURFACES: Readonly<Record<SurfaceId, Readonly<SurfaceParams>>> = {
     // Peaks at κ ≈ 0.311 (spec 4.3).
     longitudinalPeakSlip: magicFormulaPeakX({ B: 5, C: 2.0, E: 1.0 }),
     // C and E (calibration, spec 4.3); B derived so the peak sits at SNOW_LATERAL_PEAK.
-    lateral: { B: magicFormulaBForPeak(SNOW_LATERAL_PEAK, LATERAL_C), C: LATERAL_C, E: 0 },
+    lateral: {
+      B: magicFormulaBForPeak(SNOW_LATERAL_PEAK, SNOW_LATERAL_C),
+      C: SNOW_LATERAL_C,
+      E: 0,
+    },
     lateralPeakSlipAngle: SNOW_LATERAL_PEAK,
     // (calibration) spec 4.2.
     rollingResistance: 0.02,
