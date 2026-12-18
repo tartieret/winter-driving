@@ -5,7 +5,8 @@ practise getting it back, without risking a real car. Realistic physics on winte
 recovery and prevention drills, free driving on a mountain highway, keyboard or gamepad, and
 coaching that follows ICBC's official technique.
 
-**Status:** early development. Nothing is playable yet.
+**Status:** early development. The home page is an unvalidated drivable preview: the handling is
+not calibrated yet, and there are no drills or coaching.
 
 **Not a substitute for training.** This is a practice aid, not driving instruction or certification.
 A screen cannot reproduce the feel of a real slide: take a skid-control course.

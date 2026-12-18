@@ -48,3 +48,181 @@ body.scene-mode #app {
   color: #fff;
   font-size: 0.85rem;
 }
+
+/* Drivable preview (src/app/preview.ts). Preview shell: the app shell (#31) replaces it. */
+.preview-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 2rem 1rem;
+  background: rgb(12 20 30 / 82%);
+  color: #fff;
+}
+
+.preview-overlay > * {
+  max-width: 40rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.preview-warning {
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #f2b705;
+  background: rgb(242 183 5 / 15%);
+}
+
+.preview-surfaces {
+  display: flex;
+  gap: 1.5rem;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 0.3rem;
+}
+
+.preview-start {
+  display: block;
+  margin-top: 1rem;
+  padding: 0.6rem 2.5rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  border: 0;
+  border-radius: 0.3rem;
+  background: #2f7de1;
+  color: #fff;
+  cursor: pointer;
+}
+
+.preview-start:disabled {
+  background: #5a6675;
+  cursor: wait;
+}
+
+.preview-status:empty {
+  display: none;
+}
+
+.preview-keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.preview-keys dt {
+  font-weight: 600;
+}
+
+.preview-keys dd {
+  margin: 0;
+}
+
+.preview-notes {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.preview-hud {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  width: 15rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.3rem;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  font-size: 0.8rem;
+}
+
+.hud-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.hud-speed {
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+  text-align: right;
+}
+
+.hud-gear {
+  margin-left: auto;
+}
+
+.hud-light {
+  padding: 0.1rem 0.35rem;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 0.2rem;
+  opacity: 0.35;
+}
+
+.hud-light.on {
+  background: #f2b705;
+  color: #000;
+  opacity: 1;
+}
+
+.hud-row {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  align-items: center;
+  margin: 0.25rem 0;
+}
+
+.hud-track {
+  position: relative;
+  height: 0.6rem;
+  background: rgb(255 255 255 / 15%);
+}
+
+.hud-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  background: #7cc4ff;
+}
+
+.hud-requested {
+  position: absolute;
+  top: -0.15rem;
+  bottom: -0.15rem;
+  width: 2px;
+  margin-left: -1px;
+  left: 0;
+  background: #fff;
+}
+
+.hud-track-steer::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgb(255 255 255 / 50%);
+}
+
+.hud-legend {
+  margin: 0.4rem 0 0;
+  opacity: 0.75;
+}
+
+.hud-slow {
+  margin: 0.4rem 0 0;
+  color: #ffb4a8;
+}
+
+.preview-notice {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.3rem;
+  background: rgb(0 0 0 / 70%);
+  color: #fff;
+}

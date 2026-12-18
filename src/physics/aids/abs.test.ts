@@ -147,7 +147,7 @@ describe('ABS on the assembled sedan (spec 4.5)', () => {
       // runs low by up to about 1.3 m/s: the wheels never spin all the way back up to the car's
       // speed between cycles, so select-high sees the car slower than it is, a known limit of
       // estimating the speed from the wheels alone. A low reference reads the slip as smaller
-      // than it is, so the wheels run a little deeper before a release (R16).
+      // than it is, so the wheels run a little deeper before a release (R18).
       expect(on.referenceError).toBeLessThan(1.5);
     });
   });

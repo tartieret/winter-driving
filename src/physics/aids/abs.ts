@@ -1,6 +1,6 @@
 /**
  * ABS: a per-wheel brake pressure modulator with build, hold and release phases (docs/spec.md,
- * section 4.5; owner-review R16).
+ * section 4.5; owner-review R18).
  *
  * **What it measures.** Like a production ABS, it reads the four wheel speed sensors (the spin
  * rates of `AidsSensors.wheelSpin` times the nominal rolling radius), the yaw rate sensor the car

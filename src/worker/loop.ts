@@ -23,11 +23,12 @@
  * touched (Product Rule 2).
  */
 
-import { NO_AIDS, type DriverAids } from '../physics/aids/hook';
+import type { DriverAids } from '../physics/aids/hook';
 import type { GroundQuery } from '../physics/ground';
 import type { DriverInput, VehicleState } from '../physics/types';
 import { stepVehicle, VEHICLE_STEP, type Vehicle } from '../physics/vehicle';
 import type { VehicleParams } from '../physics/vehicles/params';
+import { createDriverAids as createAidsComposite } from '../physics/aids/driverAids';
 import { SEDAN } from '../physics/vehicles/sedan';
 import { quantiseInput, type SnapshotPrecision } from '../coach/replay';
 import type { RoadGeometry } from '../scenarios/geometry';
@@ -54,10 +55,10 @@ import { StepClock } from './stepClock';
 import { createRapierWorld, loadRapier } from './world/rapierWorld';
 
 /**
- * The car's driver aids. One line to change when ABS, TCS and ESC (#15 to #17) merge: return the
- * aids composite instead of `NO_AIDS`.
+ * The car's driver aids: the composite of ABS, TCS and ESC (`src/physics/aids/driverAids.ts`). TCS
+ * and ESC fill their slots when #16 and #17 merge.
  */
-export const createDriverAids = (): DriverAids => NO_AIDS;
+export const createDriverAids = (): DriverAids => createAidsComposite(SEDAN);
 
 /** What the loop needs of a scenario's world (`RapierWorld` in the worker). */
 export interface LoopWorld {
