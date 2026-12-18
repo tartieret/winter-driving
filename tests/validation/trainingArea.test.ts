@@ -17,7 +17,7 @@
  *   (V12: drift under 1 cm, speed under 1 mm/s, every step).
  * - **Curve, V6 to V9 circle** (spec 11): at drill 6's speed on the first arc, the car needs the
  *   lateral acceleration and the steering it needs on the validation circle at the same speed; at
- *   drill 5's start speed (75 km/h, 0.44 g needed, above V6's 0.40 g ceiling) held on the first
+ *   drill 5's start speed (72 km/h, 0.41 g needed, above V6's 0.40 g ceiling) held on the first
  *   curve, the front axle saturates (first, V7), so drill 5 produces understeer with any
  *   calibration that passes V6.
  */
@@ -315,7 +315,7 @@ describe('training area: the curve behaves as the validation circle (V6 to V9)',
   });
 
   it('saturates the front axle first at drill 5 start speed held on the first curve (V6, V7)', async () => {
-    // 75 km/h needs 0.44 g on the 100 m arc, above V6's 0.40 g ceiling on snow: with any
+    // 72 km/h needs 0.41 g on the 100 m arc, above V6's 0.40 g ceiling on snow: with any
     // calibration that passes V6, the front cannot hold the curve at that speed (V7: front first).
     const start = TRAINING_STARTS.drill5;
     const speed = start.speed;

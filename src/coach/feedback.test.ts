@@ -3,7 +3,13 @@ import { PLANNED_DRILLS } from '../app/drills';
 import { TECHNIQUE_CHECK_IDS, type TechniqueCheckId } from '../scenarios/types';
 import { STRINGS } from '../ui/strings';
 import type { CoachEvent } from './events';
-import { drillPrompt, endOfSessionMessage, feedbackLines, type FeedbackLine } from './feedback';
+import {
+  drillPrompt,
+  endOfSessionMessage,
+  feedbackLines,
+  markerPromptText,
+  type FeedbackLine,
+} from './feedback';
 import {
   SCORE_COMPONENT_IDS,
   SCORE_WEIGHTS,
@@ -51,6 +57,7 @@ function breakdown(
   const ids = Object.keys(checks) as TechniqueCheckId[];
   return {
     total: 0,
+    failedTotalCap: null,
     components: SCORE_COMPONENT_IDS.map((id) => {
       const fraction = fractions[id] ?? 1;
       return { id, weight: SCORE_WEIGHTS[id], fraction, points: fraction * SCORE_WEIGHTS[id] };
@@ -80,6 +87,28 @@ describe('drill prompts (spec 8.1)', () => {
     expect(Object.keys(STRINGS.coach.drills).sort()).toEqual(
       Object.keys(STRINGS.drills.planned).sort(),
     );
+  });
+});
+
+describe('marker prompts (spec 8.1)', () => {
+  it("gives a drill's cue for its key, another string of its prompt for <key>-<field>", () => {
+    expect(markerPromptText('absStop')).toBe(STRINGS.coach.drills.absStop.cue);
+    expect(markerPromptText('liftOff')).toBe(STRINGS.coach.drills.liftOff.cue);
+    expect(markerPromptText('liftOff-brakeCue')).toBe(STRINGS.coach.drills.liftOff.brakeCue);
+    expect(markerPromptText('liftOff-cue')).toBe(STRINGS.coach.drills.liftOff.cue);
+  });
+
+  it('gives null for an unknown key, a missing field, the brief, or an inherited name', () => {
+    for (const key of [
+      'nope',
+      'absStop-brakeCue',
+      'liftOff-brief',
+      'liftOff-brakeCue-x',
+      'toString',
+      'liftOff-toString',
+    ]) {
+      expect(markerPromptText(key), key).toBeNull();
+    }
   });
 });
 

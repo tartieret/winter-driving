@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { keyboardSteerRange } from '../input/mapping';
+import { INPUT_TUNING } from '../input/tuning';
 import type { DriverInput, VehicleState } from '../physics/types';
 import { degreesToRadians } from '../physics/units';
 import { createVehicleState } from '../physics/vehicle';
@@ -33,7 +35,11 @@ interface Frame {
   wheelSlip?: number;
   /** Slip ratio of the front wheels (overrides `wheelSlip` there). */
   frontSlip?: number;
+  /** Front axle friction use, 0..1 (default 0). */
+  frontUse?: number;
   collision?: boolean;
+  /** TCS switched on and acting (cutting torque or braking a wheel). */
+  tcsActive?: boolean;
 }
 
 function inputOf(f: Frame): DriverInput {
@@ -67,7 +73,10 @@ function synth(duration: number, at: (t: number) => Frame): ReplayRecord {
       w.surface = 'packedSnow';
       w.slipRatio = i < 2 ? (f.frontSlip ?? f.wheelSlip ?? 0) : (f.wheelSlip ?? 0);
     });
+    s.frontFrictionUse = f.frontUse ?? 0;
     s.collision = f.collision ?? false;
+    s.aids.tcs.enabled = f.tcsActive ?? false;
+    s.aids.tcs.active = f.tcsActive ?? false;
     s.input = inputOf(f);
     return s;
   };
@@ -347,6 +356,70 @@ describe('skid technique checks', () => {
     ).toBe(1);
   });
 
+  it('lock added later in a front skid, after a correct first reaction, earns half (R42)', () => {
+    // Front skid to the left at 1 s, recovered at 3 s; the first reaction (1.2 s) lifts off.
+    const events: CoachEvent[] = [
+      onset(1, 0, 'front', 1),
+      reaction(1.2, 0, 1, true, [{ channel: 'throttle', delta: -0.3 }]),
+      recovery(3, 0, 1, 2),
+    ];
+    const s = drill(['noAddedLockInUndersteer']);
+    const score = (steer: (t: number) => number) =>
+      check(
+        scoreRun(
+          s,
+          synth(4, (t) => ({ steer: steer(t), throttle: t < 1.2 ? 0.3 : 0 })),
+          'completed',
+          {
+            events,
+          },
+        ),
+        'noAddedLockInUndersteer',
+      )?.score;
+    // Wheel held where it was: full marks.
+    expect(score(() => 0.1)).toBe(1);
+    // Still turning in within the reaction grace (0.7 s), then held: what was under way, not added.
+    expect(score((t) => 0.1 + 0.1 * Math.min(1, Math.max(0, (t - 1) / 0.5)))).toBe(1);
+    // A small correction toward the turn (under `addedLockSteer`, 0.05) later: not added lock.
+    expect(score((t) => (t < 2 ? 0.1 : 0.13))).toBe(1);
+    // More lock wound on 1 s into the skid: half credit.
+    expect(score((t) => (t < 2 ? 0.1 : 0.2))).toBe(0.5);
+    // After the skid recovered, steering into the curve is driving, not added lock.
+    expect(score((t) => (t < 3.1 ? 0.1 : 0.3))).toBe(1);
+    // Unwinding (away from the turn) is never added lock.
+    expect(score((t) => (t < 2 ? 0.1 : 0))).toBe(1);
+  });
+
+  it('a steering key held as the keyboard range widens with the car slowing adds no lock (R42)', () => {
+    // Front skid to the left at 1 s, recovered at 3.5 s; the first reaction (1.2 s) lifts off and
+    // the car slows from 75 to 55 km/h, so the keyboard range widens from about 0.48 to 0.67.
+    const events: CoachEvent[] = [
+      onset(1, 0, 'front', 1),
+      reaction(1.2, 0, 1, true, [{ channel: 'throttle', delta: -0.3 }]),
+      recovery(3.5, 0, 1, 2.5),
+    ];
+    const s = drill(['noAddedLockInUndersteer']);
+    const speed = (t: number) => (75 - 20 * Math.min(1, Math.max(0, (t - 1.2) / 2))) / 3.6;
+    const range = (t: number) => keyboardSteerRange(speed(t), INPUT_TUNING);
+    expect(range(3.5) - range(1)).toBeGreaterThan(0.15);
+    const score = (steer: (t: number) => number) =>
+      check(
+        scoreRun(
+          s,
+          synth(4, (t) => ({ steer: steer(t), throttle: t < 1.2 ? 0.3 : 0, speed: speed(t) })),
+          'completed',
+          { events },
+        ),
+        'noAddedLockInUndersteer',
+      )?.score;
+    // The left key held from before the skid: the steering follows the widening range.
+    expect(score(range)).toBe(1);
+    // The same widening with the wheel short of the keyboard range (a gamepad): added lock.
+    expect(score((t) => range(t) - 0.1)).toBe(0.5);
+    // The key held, then the wheel turned past the keyboard range (the gamepad took over): added.
+    expect(score((t) => (t < 2 ? range(t) : range(t) + 0.1))).toBe(0.5);
+  });
+
   it('brake released in a rear skid: released earns 1, held or applied earns 0', () => {
     const events = [onset(1, 0, 'rear', 1), recovery(2, 0, 1, 6)];
     const s = drill(['brakeReleasedInRearSkid']);
@@ -371,6 +444,53 @@ describe('skid technique checks', () => {
     expect(score(counter, slow)).toBe(1);
     expect(score(none, slow)).toBe(0);
     expect(score(none, quick)).toBe(1);
+  });
+
+  it('steer toward the intended path: taking back a counter-steer is not a wrong first move (R44)', () => {
+    const s = drill(['steerTowardIntendedPath']);
+    // Nose swinging left: counter-steered right before onset, then straightened as the car did
+    // (the wheel still right of straight), against turned past straight toward the swing.
+    const straightened = synth(3, (t) => ({ steer: t < 1.3 ? -0.15 : -0.02 }));
+    const intoSwing = synth(3, (t) => ({ steer: t < 1.3 ? -0.15 : 0.1 }));
+    const events = (delta: number): CoachEvent[] => [
+      onset(1, 0, 'rear', 1),
+      reaction(1.35, 0, 1, delta < 0.2, [{ channel: 'steer', delta }]),
+      recovery(1.5, 0, 1, 5),
+    ];
+    const score = (r: ReplayRecord, e: CoachEvent[]) =>
+      check(scoreRun(s, r, 'completed', { events: e }), 'steerTowardIntendedPath')?.score;
+    expect(score(straightened, events(0.13))).toBe(1);
+    expect(score(intoSwing, events(0.25))).toBe(0);
+    // The same counter-steer held from before onset, and a skid that outlasts `quickRecovery`:
+    // held, then straightened, the wheel never turned toward the swing.
+    const slow = (delta: number): CoachEvent[] => [
+      onset(1, 0, 'rear', 1),
+      reaction(1.35, 0, 1, true, [{ channel: 'steer', delta }]),
+      recovery(2.5, 0, 1, 6),
+    ];
+    expect(score(straightened, slow(0.13))).toBe(1);
+    // A counter-steer at onset that the driver then turns past straight into the swing earns no
+    // credit for it.
+    const intoSwingSlow = synth(3, (t) => ({ steer: t < 1.2 ? -0.15 : 0.2 }));
+    expect(score(intoSwingSlow, slow(0.35))).toBe(0);
+  });
+
+  it('steer toward the intended path: letting go of a counter-steer while the slide grows is half', () => {
+    const s = drill(['steerTowardIntendedPath']);
+    // Body slip still growing (tail out to the right) when the counter-steer is taken back.
+    const growing = synth(3, (t) => ({
+      steer: t < 1.3 ? -0.15 : -0.02,
+      slip: t < 1 ? 0 : -Math.min(8, (t - 1) * 8) * DEG,
+    }));
+    const events: CoachEvent[] = [
+      onset(1, 0, 'rear', 1),
+      reaction(1.35, 0, 1, false, [{ channel: 'steer', delta: 0.13 }]),
+      recovery(2.5, 0, 1, 8),
+    ];
+    const score = check(scoreRun(s, growing, 'completed', { events }), 'steerTowardIntendedPath');
+    // A wrong first move, after a counter-steer held from before onset: `correctedCredit`, where
+    // the same move once the slide eases earns full marks (the test above).
+    expect(score?.score).toBe(0.5);
   });
 
   it('ease off: easing the throttle earns 1, holding it half, pressing harder 0', () => {
@@ -497,6 +617,57 @@ describe('action technique checks', () => {
     expect(score?.score).toBeLessThan(0.6);
   });
 
+  it('threshold braking: with thresholdBrakingUse set, a light pedal does not count', () => {
+    const s = drill(['progressiveBraking']);
+    // Braking from 1 s: light (front use 0.6) for 1 s, then near the peak (0.9) for 1 s.
+    const run = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3, frontUse: t < 2 ? 0.6 : 0.9 }));
+    const at = (use: number) =>
+      check(
+        scoreRun(s, run, 'completed', { events: [], calibration: { thresholdBrakingUse: use } }),
+        'progressiveBraking',
+      )?.score;
+    // The default (0) keeps the drill 1 measure: no wheel locked is enough.
+    expect(check(scoreRun(s, run, 'completed', { events: [] }), 'progressiveBraking')?.score).toBe(
+      1,
+    );
+    expect(at(0.8)).toBeGreaterThan(0.4);
+    expect(at(0.8)).toBeLessThan(0.6);
+    expect(at(0.95)).toBe(0);
+    // A locked wheel never counts, whatever its friction use.
+    const locked = synth(2, (t) => ({ brake: t < 1 ? 0 : 1, frontUse: 1, frontSlip: -1 }));
+    expect(
+      check(
+        scoreRun(s, locked, 'completed', { events: [], calibration: { thresholdBrakingUse: 0.8 } }),
+        'progressiveBraking',
+      )?.score,
+    ).toBe(0);
+  });
+
+  it('failedTotalCap caps a failed run only, and refuses a cap outside 0..100', () => {
+    const s = drill(['progressiveBraking']);
+    const run = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3 }));
+    const total = (outcome: 'completed' | 'failed', failedTotalCap?: number) =>
+      scoreRun(s, run, outcome, {
+        events: [],
+        ...(failedTotalCap === undefined ? {} : { failedTotalCap }),
+      })?.total ?? NaN;
+    expect(total('failed')).toBeGreaterThan(50);
+    expect(total('failed', 50)).toBe(50);
+    expect(total('completed', 50)).toBe(total('completed'));
+    // The components keep their points: only the total is capped.
+    const capped = scoreRun(s, run, 'failed', { events: [], failedTotalCap: 50 });
+    expect(capped?.components.reduce((a, c) => a + c.points, 0)).toBe(total('failed'));
+    // The breakdown says when the cap lowered the total, and is null otherwise.
+    expect(capped?.failedTotalCap).toEqual({ cap: 50, uncappedTotal: total('failed') });
+    expect(
+      scoreRun(s, run, 'completed', { events: [], failedTotalCap: 50 })?.failedTotalCap,
+    ).toBeNull();
+    expect(scoreRun(s, run, 'failed', { events: [] })?.failedTotalCap).toBeNull();
+    expect(() => scoreRun(s, run, 'failed', { events: [], failedTotalCap: 101 })).toThrow(
+      RangeError,
+    );
+  });
+
   it('gentle throttle: wheel spin costs marks, distance or climb time earns none (W17)', () => {
     const s = drill(['gentleThrottle']);
     const gentle = synth(3, () => ({ throttle: 0.3, wheelSlip: 0.1, speed: 3 }));
@@ -508,6 +679,23 @@ describe('action technique checks', () => {
     // Twice as far, same technique: same score.
     const further = synth(3, () => ({ throttle: 0.3, wheelSlip: 0.1, speed: 6 }));
     expect(score(further)).toBe(score(gentle));
+  });
+
+  it('gentle throttle: TCS acting costs marks too, so it cannot hide a floored pedal (#115)', () => {
+    const s = drill(['gentleThrottle']);
+    const score = (r: ReplayRecord) =>
+      check(scoreRun(s, r, 'completed', { events: [] }), 'gentleThrottle')?.score;
+    // TCS holds the slip under the spin threshold, but acted for the last two of three seconds.
+    const floored = synth(3, (t) => ({
+      throttle: 1,
+      wheelSlip: 0.15,
+      speed: 4,
+      tcsActive: t >= 1,
+    }));
+    expect(score(floored)).toBeGreaterThan(0.3);
+    expect(score(floored)).toBeLessThan(0.36);
+    // TCS on but idle under a gentle pedal: full marks.
+    expect(score(synth(3, () => ({ throttle: 0.3, wheelSlip: 0.1, speed: 3 })))).toBe(1);
   });
 
   it('steer around the obstacle: steering while braking, half credit after a hit', () => {

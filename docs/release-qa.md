@@ -16,6 +16,43 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Post-run screen (issue #48, PR #137, R46).** On `/`, Drills, at 1280x800 and 1920x1080 (and
+  a laptop at 1366x768), run drills 1, 2, 5, 6 and 7 with the keyboard, once well and once badly (drill 5: no
+  steering, off the bank). Check that the screen comes up right after each run, that the outcome,
+  score, events and coaching lines agree with what happened on the road, that drill 1 shows both
+  stops side by side, that the coaching is readable without scrolling at 1280x800, that Tab
+  goes from Retry to Drill list (Replay is disabled and skipped), that R and Esc work, that Retry
+  feels instant, and that the drill list then shows the end-of-session message with working ICBC
+  and DriveBC links and its Back button still on screen. In drill 7, let the slide grow again
+  after a first counter-steer and check that the event list reads sensibly ("The slide grew
+  again. Your next reaction ..."). Repeat once in mph. Why: the tests check that the screen shows and retries in
+  under 1 s; whether it reads clearly and helps a driver fix the next run needs a person.
+
+- **Drill 5, too fast into a curve (issue #41, PR #132, R42).** On `/`, Drills, Drill 5, with the
+  keyboard and then a gamepad, in Chrome and Firefox: keep the throttle into the curve and check
+  that the front of the car visibly slides wide (the nose points into the curve, the car goes
+  straighter) and that the run ends, failed, as soon as a wheel reaches the snowbank, before the
+  bank pushes the car back; then, on the next run, take the foot off the accelerator as the front
+  slides and hold the steering where it is, and check that the car tightens its line and reaches
+  the end of the curve on the road. Winding on more lock instead also tightens the line in this
+  tire model (R42 owner question): check whether the lower score and its feedback line are enough
+  to make the lesson clear. Holding the left arrow key through the slide is not scored as added
+  lock as the keyboard's range widens with the car slowing. Why: the tests judge scripted
+  drivers; whether the slide is readable on screen, the end on the bank is fair, and the cure
+  feels like the cure, with a keyboard's ramped steering, needs a person.
+
+- **Drill 7, overcorrection (issue #43, PR #135, R44).** With the keyboard, then a gamepad, run drill 7 a few
+  times: change lanes around the cones at 70 km/h, briskly enough that the rear slides, catch it,
+  and straighten the wheels as the car straightens; then hold the counter-steer on purpose. Check
+  that the first slide is catchable and feels like a slide (not a spin from nowhere), that holding
+  the counter-steer swings the tail the other way, that the cue shows at the painted line, and
+  that the finish line 100 m past the cones is visible; let the car run wide once and check that
+  the run ends, failed, as a wheel reaches the snowbank. With the keyboard, check whether taps are
+  enough for a lane change at this speed (the keyboard's range is about half of full lock at
+  70 km/h, so a held key turns far more than a lane change needs). Why: the tests drive scripted
+  steering through the model; they cannot judge the feel, or whether a keyboard driver can do the
+  lane change without spinning.
+
 - **Input sampled independently of the frame rate (#100, R45).** On the reference laptop, in
   Chrome, Firefox and Safari, drive free drive on packed snow with the keyboard, then a gamepad,
   then mouse steering, at the high quality preset and again at the low one (or with Chrome's
@@ -43,6 +80,53 @@ the checks under `Unreleased`, then rename that heading to the release version.
   mapping, the take-over rules and that bindings are stored; they cannot judge how mouse steering
   feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
   visible on every surface and camera.
+
+- **Drill 6, lift-off in a curve (#42, R43).** On `/`, Drills, start "Lift-off in a curve
+  (oversteer)", with the keyboard and with a gamepad. Read the brief at the start, keep about
+  62 km/h into the curve and brake when the "For this drill only: brake now." cue shows; when the
+  rear slides, come off the brake and steer where you want to go. Check that the brief can be read
+  before the curve at 62 km/h (it shows over the road as the run starts); that the HUD speed makes
+  it easy to keep the speed with the keyboard; that braking
+  at the cue makes the rear slide often enough to practise (try a light, a firm and a sudden
+  pedal); that the slide can be caught with the keyboard's steering ramp and speed-sensitive
+  range as well as with a stick; that the "do not brake" cue comes after the brake cue, readable,
+  and not so late that the car has already spun; and that a spin ends the run quickly. Why: the
+  tests check with a scripted driver that braking at the cue makes the rear slide across pedal
+  levels and that the technique scores higher; they cannot judge whether a person keeps the
+  speed, reads the cues in time or can catch the slide with each device.
+
+- **Drill prompts on the road, every drill (#42, R43).** Start drills 2, 5 and 6 and watch the
+  line in the upper middle of the view: the drill's brief at the start, then each cue as the car
+  reaches its line, one at a time, gone after a few seconds and when the run ends; nothing in free
+  drive or over a menu. Check that it is readable on a bright snow scene, does not cover the HUD or
+  the road ahead in the chase and bumper cameras, and that the brief is not too long to read while
+  the car rolls. Why: the tests check which text shows and when; they cannot judge legibility,
+  placement or reading time.
+
+- **Drill 1, feel the grip (#37, R38).** On `/`, open Drills and start "Feel the grip", with the
+  keyboard and with a gamepad. Keep about 50 km/h, brake at the painted line beside the cones and
+  hold the brake to a stop; after the notice, do the same on the snow lane. Check that the stop
+  line and its cones are easy to find at 50 km/h, that the snow lane is clearly the one beside the
+  dry strip, that the 1.5 s pause between the parts is long enough to read the notice and see
+  where the car stopped, that the snow stop feels clearly longer, and that the end notice shows the dry and snow stopping
+  distances side by side. Do one run braking gently (half pedal) on both parts: the snow distance is
+  then less than double the dry one (on dry the pedal limits the stop, on snow the grip), so check
+  that the notice still reads sensibly. Try R during the pause and
+  after the end: the drill starts again on the dry strip. Why: the tests check the distances, the
+  scores and that a scripted keyboard driver completes the drill, not whether a driver can see
+  where to brake or feels the difference.
+
+- **Drill 4, gentle start on a hill (#40, R41).** On `/`, Drills, start "Gentle start on a hill"
+  with a gamepad, then the keyboard. Pull away gently with TCS on, then switch TCS off and floor
+  it, then floor it with TCS on. Check that a gentle trigger pulls away without the TCS light;
+  that flooring it with TCS off spins the front wheels (sound, rumble, the car wanders and steers
+  poorly); that with TCS on the TCS light shows; that the car rolls back if no pedal is pressed
+  and that this is clear rather than surprising; and whether a keyboard driver can pull away
+  gently at all (Shift caps the pedal at 50 %, above where the wheels spin on this grade; R41
+  owner question). Also check that nothing in the drill suggests that flooring it climbs slower:
+  in the model a spinning tire on packed snow climbs a little faster (W17, R26). Why: the tests
+  script steady pedals; they cannot judge how the spin feels, whether a gamepad's trigger gives
+  enough resolution below 30 %, or how a keyboard driver copes.
 
 - **Drill 2, ABS emergency stop (#38, R39).** On `/`, Drills, start "ABS emergency stop" with the
   keyboard, then with a gamepad. Brake hard at the painted line and hold it: the ABS light, the
@@ -290,3 +374,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
   under scrub and ABS) and the loudness feel right. Why: the tests check the mappings, that no
   audio starts before a gesture and that settings persist; they cannot hear the sound or feel a
   pad.
+
+- **Drill 3, braking without ABS (PR #124, R40).** From Drills, run drill 3 with the keyboard and
+  with a gamepad. With the brake held down, turn the steering: the car should go straight on, and
+  the HUD grip meter should show the front tires sliding. Then brake firmly with the gamepad
+  trigger short of the lock and steer: the car should turn. With the keyboard, brake without
+  locking by pulsing the brake key (two or three short presses a second) and note whether a
+  keyboard driver can do it: the pedal reaches full in 0.5 s and the wheels lock past about a third
+  of it. The pulses should not cost smoothness points (the drill allows them, R40). Check that the
+  run ends with "The run is over. Press R to try again." once the car stops, and that R restarts
+  it. Then drive into the cones braking lightly or not at all, and stamp and hold the brake in
+  another run: the failed run scores about 80, above the completed stamp and hold (55 to 70),
+  since drill 3 caps no failed run (R40). Note whether that reads as wrong next to the post-run
+  screen's "failed", for R40's owner question. Why: the tests drive the model with scripted pedals
+  and keys; they cannot judge whether threshold braking is learnable on a keyboard or a trigger,
+  how the lock feels, or how a driver reads a high score on a failed run.

@@ -392,6 +392,79 @@ describe('validateScenario: invalid data', () => {
     );
   });
 
+  it('accepts a heading tolerance on a crossed line only, in (0, π] rad (R29)', () => {
+    const ok = validateScenario(
+      tinyWith((d) => (d.run.endConditions[1].headingTolerance = Math.PI / 4)),
+    );
+    expect(ok.ok && ok.scenario.run.endConditions[1]).toEqual({
+      kind: 'crossedLine',
+      marker: 'finish',
+      outcome: 'completed',
+      headingTolerance: Math.PI / 4,
+    });
+    // Absent stays absent: old data reads the same.
+    const plain = validateScenario(tinyScenario);
+    expect(plain.ok && 'headingTolerance' in (plain.scenario.run.endConditions[1] ?? {})).toBe(
+      false,
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[1].headingTolerance = 0)),
+      'run.endConditions[1].headingTolerance',
+      'greater than 0',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[1].headingTolerance = 4)),
+      'run.endConditions[1].headingTolerance',
+      'at most',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[0].headingTolerance = 1)),
+      'run.endConditions[0].headingTolerance',
+      'unknown key',
+    );
+  });
+
+  it("accepts wheels 'any' and an edge margin on leftRoad only (R42)", () => {
+    const ok = validateScenario(
+      tinyWith((d) => {
+        d.run.endConditions[2].wheels = 'any';
+        d.run.endConditions[2].edgeMargin = 0.4;
+      }),
+    );
+    expect(ok.ok && ok.scenario.run.endConditions[2]).toEqual({
+      kind: 'leftRoad',
+      outcome: 'failed',
+      wheels: 'any',
+      edgeMargin: 0.4,
+    });
+    // Absent stays absent: old data reads the same.
+    const plain = validateScenario(tinyScenario);
+    expect(plain.ok && plain.scenario.run.endConditions[2]).toEqual({
+      kind: 'leftRoad',
+      outcome: 'failed',
+    });
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[2].wheels = 'some')),
+      'run.endConditions[2].wheels',
+      'must be one of',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[2].edgeMargin = -0.1)),
+      'run.endConditions[2].edgeMargin',
+      'between 0 and 10',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[2].edgeMargin = 11)),
+      'run.endConditions[2].edgeMargin',
+      'between 0 and 10',
+    );
+    expectOneError(
+      tinyWith((d) => (d.run.endConditions[3].wheels = 'any')),
+      'run.endConditions[3].wheels',
+      'unknown key',
+    );
+  });
+
   it('rejects an oversized list', () => {
     const errors = errorsOf(
       tinyWith(
