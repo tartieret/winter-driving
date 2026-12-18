@@ -1182,7 +1182,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 ### R28. App shell: menu structure, look, start camera and pause behaviour
 
-**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #31
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #31 ·
+**PR:** #113
 
 - **Decided:**
   - **Screens.** Home (title, the "unvalidated preview" warning, the practice-aid framing, a
@@ -1199,8 +1200,13 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Hidden tab.** Hiding the tab while driving opens the pause menu (the preview resumed on its
     own when the tab came back).
   - **Speed unit.** km/h by default, mph as an option; stored with the settings.
-  - **Drill ids.** The planned drills are registered as `drill-1-feel-the-grip` to
-    `drill-7-overcorrection` (`src/app/drills.ts`); the drill issues use these ids.
+  - **Drill ids.** The planned drills are `drill-1-feel-the-grip` to `drill-7-overcorrection`,
+    each with the key of its title (`PLANNED_DRILLS`, `src/app/drills.ts`). The drill issues give
+    their scenarios these ids and add them to the app's one drill registry (`DRILLS`,
+    `src/scenarios/drills.ts`, R29); a test fails on a registered drill with another id or title.
+  - **Errors.** When the physics worker fails, the home screen shows a fixed sentence from
+    `src/ui/strings.ts` (by reason: stopped, unexpected message, reported error); the technical
+    detail goes to the browser console only.
 - **Alternatives:** separate pages per screen; a first-launch disclaimer screen now (left to #32);
   the driver camera at start (spec 9); resuming on its own when the tab comes back; no mph.
 - **Why:** grow the shell the owner already drove rather than change its feel; the pause on a
@@ -1209,6 +1215,109 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   `src/ui/strings.ts`, `src/ui/units.ts`, `src/ui/style.css`.
 - **To reverse:** the screens are built in `src/ui/menus.ts` and switched in `src/app/app.ts`;
   the start camera is one constant; the hidden-tab rule is one listener in `src/app/app.ts`.
+
+### R29. Scenario runtime: how each end condition is judged, and a time limit fails a drill
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #35 ·
+**PR:** #114
+
+- **Decided:**
+  - **Reaching the time limit fails a drill** unless a "completed" end condition was met first
+    (the format gives the time limit no outcome of its own). The worker's 10 minute recording cap
+    counts the same way. Free drive has no outcome and reports the same.
+  - **Order:** after each 1 ms step the end conditions are checked in the order the scenario lists
+    them, then the time limit; the first one met ends the run. A drill author puts the condition
+    that should win a tie first.
+  - **Stopped:** speed under the threshold for the hold time, counted in physics steps, and only
+    once the car has been at or above the threshold during the run (as the format says), so a
+    drill that starts at rest does not end at once. Speeding up again restarts the hold.
+  - **Crossed a line:** the car's centre of gravity passes the marker's station in the direction
+    of travel, between the marker's two offsets (taken where the path meets the line). Backwards
+    does not count. "Direction of travel" is the road's direction, not the car's heading: a car
+    that spins and slides tail first over a finish line still crosses it (review of #114). Drills
+    with a spin risk (3, 5, 6, 7) must not use a line alone as their "completed" condition, or
+    must add a heading check when they land. A jump of more than 1 m of station in one step (the car far from the road,
+    where the nearest road point can jump) does not count either. A line counts once, and again
+    only after the car has gone 1 m back behind it (a car settling on a line is one crossing).
+  - **Left the road:** every wheel is beyond the paved edges of every road of the scenario, or
+    past a road's end. A wheel is its centre seen from above (the car's wheelbase, load share and
+    tracks), placed in the road frame at the centre of gravity: off by under 12 cm on the tightest
+    curve the format allows (10 m radius), about 1 cm on a 100 m curve. A car across the edge with
+    one wheel still on the paving is still on the road. Once the car's centre is off a road's
+    paving, the whole road is searched every 20 ms (another leg of a hairpin may be the nearer
+    road), so "left the road" is decided up to 20 ms late rather than on a guess.
+  - **Collision:** the body starts touching any object (a cone as well as a stopped car or a rail,
+    R22): the run ends on that step.
+  - **Run events** (posted, and recorded in the replay): each marker crossing, each object hit, and
+    which end condition ended the run, by their index in the scenario. `runStart` is posted when
+    the run starts. The run result (outcome, end condition, time, markers crossed, objects hit, all
+    events) is built from the replay and the scenario it ran. Known limit: a replay stored before a
+    drill's data changes (markers or end conditions reordered) would be read against the new data;
+    the replay header names the scenario but carries no version of its content. Storing replays
+    (#48, #50) should drop or refuse those, for example with a content hash in the header.
+  - **Drill registry:** the app's one registry of drills (`DRILLS`); the drill select (#31, R28)
+    lists it through `src/app/drills.ts`. Entries carry a title key (a key of
+    `STRINGS.drills.planned` in `src/ui/strings.ts`), not text, and their success criteria are
+    read off the scenario so they cannot disagree with what the worker enforces. It is empty until
+    drills 1 to 7 land, under the ids R28 plans.
+  - The start state's gear is still not applied: the automatic gearbox picks it from the speed
+    (R16).
+- **Alternatives:** a time limit that completes the run (a "hold it for N seconds" drill; can be
+  added to the format later with an outcome field); judging "left the road" by the centre of
+  gravity alone (a car half off the road would end the run) or by the tire contact patches from
+  the suspension (exact on banked curves, but the wheel centres in plan differ by centimetres and
+  need no physics change); counting a cone touch as no collision (a cone hit is a failure in a
+  real skid-control course).
+- **Why:** a drill teaches control, so running out the clock without completing it is not a pass;
+  every rule only reads the state the physics produced (Product Rule 1), and runs in about 1 µs
+  per step, well inside the 0.1 ms step budget.
+- **Where:** `src/worker/runRules.ts` (`ScenarioRunMonitor`, `TRACK_SEARCH_RADIUS`,
+  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`, `FULL_SEARCH_INTERVAL`), `src/scenarios/run.ts` (`RUN_END_REASONS`,
+  `RUN_EVENT`, `OUTCOME_WITHOUT_CONDITION`, `runResult`), `src/scenarios/drills.ts`,
+  `src/worker/loop.ts`.
+- **To reverse:** set `OUTCOME_WITHOUT_CONDITION` to `'completed'` for the time limit; change a
+  rule in `ScenarioRunMonitor.met` (`runRules.test.ts` and `runtime.test.ts` name each behaviour).
+
+### R30. Run score: how each component is measured, and its calibration
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #46 ·
+**PR:** (this PR)
+
+- **Decided:** the score out of 100 keeps the W12 weights (technique 30, prevention 25, reaction
+  time 15, smoothness 15, overcorrection 10, outcome 5) and measures each part from the replay
+  record and the coach events only:
+  - **Technique:** the mean of the drill's checks (R2). Skid checks judge the first reaction the
+    coach saw: a wrong first move then put right earns half; holding the pedals in a skid without
+    pressing harder earns half of "ease off". Action checks: braking time with no wheel locked
+    (slip ratio past -0.5), throttle time with no wheel spinning (slip ratio past 0.3, V10), the
+    share of an ABS stop with the pedal at 80 % or more, steering by 5 % of lock while braking
+    (half credit after a hit), and a locked front wheel rolling again within 0.75 s (nothing at
+    2.5 s or if the car stops locked).
+  - **Prevention:** the highest speed in the drill's safe-speed zone; full marks at the safe speed,
+    nothing at 25 % over (about 56 % more energy), nothing if the car never reaches the zone.
+  - **Reaction time:** onset to the first correct input, full marks at 0.75 s, nothing at 2.5 s or
+    without a correct input (Green 2000: about 0.75 s for an alert driver).
+  - **Smoothness:** steering reversals of more than 5 % of lock beyond 2 plus 2 per skid cost 10 %
+    each; on-off cycles of a pedal beyond one per pedal cost 15 % each.
+  - **Overcorrection:** the worst secondary skid's peak body slip, nothing at 15°.
+  - **Outcome:** run completed; with a drill reference stopping distance, half for completing and
+    half for stopping within it (nothing at 50 % longer).
+  - A run with no skid earns the skid checks, reaction time and overcorrection in full (the
+    driver prevented the skid); an action check the driver never did earns nothing.
+  - Nothing rewards climb time, distance, or spinning the wheels (W17).
+- **Alternatives:** score technique only from the coach's reaction classification (misses pedals
+  held through a skid and actions outside skids); compare inputs with the drill's reference trace
+  (no trace is recorded yet); measure smoothness by steering rate (the keyboard ramp and the
+  gamepad rate limit already cap it, so it would not separate a calm driver from a panicked one).
+- **Why:** spec 8.4 names the components but not how to measure them; these measures follow the
+  official technique (ICBC Learn to Drive Smart, Canada Safety Council on ABS) and make correct
+  technique outrank survival (tested on synthetic runs and on recorded runs of the model).
+- **Where:** `src/coach/score.ts` (`SCORE_WEIGHTS`, `SCORING_CALIBRATION`), tests in
+  `src/coach/score.test.ts` and `tests/validation/scoring.test.ts`. Per-drill weights, check
+  weights and a reference stopping distance go through `ScoreOptions`; the scenario format does
+  not carry them yet.
+- **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
+  measure's function in `src/coach/score.ts`; the tests state the expected ranking.
 
 ## Blocked
 
