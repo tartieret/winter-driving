@@ -284,3 +284,43 @@ R25)
   sources), `docs/spec.md` section 11 (V10 row).
 - **To reverse:** restore the old V10 row and calibrate the snow curve (`src/physics/surfaces.ts`),
   or drop the steering half.
+
+## W18. V8 restated: lift-off on packed snow is a tuck-in, measured with ISO 9816's values
+
+**Date:** 2026-12-18 · **Status:** Decided by the owner (decision card, "Restate V8 from
+sources"); the wording below is the lead's, pending owner review (`docs/owner-review.md`, R27)
+
+- **Decided:** spec 11's V8 read "throttle lifted in 0.1 s or brake 0.3 applied: body slip angle
+  exceeds 5° within 2 s", with thresholds derived, not sourced. With the sourced snow tire
+  (Shoop and Coutermarsh, SAE 2006-01-1627) the lift alone moves the body slip by about a
+  tenth of a degree and a brake application by 1 to 7°, not monotonic in the pedal. No published lift-off
+  or brake-in-turn measurement on packed snow was found. V8 now asserts the direction ISO 9816
+  defines and measures, not a magnitude:
+  - **Lift alone** (ISO 9816 power-off in a turn, adapted to packed snow: the standard runs on a
+    dry surface from about 4 m/s²; steering held, throttle released, values at t0 + 1 s averaged
+    over ±0.1 s, steady values over t0 - 1.3 s to t0 - 0.3 s): yaw velocity ratio above 1, the
+    ratio being the yaw rate at t0 + 1 s over the reference yaw rate v(t0 + 1 s) / R0 (ISO
+    9816:2006, 9.4; the 2018 edition keeps the method), and the body slip grows in the tail-out
+    direction (opposite to the yaw rate). Both move more than in a control run that holds the
+    throttle at the same moment, so the test driver's drift cannot pass the test. Measured with
+    the lift 25 s into the run: ratio 1.088 (control 1.002), body slip -1.34° to -1.47° (control
+    -1.34° to -1.34°).
+  - **Lift with brake 0.2 to 0.5** (ISO 7975 braking in a turn): the largest tail-out body slip
+    over ISO's 2 s observation period is larger than with the lift alone.
+  - Basis: engine braking on snow decelerates the car by about 0.05 g, so the load moved onto the
+    front axle (m·a·h/L) is small; braking moves more, and the rear brakes also use up the
+    rear tires' grip (combined slip). ICBC (Learn to Drive Smart, chapter 8)
+    lists braking while steering and changing speed too suddenly among the causes of a skid.
+- **V9** keeps its figures (under 3°, outer front brake) on V8's braked run at 0.3.
+- **Drill 6 (#42):** a gentle lift on snow does not step the tail out with this tire. The drill
+  gets its skid from its setup (entry speed near the limit of the curve, a brake or lift cue), by
+  physics, and its own test must show a rear skid the coach detects across a range of driver
+  inputs, not at one brake value (the braked response is not monotonic).
+- **Alternatives:** reshape the snow tire to hit 5° (no source, against SAE 2006-01-1627: owner
+  chose against it); assert "brake 0.4: over 5° within 2 s" (met at 0.4 with 5.42°, but 0.35
+  gives 2.79° and 0.45 gives 3.86°: a threshold tuned to one pedal value); park V8 and drill 6.
+- **Why:** correct physics over spectacle (Product Rule 1); the measured tire sets the behaviour
+  and the test checks its direction, the only part a source supports.
+- **Where:** `docs/spec.md` section 11 (V8, V9 rows), `tests/validation/liftOff.test.ts`.
+- **To reverse:** restore the old V8 row and its `it.fails`; a published lift-off measurement on
+  packed snow would let V8 assert a magnitude.
