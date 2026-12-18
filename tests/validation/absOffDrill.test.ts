@@ -259,7 +259,7 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
     }
     // The classic mistake: the brake stamped down and held, with or without steering (W18: a
     // range of pedals and steering, the steering-free stamp and hold included).
-    const locked: DrillRunReport[] = [];
+    const lockedRuns: { steer: number; r: DrillRunReport }[] = [];
     for (const [brake, steer] of [
       [0.6, 0],
       [0.6, 0.05],
@@ -269,8 +269,9 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
     ] as const) {
       const r = await report(driver(brake, steer));
       print(`locked ${brake}, steer ${steer.toFixed(2)}`, r);
-      locked.push(r);
+      lockedRuns.push({ steer, r });
     }
+    const locked = lockedRuns.map((l) => l.r);
     // Runs that hit the cones: a light pedal that never uses the tires' grip, and no braking.
     const failed: DrillRunReport[] = [];
     for (const brake of [0, 0.15, 0.2, 0.24]) {
@@ -313,13 +314,17 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
     expect(worstCorrect).toBeGreaterThan(bestFailed + 10);
     // A run that hits the cones with a light pedal, or none, now scores under a completed stamp
     // and hold without steering (about 70; before R51 the failed run scored 80 to 83, above it).
-    for (const r of locked.filter((_, i) => i === 0 || i === 2)) {
+    const lockedStraight = lockedRuns.filter((l) => l.steer === 0);
+    const lockedSteered = lockedRuns.filter((l) => l.steer !== 0);
+    expect(lockedStraight).toHaveLength(2);
+    expect(lockedSteered).toHaveLength(3);
+    for (const { r } of lockedStraight) {
       expect(total(r)).toBeGreaterThan(bestFailed);
     }
     // Known limit, pinned so a change to it is seen (owner-review R51): a stamp and hold with
     // steering (about 55, the front skid it did not answer costs reaction time) stays under the
     // cap, so a failed light-pedal run still outscores it.
-    for (const r of locked.filter((_, i) => i === 1 || i === 3 || i === 4)) {
+    for (const { r } of lockedSteered) {
       expect(total(r)).toBeLessThan(Math.min(...failed.map(total)));
     }
   }, 240_000);

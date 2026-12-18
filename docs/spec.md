@@ -310,8 +310,9 @@ Out of 100, per run. Weights (calibration, ranked as the concept requires, outco
 | Outcome           | 5      | Stayed on the road, stopped short of the obstacle              |
 
 A run that ends failed (a hit, off the road, stopped short, the time limit) scores at most 60 in
-every drill, so it never outranks finishing (owner-review R51); the components stay as computed,
-and the post-run screen says what the run would have scored.
+every drill, so it never outranks finishing (owner-review R51); a drill of several parts that
+fails scores at most 60 too, whatever the mean of its parts. The components stay as computed, and
+the post-run screen says what the run would have scored.
 
 ### 8.5 Coaching text
 

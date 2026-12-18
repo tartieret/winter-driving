@@ -23,7 +23,9 @@ the checks under `Unreleased`, then rename that heading to the release version.
   and that the breakdown and coaching lines still say what went right. In drill 3, brake at the
   threshold but late enough to clip the cones, then drive into them without braking: both read
   60. Note whether the breakdown makes the difference clear enough, since the coaching lines are
-  the same for both (R51). Why: the tests check the totals and the note's text; whether a driver
+  the same for both (R51). In drill 1, make a good dry stop, then run off the snow pad: the drill
+  reads 60, with one note giving the mean of the parts before the cap. Why: the tests check the
+  totals and the note's text; whether a driver
   reads a capped score as fair, next to the breakdown, needs a person.
 
 - **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's

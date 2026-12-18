@@ -2611,6 +2611,10 @@ R40, R43 and R44
     short of the end, the time limit, any failed outcome. The drill registry gives every drill the
     cap once (`DRILL_FAILED_TOTAL_CAP`, through the existing `ScoreOptions.failedTotalCap`), so no
     drill carries its own copy; a drill could still set its own value, none does.
+  - **A drill of several parts that fails is held to the same cap** (drill 1, `drillResult` in
+    `src/coach/drillResult.ts`). Its score is the mean of its parts, so a good dry stop (95) and a
+    failed snow part (capped at 60) would average about 78; the drill's total is capped at 60 when
+    its outcome is failed, and the note gives the mean of the parts before any cap.
   - **No technique qualifier.** Three review rounds of drill 3 (R40) found that every rule that
     spared a correct technique that fails narrowly also caught one, so the cap is flat.
   - **The components stay as computed.** The score breakdown and the coaching lines still say what
@@ -2624,7 +2628,8 @@ R40, R43 and R44
 
   | Drill | Failed runs in the tests | Before | After |
   | ----- | ------------------------ | ------ | ----- |
-  | 1, feel the grip | none fails in the tests | | |
+  | 1, feel the grip | none fails in the validation tests; `drillResult.test.ts`: a dry stop at 95, then the snow part fails (90 before its cap) | 92.5 | 60 |
+  | 1 | the dry part fails (the snow part is not run and counts 0) | half the part, up to 50 | 30 at most |
   | 2, ABS stop | hit the obstacle (coasting, pumping) | 63 to 80 | 60 |
   | 3, braking without ABS | light pedal or none into the cones | 80 to 83 | 60 |
   | 3 | threshold or locked-then-eased stop, 0.3 to 0.5 s late, clips the cones | 86 to 94 | 60 |
@@ -2669,8 +2674,9 @@ R40, R43 and R44
   run that ends badly does not outrank finishing the classic mistake; a correct technique that
   fails narrowly still scores 60 rather than 50.
 - **Where:** `src/coach/score.ts` (`DRILL_FAILED_TOTAL_CAP`, `ScoreOptions.failedTotalCap`),
-  `src/scenarios/drills.ts` (`createDrillRegistry`), `src/ui/postRun.ts` (the note), spec 8.4;
-  tests in `src/scenarios/drills.test.ts`, `tests/validation/absOffDrill.test.ts` and the other
+  `src/scenarios/drills.ts` (`createDrillRegistry`), `src/coach/drillResult.ts` (the drill's
+  total), `src/ui/postRun.ts` (the note), spec 8.4; tests in `src/scenarios/drills.test.ts`,
+  `src/coach/drillResult.test.ts`, `src/ui/postRun.test.ts`, `tests/validation/absOffDrill.test.ts` and the other
   drill validation tests, `tests/e2e/app.spec.ts`.
 - **To reverse:** change `DRILL_FAILED_TOTAL_CAP`, or drop it from `createDrillRegistry` (no cap,
   as before); the drill 3 validation test then shows the orderings it pins.
