@@ -33,7 +33,7 @@ import { drillRunReport } from '../../src/coach/drillReport';
 import type { CoachEvent, SkidOnsetEvent } from '../../src/coach/events';
 import type { FeedbackLine } from '../../src/coach/feedback';
 import { quantiseInput } from '../../src/coach/replay';
-import type { ScoreBreakdown } from '../../src/coach/score';
+import { DRILL_FAILED_TOTAL_CAP, type ScoreBreakdown } from '../../src/coach/score';
 import { wrapAngle } from '../../src/physics/frames';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
 import { degreesToRadians } from '../../src/physics/units';
@@ -317,6 +317,9 @@ describe('drill 7, overcorrection, scored on recorded runs of the model', () => 
         const swing = onsets(wrong).find((e) => e.skid === second?.skid);
         expect(swing?.direction, label).toBe(-(first?.direction ?? 0));
         expect(wrong.score.total, label).toBeLessThan(correct.score.total - 10);
+        // It hits the cones (56 to 77 before the cap): every failed run is capped (R51).
+        expect(wrong.result.outcome, label).toBe('failed');
+        expect(wrong.score.total, label).toBeLessThanOrEqual(DRILL_FAILED_TOTAL_CAP);
       }
     }
     process.stdout.write(`${lines.join('\n')}\n`);

@@ -59,6 +59,12 @@
  * the view shows the frame rate and the main-thread time of each frame callback while a run goes
  * on the road (src/render/frameStats.ts), and the view's (`.scene-view`) data attributes carry them.
  * It is for the reference-laptop check (docs/release-qa.md): nothing changes without the flag.
+ *
+ * Start without a frozen screen: after a new world loads or the quality changes, `start` and
+ * `resume` wait until the scene's shaders are compiled and its textures uploaded (`goWarm`), so
+ * the simulation clock never runs while the first frame compiles. The screen may hold still
+ * before the clock starts, never after. The view's `data-start-max-gap-ms` gives the longest time
+ * without a drawn frame in the first `START_WATCH_MS` after each start (the e2e tests check it).
  */
 
 import {
@@ -93,8 +99,14 @@ import type { ReplayFrame } from '../ui/replayViewer';
 import { FrameStats, formatFrameStats, writeFrameStats } from '../render/frameStats';
 import { SnapshotBuffer } from '../render/interpolation';
 import { ReplayFramer, type ReplayScene } from '../render/replayView';
-import { renderSettingsFor } from '../render/quality';
+import { renderSettingsFor, type RenderSettings } from '../render/quality';
 import { createScenarioWorld, type ScenarioWorld } from '../render/roadMesh';
+import {
+  applyMaterialTier,
+  DEFAULT_MATERIAL_TIER,
+  type MaterialTier,
+} from '../render/materials/tier';
+import { createScenarioTrees, type ScenarioTrees } from '../render/trees';
 import {
   applyRendererSettings,
   applySceneSettings,
@@ -123,7 +135,7 @@ import {
   type RunEndMessage,
   type WorkerToMainMessage,
 } from '../worker/protocol';
-import type { WebGLRenderer } from 'three';
+import { Texture, type WebGLRenderer } from 'three';
 
 /** What the session tells the app shell. */
 export interface SessionEvents {
@@ -158,6 +170,9 @@ export type ResetReason = 'leftRoad' | 'collision' | 'endOfRoad';
  * R32): long enough to see where the car ended up and read why.
  */
 export const RESET_DELAY_MS = 1500;
+
+/** How long after the clock starts the start watch looks for frozen frames, ms (module doc). */
+export const START_WATCH_MS = 1500;
 
 /** The camera a new session starts with (R19: chase, as in the preview the owner drove). */
 export const START_CAMERA: CameraMode = 'chase';
@@ -206,7 +221,14 @@ export class DriveSession {
   private readonly buffer = new SnapshotBuffer();
   private worker: Worker | null = null;
   private world: ScenarioWorld | null = null;
+  /** The conifers around the loaded world (part of its group), and the materials' quality tier. */
+  private trees: ScenarioTrees | null = null;
+  private materialTier: MaterialTier = DEFAULT_MATERIAL_TIER;
+  /** Share of the trees drawn (the quality preset's `treeDensity`). */
+  private treeDensity = 1;
   private worldScenarioId: string | null = null;
+  /** The quality preset's settings last applied (the world built next gets them too). */
+  private renderSettings: RenderSettings | null = null;
   private runId = 0;
   /** A run is loaded and its clock goes (not paused, not ended). */
   private running = false;
@@ -247,6 +269,19 @@ export class DriveSession {
   private liveCamera: CameraMode = START_CAMERA;
   /** Puts the replay's frames on the view (the same path as the `?replay` view). */
   private readonly replayFramer = new ReplayFramer();
+  /**
+   * A `start` or `resume` waiting for the scene's shaders and textures to be ready (`goWarm`):
+   * its token (a newer `go`, `goWarm` or `pause` makes it stale) and which message it sends.
+   */
+  private warmToken = 0;
+  private warming: 'start' | 'resume' | null = null;
+  /** The world or the quality changed since the last warm-up: the next start or resume warms up. */
+  private needsWarmUp = true;
+  /**
+   * The start watch (module doc, "Start without a frozen screen"): when the clock last started
+   * (`performance.now()`, ms), when a frame was last drawn since, and the longest gap so far.
+   */
+  private startWatch: { startedMs: number; lastMs: number; maxGapMs: number } | null = null;
 
   /**
    * Builds the 3D view inside `host`'s new `view` element. Throws `NoWebglError` when WebGL is
@@ -335,6 +370,8 @@ export class DriveSession {
   attach(): void {
     this.resize();
     requestAnimationFrame(this.frame);
+    // Warms the car's materials on the home screen, so the first drive has less to compile.
+    void this.warmUp().catch(() => undefined);
   }
 
   /** Starts the physics worker; resolves when it is ready to load a scenario. */
@@ -371,9 +408,18 @@ export class DriveSession {
     this.mouse.setEnabled(settings.mouseSteering);
     this.showMouseMark();
     const render = renderSettingsFor(settings.quality, window.devicePixelRatio);
-    applySceneSettings(this.winter, render);
+    this.renderSettings = render;
+    applySceneSettings(this.winter, render, this.renderer);
     applyRendererSettings(this.renderer, render);
+    this.world?.applySettings(render);
     this.car.setContactShadow(render.contactShadow);
+    this.car.applyQuality(render);
+    this.materialTier = render.materialTier;
+    if (this.world) applyMaterialTier(this.world.group, this.materialTier);
+    this.treeDensity = render.treeDensity;
+    this.trees?.setDensity(this.treeDensity);
+    // Settings open only from home or the pause menu: the next start or resume compiles first.
+    this.needsWarmUp = true;
     for (const mode of CAMERA_MODES)
       this.rig.setFovFor(mode, settings.fieldOfViewDeg[mode] ?? DEFAULT_FOV_DEG[mode]);
     this.hud.setSpeedUnit(settings.speedUnit);
@@ -453,17 +499,19 @@ export class DriveSession {
       ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
     });
     this.prompts.startRun(scenario, this.drill?.titleKey ?? null, true);
-    // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header).
-    this.go('start');
+    // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header). The
+    // clock starts once a new world's shaders are compiled (`goWarm`).
+    this.goWarm('start');
   }
 
   /** Back to the start of the loaded scenario, and drives again at once. */
   restart(): void {
     this.feedback.unlock();
     this.cancelReset();
+    this.cancelWarm();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
     if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, true);
-    this.go('start');
+    this.goWarm('start');
     // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
     if (this.drill) this.startDrill();
   }
@@ -484,6 +532,9 @@ export class DriveSession {
   pause(): void {
     // A reset waiting for its delay goes ahead now; the new run starts on `resume`.
     if (this.resetTimer !== null) this.applyReset(false);
+    // A start waiting for its warm-up goes on `resume`; a waiting resume is simply dropped.
+    if (this.warming === 'start') this.awaitingStart = true;
+    this.cancelWarm();
     if (this.running) this.send({ type: 'pause', v: PROTOCOL_VERSION });
     this.setRunning(false);
     this.keyboard.releaseAll();
@@ -506,10 +557,59 @@ export class DriveSession {
     // The worker restarts the input smoothing at `start` and `resume`.
     if (this.awaitingStart) {
       this.awaitingStart = false;
-      this.go('start');
+      this.goWarm('start');
       return;
     }
-    this.go('resume');
+    this.goWarm('resume');
+  }
+
+  /**
+   * `go(type)` once the scene can be drawn without compiling (`warmUp`), or at once when nothing
+   * changed since the last warm-up. The screen may freeze before the clock starts, never after.
+   */
+  private goWarm(type: 'start' | 'resume'): void {
+    this.cancelWarm();
+    if (!this.needsWarmUp) {
+      this.go(type);
+      return;
+    }
+    const token = this.warmToken;
+    this.warming = type;
+    const go = (): void => {
+      if (token !== this.warmToken || this.failed) return;
+      this.needsWarmUp = false;
+      this.go(type);
+    };
+    this.warmUp().then(go, go);
+  }
+
+  /** Drops a waiting `goWarm`. */
+  private cancelWarm(): void {
+    this.warmToken += 1;
+    this.warming = null;
+  }
+
+  /**
+   * Compiles every material of the scene (the world, the trees, the car) without blocking where
+   * the browser can (KHR_parallel_shader_compile), uploads their textures, then draws one frame,
+   * which also builds the shadow programs, and waits until the GPU has shown it. Nothing here
+   * reads or writes the physics.
+   */
+  private async warmUp(): Promise<void> {
+    const { scene, camera } = this.winter;
+    await this.renderer.compileAsync(scene, camera);
+    scene.traverse((object) => {
+      const material = (object as { material?: unknown }).material;
+      for (const m of Array.isArray(material) ? material : [material]) {
+        if (m === null || typeof m !== 'object') continue;
+        for (const value of Object.values(m as Record<string, unknown>))
+          if (value instanceof Texture) this.renderer.initTexture(value);
+      }
+    });
+    this.renderer.render(scene, camera);
+    // The GPU may still be compiling and drawing that frame: two animation frames later it is done.
+    await nextFrame();
+    await nextFrame();
   }
 
   /**
@@ -517,6 +617,10 @@ export class DriveSession {
    * until the run stops.
    */
   private go(type: 'start' | 'resume'): void {
+    this.cancelWarm();
+    const nowMs = performance.now();
+    this.startWatch = { startedMs: nowMs, lastMs: nowMs, maxGapMs: 0 };
+    delete this.view.dataset['startMaxGapMs'];
     this.sampler.stop();
     this.sampler.start();
     this.send({ type, v: PROTOCOL_VERSION });
@@ -590,9 +694,16 @@ export class DriveSession {
     if (this.world) {
       this.winter.scene.remove(this.world.group);
       this.world.dispose();
+      this.trees?.dispose();
     }
-    this.world = createScenarioWorld(scenario);
+    this.world = createScenarioWorld(scenario, {}, this.renderSettings ?? undefined);
+    const trees = createScenarioTrees(scenario, this.world.terrain);
+    this.world.group.add(trees.group);
+    this.trees = trees;
+    trees.setDensity(this.treeDensity);
+    applyMaterialTier(this.world.group, this.materialTier);
     this.winter.scene.add(this.world.group);
+    this.needsWarmUp = true;
     // The placeholder ground stays as a far snowfield, just under the lowest terrain.
     this.winter.ground.position.y = this.world.minY - 0.5;
     this.worldScenarioId = scenario.id;
@@ -829,14 +940,34 @@ export class DriveSession {
       this.car.applyVehicleState(state);
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
+      this.car.setDriverView(this.rig.mode === 'driver');
       this.hud.update(state, this.inputDisplay);
       this.prompts.update(state.time);
       const renderBegan = this.perf ? performance.now() : 0;
       this.renderer.render(this.winter.scene, this.winter.camera);
       if (this.perf) this.recordFrameCost(this.perf, dtS, began, renderBegan);
+      this.watchStart();
     }
     requestAnimationFrame(this.frame);
   };
+
+  /**
+   * The start watch (module doc): the longest time without a drawn frame in the first
+   * `START_WATCH_MS` after the clock started, on the view's `data-start-max-gap-ms`.
+   */
+  private watchStart(): void {
+    const watch = this.startWatch;
+    if (watch === null) return;
+    const nowMs = performance.now();
+    if (!this.running) {
+      this.startWatch = null;
+      return;
+    }
+    watch.maxGapMs = Math.max(watch.maxGapMs, nowMs - watch.lastMs);
+    watch.lastMs = nowMs;
+    this.view.dataset['startMaxGapMs'] = watch.maxGapMs.toFixed(0);
+    if (nowMs - watch.startedMs >= START_WATCH_MS) this.startWatch = null;
+  }
 
   /**
    * Records one drawn frame's cost (`?perf`, module doc): only while a run goes on the road, so the
@@ -882,6 +1013,11 @@ export class DriveSession {
     this.replayFramer.apply(this.replayScene, frame, dtS);
     this.renderer.render(this.winter.scene, this.winter.camera);
   }
+}
+
+/** Resolves on the next animation frame. */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 /**

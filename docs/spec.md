@@ -309,6 +309,11 @@ Out of 100, per run. Weights (calibration, ranked as the concept requires, outco
 | Overcorrection    | 10     | Size of any secondary skid                                     |
 | Outcome           | 5      | Stayed on the road, stopped short of the obstacle              |
 
+A run that ends failed (a hit, off the road, stopped short, the time limit) scores at most 60 in
+every drill, so it never outranks finishing (owner-review R51); a drill of several parts that
+fails scores at most 60 too, whatever the mean of its parts. The components stay as computed, and
+the post-run screen says what the run would have scored.
+
 ### 8.5 Coaching text
 
 Every message follows the official technique and cites its source in a comment next to the
@@ -327,8 +332,10 @@ the car straightens). See the Sources list of the concept. All strings sit in on
   keep their type from scenario data to the mesh, and cost stays behind the quality presets.
 - **Cameras:** driver (default, since the technique is "look where you want to go"), chase,
   top-down for replay. Field of view adjustable.
-- **Quality presets** (low, medium, high) change shadows, draw distance and pixel ratio only, never
-  the physics.
+- **Quality presets** (low, medium, high) change shadows, draw distance, pixel ratio, and the
+  detail of materials and lighting (#108: physically based ground and sky light at medium and
+  high, snow sparkle at high, colour-only ground at low; owner review R52), and the cost of the
+  car's and the roadside objects' materials and meshes (#108, owner review R53), never the physics.
 - **Audio** (Web Audio): tire scrub driven by friction use, ABS chatter driven by ABS phase, engine
   note from rpm. Assets ship in the build.
 - **Rumble** (Gamepad API `vibrationActuator`, where the browser supports it) on ABS activity and

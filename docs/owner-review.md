@@ -1859,8 +1859,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 ### R40. Drill 3 (braking without ABS): run rules, safe speed, the threshold-braking measure, and no failed-run cap (an open question)
 
-**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #39 ·
-**PR:** #124
+**Status:** Confirmed by delegation, pending owner review; the failed-run cap question is answered
+by R51 · **Date:** 2026-12-18 · **Issue:** #39 · **PR:** #124
 
 - **Decided:**
   - **Set-up:** drill 2's stop with ABS off and fixed (`TRAINING_STARTS.drill3`, R31): 50 km/h in
@@ -1919,6 +1919,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     pedal (85, the top of the window). A threshold stop or a locked brake eased off to 0.25 that
     clips the cones after braking late (86 to 94) still beats a stamp and hold from the same late
     start (50 to 70) by more than 10 points.
+  - **Answered by R51 (option b, a cap of 60 on every failed run of every drill).** The figures
+    below are from before R51; R51 gives them after the cap.
   - **Owner question: should a failed run be capped, and by what rule?** Options: (a) no cap, as
     now: the score ranks technique, and the outcome weighs 5 of 100 (spec 8.4, W12); a light pedal
     into the cones reads 80 and the post-run screen says the run failed. (b) A cap on every failed
@@ -2117,7 +2119,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R44. Drill 7, overcorrection: a lane change as the set-up, end of the run, scoring, and a counter-steer taken back
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #43 ·
-**PR:** #135
+**PR:** #135 · the failed-run cap is answered by R51
 
 - **Decided:**
   - **Set-up (changes R31's drill 7 start):** the lane-change lane instead of the curve: the right
@@ -2175,7 +2177,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - Until the `failedTotalCap` scoring option (PR #124, R40) merges, a run that hits the cones without
     skidding scores about **95** (only the outcome's 5 points are lost; the skid checks give a run
     without a skid full marks, R30). **Proposed:** cap a failed drill 7 run at 50 whatever its
-    technique, once #124 merges, before the drill is released.
+    technique, once #124 merges, before the drill is released. **Answered by R51:** every failed
+    run of every drill is capped at 60; such a run now scores 60, and a run that overcorrects into
+    the cones (56 to 77 before) 56 to 60.
 - **Alternatives:** drill 6's curve with a lift or brake cue (W18: a lift barely moves the tail,
   and the braked response is not monotonic in the pedal); a sharper tire for a bigger lift-off
   (no source, W18); a stopped car as the obstacle (format.test's sketch; R31's cones already close
@@ -2201,7 +2205,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R43. Drill 6, lift-off in a curve: start speed, the two cues, prompts on the road, end of the run and scoring
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #42 ·
-**PR:** #134
+**PR:** #134 · the question on a failed run's score is answered by R51
 
 - **Decided:**
   - **Set-up:** R31's drill 6 place (on the centreline, 60 m before the first 100 m curve, packed
@@ -2267,7 +2271,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     holding the wheel hit the inside cones, failed, 95. A driver who drives off the road and reads
     95 of 100 may learn the wrong lesson. Options: cap the score of a failed run (the
     `failedTotalCap` option, PR #124, R40's owner question), or judge `steerTowardIntendedPath` by the heading
-    against the road. Not done here: it changes spec 8.4's scoring for every drill.
+    against the road. Not done here: it changes spec 8.4's scoring for every drill. **Answered by
+    R51:** every failed run of every drill is capped at 60, so these runs now score 60; the
+    heading-based check was not taken up.
 - **Alternatives:** a lift cue only (W18: no skid with the sourced tire); a faster start (64 km/h
   or more: braking slides the front first); a lower rear-skid threshold for this drill (spec 8.2
   sets 4°); the handbrake (not a cause ICBC names, and not in the MVP's controls); 55 km/h with
@@ -2362,7 +2368,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     available, one decimal; the drill's technique checks under "Correct technique" as a share
     (0 to 100 %). A drill of several parts shows one column per part, a part total row and the
     note "The drill score is the mean of its parts"; a part not driven reads "not driven". When a
-    drill caps a failed run's total (R40), a note says so with the score the run would have had.
+    drill caps a failed run's total (R40; every drill since R51), a note says so with the score the run would have had.
   - **Stops:** for every drill with a stop, the speed at braking (in the driver's speed unit),
     the stopping distance and the distance the drill allows, one column per part, so drill 1
     shows dry and packed snow side by side.
@@ -2593,6 +2599,201 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   and `src/render/frameStats.ts` (the `?perf` readout).
 - **To reverse:** name another machine here and in the release QA entry; the readout stays useful
   on any machine.
+
+### R51. A failed run scores at most 60, in every drill
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #138
+(the related bullets) · **PR:** (this PR) · answers the open questions on a failed run's score in
+R40, R43 and R44
+
+- **Decided:**
+  - **A run that ends failed scores at most 60, in every drill:** a hit, leaving the road, stopping
+    short of the end, the time limit, any failed outcome. The drill registry gives every drill the
+    cap once (`DRILL_FAILED_TOTAL_CAP`, through the existing `ScoreOptions.failedTotalCap`), so no
+    drill carries its own copy; a drill could still set its own value, none does.
+  - **A drill of several parts that fails is held to the same cap** (drill 1, `drillResult` in
+    `src/coach/drillResult.ts`). Its score is the mean of its parts, so a good dry stop (95) and a
+    failed snow part (capped at 60) would average about 78; the drill's total is capped at 60 when
+    its outcome is failed, and the note gives the mean of the parts before any cap.
+  - **No technique qualifier.** Three review rounds of drill 3 (R40) found that every rule that
+    spared a correct technique that fails narrowly also caught one, so the cap is flat.
+  - **The components stay as computed.** The score breakdown and the coaching lines still say what
+    went right and what to work on; only the total is capped. The results screen says so: "A
+    failed run scores at most 60: this run would have scored N." (the note R46 added for R40's
+    cap, now shown in every drill).
+  - **Free drive is unaffected** (it has no score). The 10 minute recording cap is not a failure
+    of a drill (R29, R32): every drill's time limit (60 s at most) ends the run long before it.
+- **Scores of failed runs, before and after, on the model** (the drill validation tests, worker
+  loop at 60 fps, `tests/validation/`):
+
+  | Drill | Failed runs in the tests | Before | After |
+  | ----- | ------------------------ | ------ | ----- |
+  | 1, feel the grip | none fails in the validation tests; `drillResult.test.ts`: a dry stop at 95, then the snow part fails (90 before its cap) | 92.5 | 60 |
+  | 1 | the dry part fails (the snow part is not run and counts 0) | half the part, up to 50 | 30 at most |
+  | 2, ABS stop | hit the obstacle (coasting, pumping) | 63 to 80 | 60 |
+  | 3, braking without ABS | light pedal or none into the cones | 80 to 83 | 60 |
+  | 3 | threshold or locked-then-eased stop, 0.3 to 0.5 s late, clips the cones | 86 to 94 | 60 |
+  | 3 | stamp and hold, 0.5 s late, into the cones | 50 to 65 | 50 to 60 |
+  | 4, hill start | time limit (no pedal, wheelspin) | 56 to 95 | 56 to 60 |
+  | 5, understeer | left the road (no input, keeping the throttle, adding lock) | 44 to 95 | 44 to 60 |
+  | 6, lift-off | left the road (70 to 75 km/h held), or spun and stopped | 50 to 76 | 50 to 60 |
+  | 6 | R43's review runs off the road without a skid | about 95 | 60 |
+  | 7, overcorrection | overcorrected into the cones | 56 to 77 | 56 to 60 |
+  | 7 | R44's hit on the cones without a skid | about 95 | 60 |
+
+- **What it changes in the rankings (honestly):**
+  - A light pedal or no braking into drill 3's cones (60) now ranks under a completed stamp and
+    hold without steering (about 70), which it outranked before (R40's known limit). It **still
+    ranks above** a completed stamp and hold with steering (about 55: the front skid it did not
+    answer costs the reaction-time points). Under 55 would take a cap of about 50, which R40's
+    round 2 tried and dropped. The validation test pins both orderings.
+  - **A late but correct technique that clips a cone and a crash without braking both score 60**
+    when both would score above 60 before the cap; the total no longer tells them apart. The
+    breakdown does (drill 3: about 94 against about 80 before the cap, the gap in the technique
+    and reaction points, with the "would have scored" note). **The coaching lines do not, in
+    drill 3:** a late threshold stop at 0.28 and a run without braking both get the same two lines,
+    the failed run and the threshold braking line (the late stop's braking misses part of the
+    check too). A line that says the braking was right but late is a possible follow-up (coaching
+    wording, a section 10 decision).
+  - A late threshold stop, or a locked brake eased off, that clips drill 3's cones (60) ranks under
+    a stamp and hold that stops short (about 70): the cost of a flat cap that R40's round 2 named.
+    From 0.5 s late, where the stamp and hold also hits the cones, both are capped and tie at 60.
+    The validation test keeps the ranking of the components (before the cap, the correct technique
+    is more than 10 points above in every case) and pins the new order of the totals.
+  - Every other ranking test still holds, unchanged: drills 2, 4, 5, 6 and 7 (the correct
+    technique, completed, more than 15 to 25 points above the classic mistake), and in drill 3 a
+    completed threshold stop more than 10 points above every locked stop and every failed run.
+- **Alternatives:** no cap (R40's option a: a failed run could read 95 of 100); a cap with a
+  technique qualifier (R40's option d: three rounds, each caught a correct technique); a heavier
+  outcome weight (R40's option c: changes spec 8.4's weights for every drill, and a completed
+  locked stop would gain as much as a failed run loses); a cap of 50 (would also put a failed run
+  under a completed stamp and hold with steering, and a late correct stop under it too); a cap per
+  drill (seven values to keep in step, for the same rule).
+- **Why 60:** under a completed run with a locked or stamp-and-hold stop that does not also steer
+  (about 70), and well under the about 95 that a failed run without a skid reached before, so a
+  run that ends badly does not outrank finishing the classic mistake; a correct technique that
+  fails narrowly still scores 60 rather than 50.
+- **Where:** `src/coach/score.ts` (`DRILL_FAILED_TOTAL_CAP`, `ScoreOptions.failedTotalCap`),
+  `src/scenarios/drills.ts` (`createDrillRegistry`), `src/coach/drillResult.ts` (the drill's
+  total), `src/ui/postRun.ts` (the note), spec 8.4; tests in `src/scenarios/drills.test.ts`,
+  `src/coach/drillResult.test.ts`, `src/ui/postRun.test.ts`, `tests/validation/absOffDrill.test.ts` and the other
+  drill validation tests, `tests/e2e/app.spec.ts`.
+- **To reverse:** change `DRILL_FAILED_TOTAL_CAP`, or drop it from `createDrillRegistry` (no cap,
+  as before); the drill 3 validation test then shows the orderings it pins.
+
+### R52. Graphics upgrade, light, sky and ground: winter sun, sky, tone mapping and PBR snow
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** #151
+
+- **Decided:**
+  - **Light:** a clear winter day with a low sun, 21 degrees above the horizon (a December noon in
+    southern BC), a little warm, from the front left of the scenario frame. Sky light is pale blue,
+    so snow out of the sun turns cool blue, as it does on a sunny winter day. Shadows from the sun
+    are clearly darker than before (the sky light was lowered against the sun), with soft edges
+    (three.js PCF filter, radius 2 texels at medium, 3 at high), on a 24 m square that follows the
+    car and steps in whole shadow-map texels so the edges do not crawl.
+  - **Screen:** ACES Filmic tone mapping, exposure 0.8, sRGB output: bright snow rolls off
+    instead of clipping to flat white. AgX was tried and left grey and flat on snow.
+  - **Sky:** a gradient dome (pale blue overhead, hazy pale grey-blue at the horizon, a warm glow
+    around the sun); the fog has the horizon's colour, so distant snow melts into the sky. The fog
+    keeps its distances (it starts at 60 m on every preset and is opaque at the draw distance).
+  - **Ground, medium and high:** physically based materials with roughness and normal maps. Packed
+    snow: a step greyer than the plowed bank beside it, so the road's edges read; wheel tracks
+    packed darker and polished glossy by tires (they catch the sun at a low angle); the centre
+    line and edge lines partly covered (a thin film of snow over the whole line, brighter patches
+    where traffic wore it thin) but readable along their length as lane cues (R9), with paint as
+    matte as the snow so the sky's reflection does not wash it out at a low angle; fine snow
+    grain. Dry asphalt: dark and rough, a faint damp sheen just inside the snow at each edge that
+    stays out of the wheel paths, a little snow at the edge.
+  - **Looks only, no grip:** the glossy wheel tracks, the damp sheen and every other mark on the
+    road are drawn, nothing more. They have exactly the grip of the rest of the lane: the tire
+    model gives one grip per surface type (packed snow, dry asphalt) across the whole lane
+    (Product Rule 1, graphics never change handling). A driver should not read a polished track
+    in the simulator as more slippery than the snow beside it. Terrain and snowbanks: soft,
+    lumpy snow (smooth shading instead of flat facets), gentle variation in brightness over tens
+    of metres, greyer plowed snow on the bank next to the road. The terrain keeps the collider's
+    exact shape: the soft look is shading, not moved vertices.
+  - **High adds:** finer snow maps with scattered ice-crystal facets that glint in the sun, and
+    stronger texture filtering. **Low** keeps the flat-shaded, colour-only look of the MVP (no
+    environment light, no shadows), under the new sun, sky and tone mapping.
+  - **Quality presets** gain explicit fields for these costs (`shadowSoftness`,
+    `physicalMaterials`, `environmentLighting`, `snowSparkle`, `textureAnisotropy`); spec 9 says
+    presets now also change material and lighting detail, never the physics.
+- **Alternatives:** Three's physical `Sky` shader (bluer, but its horizon colour cannot be matched
+  to the fog exactly, and it costs more per pixel); an overcast sky as before (no shadows to read
+  the road by); moving terrain vertices for lumpier banks (the driver would see a bank the
+  collider does not have); height-dependent fog (the terrain's relief is a few metres, so it would
+  not show).
+- **Why:** #108: a clear step toward realism a person notices at once. The cues are those a driver
+  reads on a winter road: lane markings partly under snow, glossy polished tracks, plowed
+  banks, blue shade. Product Rule 1: all visual, the surface and grip come from the scenario and the tire
+  model unchanged.
+- **Where:** `src/render/scene.ts`, `src/render/sky.ts`, `src/render/quality.ts`,
+  `src/render/materials/` (road, terrain, noise, textures), `src/render/roadMesh.ts`; W19.
+- **To reverse:** set `physicalMaterials` and `environmentLighting` off in every preset for the
+  old ground; the sun direction, colours and exposure are constants in `scene.ts` and `sky.ts`.
+
+### R53. Graphics upgrade, car and roadside: what each quality preset draws, and the look
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** #152
+
+- **Decided:**
+  - **Quality presets** (spec 9) gain four explicit fields (`src/render/quality.ts`): the
+    material tier of the car and the roadside objects (`basic` at low: Lambert or a plain
+    standard material, colour maps only; `pbr` at medium and high: standard and physical
+    materials with generated maps), the car's mesh detail (fewer segments at low: about 5,500
+    triangles against 14,500), a little snow on the car's roof and at the base of the
+    windscreen (high only), and the share of the roadside trees drawn (40 % at low, evenly
+    thinned; all at medium and high). Shadows, draw distance and pixel ratio are unchanged.
+  - **Car:** a generic modern sedan, no brand (W11), red paint with a clear coat at medium and
+    high, dark tinted glass with body-coloured pillars, black trim (grille, intakes, wheel wells,
+    mirror stalks), head lamps glowing as daytime running lights, tail lamps and a light bar that
+    glow brighter as soon as the brake pedal is pressed (read from the driver input, as a real
+    brake-light switch), 215/55 R17 tyres with a tread pattern, five double-spoke rims.
+  - **Driver camera:** a minimal cabin frames the view from the seat: a dark dashboard across the
+    bottom (its top edge about 21° below the horizon, so it hides only the near half of the
+    hood; the rest of the hood stays visible to judge where the car points), a low instrument
+    hood in front of the driver, the A-pillars, the roof's edge along the top (from about 27°
+    above the horizon) and an interior mirror at the top right (about 30° right, 17° up; it
+    shows no reflection). The parts sit where they appear in a compact sedan from the driver's
+    seat, about 120 triangles in one matte draw call; the door mirrors are hidden for this
+    camera only, and the cabin is not drawn by the chase and top-down cameras. The field of
+    view setting is unchanged. The paint's clear coat is thinner and its sky reflection dimmer
+    than at first, so the hood reads as red paint, not a pale glare.
+  - **Trees:** snow-laden spruces (three branch layers, 7 to 17 m tall, varied tint and taper):
+    dark green needles on the steep skirt of each layer and snow on its shallow upper face (the
+    snow follows each facet's slope), from 10 m beyond any road's paved edge out to the terrain's
+    edge, thinner near the road and in clusters, none in the creek under the bridge. Scenery only: no collider, no shadow. Low draws
+    40 % of them, for margin on a weak laptop.
+  - **Guard rails:** drawn as a galvanised W-beam (two ridges) on posts. Until now each rail's
+    collider boxes were also drawn, as a grey wall that hid the beam and the posts; they are no
+    longer drawn (the collider is unchanged). The beam's face toward the road is the collider's
+    face, so a car stops against the steel it sees; behind the beam, the collider fills the space
+    the posts' blockouts would.
+  - **Start of a run:** after a new road loads or the quality preset changes, the run's clock
+    starts only once the new materials are compiled and drawn (`src/app/session.ts`). The screen
+    may hold still for a moment before the run starts, never while it goes.
+  - **Cones:** orange with two white retroreflective collars on a black base plate.
+  - **Bridge:** concrete with a mottled surface; the frozen creek has a soft sheen.
+- **Alternatives:** (1) a car model file (glTF) from an outside source (a download and a licence;
+  W11 chose code); (2) all trees at low too (they are instanced, but a weak laptop gains margin
+  from fewer), or a shorter tree draw distance at low (thinning keeps the forest's look); (3)
+  tree shadows (the sun's shadow covers only the 24 m around the car, which no tree reaches);
+  (5) for the driver camera, a modelled door mirror instead of the cabin (it shows at the edge of
+  the view without framing it, and a mirror with a working reflection costs a second render), or
+  no cabin at all (the hood alone, with the door mirror floating in the corner);
+  (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m).
+- **Why:** the owner asked for a clear step toward realism before the simulator is shared
+  (2026-12-18, #108); a car, rails and trees that read as real ones are what a driver looks at
+  most. Product rule 1 holds: the render reads the physics state and never writes it.
+- **Where:** `src/render/sedan.ts`, `src/render/sedanGeometry.ts`, `src/render/sedanInterior.ts`,
+  `src/render/trees.ts`,
+  `src/render/objects.ts`, `src/render/guardRail.ts`, `src/render/bridge.ts`,
+  `src/render/materials/`, `src/render/quality.ts`.
+- **To reverse:** set the preset fields back (`materialTier: 'basic'` everywhere gives the old
+  cost), or revert the PR.
 
 ## Blocked
 

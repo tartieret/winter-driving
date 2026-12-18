@@ -134,7 +134,9 @@ interface ScrubFigures {
  */
 async function scrub90s(page: Page, draw: boolean): Promise<ScrubFigures> {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`/?replay&seconds=90${draw ? '' : '&render=off'}`);
+  // With the draw, the low preset: software WebGL draws the physically based ground of medium
+  // and high at a few frames a second, too slow for the drag below; the check is relative.
+  await page.goto(`/?replay&seconds=90${draw ? '&quality=low' : '&render=off'}`);
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-replay', /^(ready|no-webgl)$/, { timeout: 20_000 });
   test.skip((await app.getAttribute('data-replay')) === 'no-webgl', 'WebGL unavailable');
@@ -207,8 +209,9 @@ test('scrubbing a 90 s replay stays above 30 fps (without the software WebGL dra
 });
 
 /**
- * The same scrub with the WebGL draw: scrubbing must not be slower than playing (the strip draws
- * only its playhead per frame). The absolute rate is printed for the PR, not checked (see above).
+ * The same scrub with the WebGL draw (at the low preset, see `scrub90s`): scrubbing must not be
+ * slower than playing (the strip draws only its playhead per frame). The absolute rate is printed
+ * for the PR, not checked (see above).
  */
 test('scrubbing a 90 s replay costs no more than playing it', async ({ page }) => {
   test.setTimeout(60_000);

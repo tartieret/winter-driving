@@ -1,0 +1,58 @@
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { driverEyeVehicle } from './cameras';
+import { GENERIC_SEDAN_DIMENSIONS } from './sedan';
+import { sedanInteriorGeometry } from './sedanInterior';
+
+const dims = GENERIC_SEDAN_DIMENSIONS;
+const eyeV = driverEyeVehicle(dims);
+/** The driver's eye in the model frame (forward -Z, left -X, up +Y). */
+const eye = new Vector3(-eyeV.y, eyeV.z, -eyeV.x);
+const DEG = Math.PI / 180;
+
+/** Whether a ray from the eye, `azDeg` right of straight ahead and `elDeg` up, hits the cabin. */
+function hits(mesh: Mesh, azDeg: number, elDeg: number): boolean {
+  const dir = new Vector3(
+    Math.sin(azDeg * DEG) * Math.cos(elDeg * DEG),
+    Math.sin(elDeg * DEG),
+    -Math.cos(azDeg * DEG) * Math.cos(elDeg * DEG),
+  );
+  return new Raycaster(eye, dir, 0, 3).intersectObject(mesh).length > 0;
+}
+
+describe('the cabin from the driver seat (#108)', () => {
+  const geometry = sedanInteriorGeometry(dims);
+  const mesh = new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));
+
+  it('is cheap: a few hundred triangles at most, with a colour per vertex', () => {
+    const count = geometry.getAttribute('position').count;
+    expect(count / 3).toBeLessThan(400);
+    expect(geometry.getAttribute('color').count).toBe(count);
+  });
+
+  it('keeps the view ahead clear, from just above the hood to well above the horizon', () => {
+    // The hood's front edge is about 12° below the horizon; the dashboard starts lower down.
+    for (let az = -20; az <= 20; az += 2) {
+      for (let el = -19; el <= 24; el += 1)
+        expect(hits(mesh, az, el), `${az}°, ${el}°`).toBe(false);
+    }
+  });
+
+  it('frames the view: dashboard below, header above, the A-pillar on the left, the mirror to the right', () => {
+    expect(hits(mesh, 0, -25)).toBe(true);
+    expect(hits(mesh, 10, -28)).toBe(true);
+    expect(hits(mesh, 0, 29)).toBe(true);
+    expect(hits(mesh, -39, 1)).toBe(true);
+    expect(hits(mesh, -34, -14)).toBe(true);
+    expect(hits(mesh, 32, 15)).toBe(true);
+  });
+
+  it('stays inside the car: nothing behind the eye or beyond the body sides', () => {
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    if (!box) throw new Error('no box');
+    expect(box.max.z).toBeLessThan(eye.z);
+    expect(box.min.x).toBeGreaterThan(-0.9);
+    expect(box.max.x).toBeLessThan(0.9);
+  });
+});

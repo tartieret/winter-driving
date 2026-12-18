@@ -31,7 +31,7 @@ import type { CoachEvent, SkidOnsetEvent } from '../../src/coach/events';
 import { markerPromptText } from '../../src/coach/feedback';
 import type { FeedbackLine } from '../../src/coach/feedback';
 import { quantiseInput } from '../../src/coach/replay';
-import type { ScoreBreakdown } from '../../src/coach/score';
+import { DRILL_FAILED_TOTAL_CAP, type ScoreBreakdown } from '../../src/coach/score';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
 import { radiansToDegrees } from '../../src/physics/units';
 import { VEHICLE_STEP } from '../../src/physics/vehicle';
@@ -336,6 +336,8 @@ describe('drill 6, lift-off in a curve: the snowbank does not carry the car roun
       process.stdout.write(`drill 6, ${describeRun(`held ${speedKmh} km/h, no brake`, run)}\n`);
       expect(run.result.outcome).toBe('failed');
       expect(run.result.reason).toBe('leftRoad');
+      // Every failed run is capped (owner-review R51).
+      expect(run.score.total).toBeLessThanOrEqual(DRILL_FAILED_TOTAL_CAP);
     }, 120_000);
   }
 });
@@ -370,6 +372,10 @@ describe('drill 6, lift-off in a curve: the score teaches the technique (ICBC p.
       expect(good.result.outcome).toBe('completed');
       expect(good.score.total).toBeGreaterThan(90);
       expect(good.score.total - bad.score.total).toBeGreaterThan(25);
+      // The car spins and stops: failed, capped (owner-review R51).
+      if (bad.result.outcome === 'failed') {
+        expect(bad.score.total).toBeLessThanOrEqual(DRILL_FAILED_TOTAL_CAP);
+      }
       for (const id of ['easeOffInSkid', 'brakeReleasedInRearSkid', 'steerTowardIntendedPath']) {
         expect(check(good, id)).toBe(1);
       }
@@ -388,6 +394,10 @@ describe('drill 6, lift-off in a curve: the score teaches the technique (ICBC p.
       expect(check(keep, 'brakeReleasedInRearSkid')).toBe(0);
       expect(check(keep, 'steerTowardIntendedPath')).toBe(1);
       expect(keep.score.total).toBeLessThan(good.score.total - 15);
+      // Braking on until the car spins and stops fails, capped (up to 76 before R51).
+      if (keep.result.outcome === 'failed') {
+        expect(keep.score.total).toBeLessThanOrEqual(DRILL_FAILED_TOTAL_CAP);
+      }
     }
   }, 300_000);
 

@@ -35,6 +35,35 @@ describe('guard rails', () => {
     });
   });
 
+  it("puts the beam's face toward the road on the collider's face, on either side", () => {
+    // Rails on the straight start of the tiny road (heading 0 from the origin: left is -x).
+    const scenario = {
+      ...tinyScenario,
+      objects: [
+        { kind: 'guardRail', road: 'main', stationStart: 10, stationEnd: 30, offset: 4.5 },
+        { kind: 'guardRail', road: 'main', stationStart: 10, stationEnd: 30, offset: -4.5 },
+      ],
+    } as typeof tinyScenario;
+    const geometries = scenario.roads.map(buildRoadGeometry);
+    const { beams } = guardRailBoxes(scenario, geometries);
+    const roadFace = GUARD_RAIL_SIZE.thickness / 2;
+    for (const [run, offset] of [
+      [beams[0] ?? [], 4.5],
+      [beams[1] ?? [], -4.5],
+    ] as const) {
+      expect(run.length).toBeGreaterThan(0);
+      for (const beam of run) {
+        const lateral = -beam.centre.x;
+        // The collider's face toward the road is at |offset| - roadFace from the centreline.
+        expect(Math.abs(lateral) - RAIL_BEAM.thickness / 2).toBeCloseTo(
+          Math.abs(offset) - roadFace,
+          9,
+        );
+        expect(Math.sign(lateral)).toBe(Math.sign(offset));
+      }
+    }
+  });
+
   it('chunks the highway rails into instanced meshes, each with its own bounds', () => {
     const geometries = mountainHighway.roads.map(buildRoadGeometry);
     const rails = createGuardRails(mountainHighway, geometries);

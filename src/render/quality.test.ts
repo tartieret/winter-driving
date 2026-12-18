@@ -8,12 +8,70 @@ import {
 } from './quality';
 
 describe('quality presets', () => {
-  it('defines low, medium and high with only shadow, draw distance and pixel ratio fields', () => {
+  it('defines low, medium and high with explicit fields for every rendering cost', () => {
     expect(QUALITY_PRESET_IDS).toEqual(['low', 'medium', 'high']);
     for (const id of QUALITY_PRESET_IDS) {
       expect(Object.keys(QUALITY_PRESETS[id]).sort()).toEqual(
-        ['drawDistance', 'maxPixelRatio', 'shadowMapSize', 'shadows'].sort(),
+        [
+          'carDetail',
+          'carSnow',
+          'drawDistance',
+          'materialTier',
+          'maxPixelRatio',
+          'shadowMapSize',
+          'shadows',
+          'treeDensity',
+          'environmentLighting',
+          'physicalMaterials',
+          'shadowSoftness',
+          'snowSparkle',
+          'textureAnisotropy',
+        ].sort(),
       );
+    }
+  });
+
+  it('keeps low light and puts the main look at medium, the snow on the car at high (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect([low.materialTier, low.carDetail, low.carSnow]).toEqual(['basic', 'low', false]);
+    expect([medium.materialTier, medium.carDetail, medium.carSnow]).toEqual(['pbr', 'full', false]);
+    expect([high.materialTier, high.carDetail, high.carSnow]).toEqual(['pbr', 'full', true]);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      expect([s.materialTier, s.carDetail, s.carSnow]).toEqual([
+        QUALITY_PRESETS[id].materialTier,
+        QUALITY_PRESETS[id].carDetail,
+        QUALITY_PRESETS[id].carSnow,
+      ]);
+    }
+  });
+
+  it('draws fewer trees at low only (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.treeDensity).toBeGreaterThan(0);
+    expect(low.treeDensity).toBeLessThan(medium.treeDensity);
+    expect([medium.treeDensity, high.treeDensity]).toEqual([1, 1]);
+    for (const id of QUALITY_PRESET_IDS)
+      expect(renderSettingsFor(id, 1).treeDensity).toBe(QUALITY_PRESETS[id].treeDensity);
+  });
+
+  it('keeps low light, gives medium the main look and high the extras (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.physicalMaterials).toBe(false);
+    expect(low.environmentLighting).toBe(false);
+    expect(low.snowSparkle).toBe(false);
+    expect(medium.physicalMaterials).toBe(true);
+    expect(medium.environmentLighting).toBe(true);
+    expect(medium.snowSparkle).toBe(false);
+    expect(high.snowSparkle).toBe(true);
+    expect(low.textureAnisotropy).toBeLessThanOrEqual(medium.textureAnisotropy);
+    expect(medium.textureAnisotropy).toBeLessThanOrEqual(high.textureAnisotropy);
+    expect(medium.shadowSoftness).toBeLessThanOrEqual(high.shadowSoftness);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      // Sparkle lives in the physically based snow maps: never without them.
+      expect(s.snowSparkle && !s.physicalMaterials).toBe(false);
+      expect(s.environmentLighting).toBe(QUALITY_PRESETS[id].environmentLighting);
     }
   });
 

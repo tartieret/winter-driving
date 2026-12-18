@@ -10,6 +10,7 @@ import {
   type DrillPartResult,
 } from './drillResult';
 import type { ReplayRecord } from './replay';
+import { DRILL_FAILED_TOTAL_CAP } from './score';
 
 const twoParts = createDrillRegistry([
   {
@@ -28,12 +29,15 @@ function part(
   outcome: RunOutcome,
   total: number,
   stoppingDistance: number | null = null,
+  uncappedTotal: number | null = null,
 ): DrillPartResult {
+  const failedTotalCap =
+    uncappedTotal === null ? null : { cap: DRILL_FAILED_TOTAL_CAP, uncappedTotal };
   return {
     partId,
     report: {
       result: { outcome },
-      score: { total, stoppingDistance },
+      score: { total, stoppingDistance, failedTotalCap },
     } as DrillPartResult['report'],
   };
 }
@@ -64,8 +68,39 @@ describe('drill result (owner-review R38)', () => {
       part('snow', 'failed', 30),
     ]);
     expect(failedSecond).toMatchObject({ finished: true, outcome: 'failed', total: 60 });
+    expect(failedSecond.failedTotalCap).toBeNull();
+    expect(done.failedTotalCap).toBeNull();
     const abandoned = drillResult(twoParts, [part('dry', 'failed', 70)]);
     expect(abandoned).toMatchObject({ finished: false, outcome: 'failed', total: 35 });
+  });
+
+  it('holds a failed drill to the failed-run cap, as a failed run (owner-review R51)', () => {
+    expect(twoParts.scoreOptions.failedTotalCap).toBe(DRILL_FAILED_TOTAL_CAP);
+    // A good dry stop, then a snow part that failed and was capped from 90 to 60: the mean of the
+    // parts is 77.5, above what any failed run may score.
+    const failedSnow = drillResult(twoParts, [
+      part('dry', 'completed', 95),
+      part('snow', 'failed', 60, null, 90),
+    ]);
+    expect(failedSnow).toMatchObject({ finished: true, outcome: 'failed', total: 60 });
+    // The note gives what the drill would have scored with no cap: (95 + 90) / 2.
+    expect(failedSnow.failedTotalCap).toEqual({ cap: DRILL_FAILED_TOTAL_CAP, uncappedTotal: 92.5 });
+    // A failed first part already scores at most 30 (60 and a part not run at 0): no drill cap.
+    const failedDry = drillResult(twoParts, [part('dry', 'failed', 60, null, 90)]);
+    expect(failedDry).toMatchObject({ finished: false, outcome: 'failed', total: 30 });
+    expect(failedDry.failedTotalCap).toBeNull();
+    // The cap holds a failed drill only: a completed drill above it keeps its mean.
+    const completed = drillResult(twoParts, [
+      part('dry', 'completed', 95),
+      part('snow', 'completed', 90),
+    ]);
+    expect(completed).toMatchObject({ outcome: 'completed', total: 92.5, failedTotalCap: null });
+    // Exactly at the cap: nothing lowered, no note.
+    const atCap = drillResult(twoParts, [
+      part('dry', 'completed', 60),
+      part('snow', 'failed', 60, null, 75),
+    ]);
+    expect(atCap).toMatchObject({ outcome: 'failed', total: 60, failedTotalCap: null });
   });
 
   it('refuses a part the drill does not have and a record of another scenario', () => {

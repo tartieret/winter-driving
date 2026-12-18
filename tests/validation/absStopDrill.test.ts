@@ -28,7 +28,7 @@ import { drillRunReport } from '../../src/coach/drillReport';
 import type { CoachEvent } from '../../src/coach/events';
 import type { FeedbackLine } from '../../src/coach/feedback';
 import { decodeReplay, quantiseInput, type ReplayRecord } from '../../src/coach/replay';
-import type { ScoreBreakdown } from '../../src/coach/score';
+import { DRILL_FAILED_TOTAL_CAP, type ScoreBreakdown } from '../../src/coach/score';
 import type { DriverInput, Vec3, VehicleState } from '../../src/physics/types';
 import { VEHICLE_STEP } from '../../src/physics/vehicle';
 import { ABS_STOP_BRAKE_MARKER, ABS_STOP_ID } from '../../src/scenarios/drill2AbsStop';
@@ -291,6 +291,8 @@ describe('drill 2, ABS emergency stop, scored on recorded runs of the model', ()
     const coast = await runDrill(pedalsAtLine(() => 0));
     expect(coast.result.outcome).toBe('failed');
     expect(coast.result.reason).toBe('collision');
+    // Every failed run is capped (owner-review R51).
+    expect(coast.score.total).toBeLessThanOrEqual(DRILL_FAILED_TOTAL_CAP);
     expect(absActed(coast)).toBe(false);
     expect(coast.states.every((s) => s.input.brake === 0 && s.input.steer === 0)).toBe(true);
   }, 120_000);

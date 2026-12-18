@@ -90,11 +90,6 @@ export interface PostRunInput {
   speedUnit: SpeedUnit;
 }
 
-/** A failed-run cap that lowered the total (drill 3, owner-review R40), when the score has one. */
-interface CappedBreakdown {
-  failedTotalCap?: { cap: number; uncappedTotal: number } | null;
-}
-
 function partName(id: string): string {
   return STRINGS.drillRun.partName[id] ?? id;
 }
@@ -304,9 +299,15 @@ export function postRunView(input: PostRunInput): PostRunView {
   }
   const scoreNotes: string[] = [];
   if (multi) scoreNotes.push(S.meanOfParts);
-  for (const part of result.parts) {
-    const cap = (part.report.score as ScoreBreakdown & CappedBreakdown).failedTotalCap;
-    if (cap) scoreNotes.push(S.capped(cap.cap, cap.uncappedTotal));
+  // Every drill caps a failed run's total (owner-review R51). When the cap held the drill's total,
+  // one note gives what the whole drill would have scored; otherwise each capped part says so.
+  if (result.failedTotalCap) {
+    scoreNotes.push(S.capped(result.failedTotalCap.cap, result.failedTotalCap.uncappedTotal));
+  } else {
+    for (const part of result.parts) {
+      const cap = part.report.score.failedTotalCap;
+      if (cap) scoreNotes.push(S.capped(cap.cap, cap.uncappedTotal));
+    }
   }
   const events = result.parts.map((part) => ({
     heading: multi ? S.eventsPart(partName(part.partId)) : null,
