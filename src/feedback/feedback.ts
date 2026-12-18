@@ -44,10 +44,13 @@ export class CarFeedback {
     if (!this.rumbleOn) this.rumble.stop();
   }
 
-  /** On while a run goes on the road; off in menus, paused, after the end of a run. */
-  setActive(active: boolean): void {
+  /**
+   * On while a run goes on the road; off in menus, paused, after the end of a run. `suspend` (in
+   * the menus and paused) also suspends the audio context (`CarAudio.setActive`).
+   */
+  setActive(active: boolean, suspend = !active): void {
     this.active = active;
-    this.audio.setActive(active);
+    this.audio.setActive(active, suspend);
     if (!active) this.rumble.stop();
   }
 

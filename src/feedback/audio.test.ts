@@ -91,11 +91,16 @@ class FakeAudioContext {
     const data = new Float32Array(length);
     return { getChannelData: () => data };
   }
+  calls: string[] = [];
+  /** When true, `suspend` lands later, as in a browser: `state` stays 'running' meanwhile. */
+  deferSuspend = false;
   suspend(): Promise<void> {
-    this.state = 'suspended';
+    this.calls.push('suspend');
+    if (!this.deferSuspend) this.state = 'suspended';
     return Promise.resolve();
   }
   resume(): Promise<void> {
+    this.calls.push('resume');
     this.state = 'running';
     return Promise.resolve();
   }
@@ -227,5 +232,30 @@ describe('CarAudio', () => {
     expect(ctx.state).toBe('suspended');
     audio.setActive(true);
     expect(ctx.state).toBe('running');
+  });
+
+  it('resumes after a quick off and on, while the suspend is still in flight', () => {
+    const { audio, contexts } = setup();
+    audio.unlock();
+    audio.setActive(true);
+    const ctx = contexts[0] as FakeAudioContext;
+    ctx.deferSuspend = true;
+    ctx.calls = [];
+    audio.setActive(false);
+    audio.setActive(true);
+    expect(ctx.calls).toEqual(['suspend', 'resume']);
+  });
+
+  it('silences without suspending while the car waits on the road', () => {
+    const { audio, contexts } = setup();
+    audio.unlock();
+    audio.setActive(true);
+    const ctx = contexts[0] as FakeAudioContext;
+    audio.update(driving());
+    audio.setActive(false, false);
+    const g = gains(ctx);
+    for (const node of [g.engine, g.scrub, g.click, g.buzz]) expect(node.gain.target).toBe(0);
+    expect(ctx.state).toBe('running');
+    expect(ctx.calls).not.toContain('suspend');
   });
 });

@@ -9,8 +9,11 @@
  * other way, and the app makes no sound in its menus. Until then this object holds nothing and
  * every other method does nothing.
  *
- * `setActive(false)` (menus, pause, the end of a run) silences the voices and suspends the context,
- * so a paused page uses no audio processing. Volume and mute come from the settings.
+ * `setActive(false)` (menus, pause, the end of a run) silences the voices; in the menus and paused
+ * it also suspends the context, so a page in a menu uses no audio processing. It is not suspended
+ * while the car waits on the road (the free-drive reset hold, the end of a run): the next run
+ * starts from a timer, outside any gesture, and some browsers (Safari) resume a suspended context
+ * only inside one. Volume and mute come from the settings.
  *
  * Mix levels and voice tones are calibration, owner review R36.
  */
@@ -190,24 +193,30 @@ export class CarAudio {
 
   /**
    * Sound on (a run goes on the road) or off (menus, pause, the end of a run). Off silences every
-   * voice at once and suspends the context.
+   * voice at once, and with `suspend` also suspends the context (menus and pause only: see the
+   * file header).
    */
-  setActive(active: boolean): void {
-    if (this.active === active) return;
-    this.active = active;
+  setActive(active: boolean, suspend = !active): void {
     const g = this.graph;
-    if (!g) return;
     if (active) {
-      void this.resumeContext();
+      this.active = true;
+      // Always resume: a suspend still in flight leaves `state` at 'running' until it lands, and
+      // the context processes suspend and resume in the order they were called.
+      if (g) void this.resumeContext();
       return;
     }
-    const now = g.ctx.currentTime;
-    for (const node of [g.engineGain, g.scrubGain, g.buzzGain, g.clickGain]) {
-      node.gain.cancelScheduledValues(now);
-      node.gain.setValueAtTime(0, now);
+    const wasActive = this.active;
+    this.active = false;
+    if (!g) return;
+    if (wasActive) {
+      const now = g.ctx.currentTime;
+      for (const node of [g.engineGain, g.scrubGain, g.buzzGain, g.clickGain]) {
+        node.gain.cancelScheduledValues(now);
+        node.gain.setValueAtTime(0, now);
+      }
+      this.lastPhase = null;
     }
-    this.lastPhase = null;
-    void g.ctx.suspend().catch(() => undefined);
+    if (suspend && g.ctx.state === 'running') void g.ctx.suspend().catch(() => undefined);
   }
 
   /** A new run: the ABS phases start again from off. */
@@ -262,7 +271,7 @@ export class CarAudio {
 
   private async resumeContext(): Promise<void> {
     const ctx = this.graph?.ctx;
-    if (!ctx || ctx.state === 'running') return;
+    if (!ctx) return;
     try {
       await ctx.resume();
     } catch {

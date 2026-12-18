@@ -1588,7 +1588,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     at once when the cue ends.
   - **When:** audio starts with the first Start, Restart or Resume (a click or key press), never in
     the menus before that; sound and rumble stop in every menu, paused, during the free-drive reset
-    hold and after a run ends. The audio context is suspended while silent.
+    hold and after a run ends. The audio context is suspended in the menus and paused, where a
+    click or key press brings it back, but not during the reset hold or after a run ends on the
+    road, since the next run may start from a timer and Safari resumes audio only in a gesture.
   - **Settings:** a "Sound and rumble" section with Mute (off by default), Volume (R14's 0.8 by
     default, 5 % steps) and Gamepad rumble (on by default), stored with the other settings.
 - **Alternatives:** recorded samples (more realistic, but larger downloads and a licence to track);

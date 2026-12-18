@@ -319,9 +319,13 @@ export class DriveSession {
     this.syncFeedback();
   }
 
-  /** Sound and rumble on while a run goes on the road, off otherwise. */
+  /**
+   * Sound and rumble on while a run goes on the road, off otherwise. The audio context is
+   * suspended only behind a menu (paused included), where a click or key press brings it back; on
+   * the road (reset hold, end of a run) it stays awake, since the next run may start from a timer.
+   */
   private syncFeedback(): void {
-    this.feedback.setActive(this.running && this.onRoad && !this.failed);
+    this.feedback.setActive(this.running && this.onRoad && !this.failed, !this.onRoad);
   }
 
   private showCamera(): void {
