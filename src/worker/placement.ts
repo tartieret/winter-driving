@@ -4,7 +4,7 @@
  * ground in static equilibrium (`settleVehicle`) with the start speed.
  *
  * These are initial conditions, set once before the first step (Product Rule 1); nothing here acts
- * on the car during the run. The scenario runtime (#35) builds on this.
+ * on the car during the run. The scenario runtime (./runRules.ts) watches the run from there.
  *
  * The start state's `gear` is not applied: the MVP gearbox is automatic (src/physics/drivetrain.ts)
  * and picks the gear from the start speed (owner-review R16).

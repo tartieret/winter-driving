@@ -1180,6 +1180,66 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on V9 and the sweep,
   and `esc.test.ts` names each behaviour. Once V8 is restated, replace its `it.fails`.
 
+### R29. Scenario runtime: how each end condition is judged, and a time limit fails a drill
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #35 ·
+**PR:** #114
+
+- **Decided:**
+  - **Reaching the time limit fails a drill** unless a "completed" end condition was met first
+    (the format gives the time limit no outcome of its own). The worker's 10 minute recording cap
+    counts the same way. Free drive has no outcome and reports the same.
+  - **Order:** after each 1 ms step the end conditions are checked in the order the scenario lists
+    them, then the time limit; the first one met ends the run. A drill author puts the condition
+    that should win a tie first.
+  - **Stopped:** speed under the threshold for the hold time, counted in physics steps, and only
+    once the car has been at or above the threshold during the run (as the format says), so a
+    drill that starts at rest does not end at once. Speeding up again restarts the hold.
+  - **Crossed a line:** the car's centre of gravity passes the marker's station in the direction
+    of travel, between the marker's two offsets (taken where the path meets the line). Backwards
+    does not count. "Direction of travel" is the road's direction, not the car's heading: a car
+    that spins and slides tail first over a finish line still crosses it (review of #114). Drills
+    with a spin risk (3, 5, 6, 7) must not use a line alone as their "completed" condition, or
+    must add a heading check when they land. A jump of more than 1 m of station in one step (the car far from the road,
+    where the nearest road point can jump) does not count either. A line counts once, and again
+    only after the car has gone 1 m back behind it (a car settling on a line is one crossing).
+  - **Left the road:** every wheel is beyond the paved edges of every road of the scenario, or
+    past a road's end. A wheel is its centre seen from above (the car's wheelbase, load share and
+    tracks), placed in the road frame at the centre of gravity: off by under 12 cm on the tightest
+    curve the format allows (10 m radius), about 1 cm on a 100 m curve. A car across the edge with
+    one wheel still on the paving is still on the road. Once the car's centre is off a road's
+    paving, the whole road is searched every 20 ms (another leg of a hairpin may be the nearer
+    road), so "left the road" is decided up to 20 ms late rather than on a guess.
+  - **Collision:** the body starts touching any object (a cone as well as a stopped car or a rail,
+    R22): the run ends on that step.
+  - **Run events** (posted, and recorded in the replay): each marker crossing, each object hit, and
+    which end condition ended the run, by their index in the scenario. `runStart` is posted when
+    the run starts. The run result (outcome, end condition, time, markers crossed, objects hit, all
+    events) is built from the replay and the scenario it ran. Known limit: a replay stored before a
+    drill's data changes (markers or end conditions reordered) would be read against the new data;
+    the replay header names the scenario but carries no version of its content. Storing replays
+    (#48, #50) should drop or refuse those, for example with a content hash in the header.
+  - **Drill registry:** entries carry a title key for `src/ui/strings.ts`, not text, and their
+    success criteria are read off the scenario so they cannot disagree with what the worker
+    enforces. It is empty until drills 1 to 7 land.
+  - The start state's gear is still not applied: the automatic gearbox picks it from the speed
+    (R16).
+- **Alternatives:** a time limit that completes the run (a "hold it for N seconds" drill; can be
+  added to the format later with an outcome field); judging "left the road" by the centre of
+  gravity alone (a car half off the road would end the run) or by the tire contact patches from
+  the suspension (exact on banked curves, but the wheel centres in plan differ by centimetres and
+  need no physics change); counting a cone touch as no collision (a cone hit is a failure in a
+  real skid-control course).
+- **Why:** a drill teaches control, so running out the clock without completing it is not a pass;
+  every rule only reads the state the physics produced (Product Rule 1), and runs in about 1 µs
+  per step, well inside the 0.1 ms step budget.
+- **Where:** `src/worker/runRules.ts` (`ScenarioRunMonitor`, `TRACK_SEARCH_RADIUS`,
+  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`, `FULL_SEARCH_INTERVAL`), `src/scenarios/run.ts` (`RUN_END_REASONS`,
+  `RUN_EVENT`, `OUTCOME_WITHOUT_CONDITION`, `runResult`), `src/scenarios/drills.ts`,
+  `src/worker/loop.ts`.
+- **To reverse:** set `OUTCOME_WITHOUT_CONDITION` to `'completed'` for the time limit; change a
+  rule in `ScenarioRunMonitor.met` (`runRules.test.ts` and `runtime.test.ts` name each behaviour).
+
 ## Blocked
 
 ### B1. Hosting for the public site
