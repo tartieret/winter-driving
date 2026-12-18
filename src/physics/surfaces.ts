@@ -110,7 +110,14 @@ const LATERAL_C = 1.3;
 
 /** Lateral peak slip angle on dry asphalt, rad: 7° (calibration, spec 4.3; checked by V4 to V9). */
 const DRY_LATERAL_PEAK = 7 * DEG;
-/** Lateral peak slip angle on packed snow, rad: 10° (calibration, spec 4.3; checked by V4 to V9). */
+/**
+ * Lateral peak slip angle on packed snow, rad: 10° (calibration, spec 4.3; checked by V4 to V9).
+ * With C 1.3 the curve rises gradually and falls only slowly past the peak (0.98 of it at 17°),
+ * as measured for winter tires on packed snow: Shoop and Coutermarsh, "Tire Cornering Force Test
+ * Method for Winter Surfaces", SAE 2006-01-1627 (steer sweep to about 17°: packed snow reaches 90 %
+ * of its maximum by about 7 to 10° with no drop in that range; only ice peaks and falls). This
+ * curve reaches 90 % a little sooner, at about 4.5°. Owner-review R27.
+ */
 const SNOW_LATERAL_PEAK = 10 * DEG;
 
 /**

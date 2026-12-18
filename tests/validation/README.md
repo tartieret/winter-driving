@@ -25,7 +25,11 @@ Import everything from `./harness`.
   path (the circle) with a closed-loop steering law, and optionally a target speed with the
   throttle. It exists for the constant-radius runs only and is never shipped: the app never steers
   for the driver (Product Rule 2). `release` makes it let go and hold the steering wheel still
-  (the fixed-steer convention of the lift-off test, V8 and V9).
+  (the fixed-steer convention of the lift-off test, V8 and V9); `releaseRamp` then moves the pedals
+  from the driver's last values to the base input over that time ("throttle lifted in 0.1 s"). The
+  driver needs about 10 s to settle on the circle: act on the car (lift, brake) only once it is
+  steady, and check that it is (`liftOff.test.ts`), or the result measures the driver's correction
+  instead of the car.
 - **Runner** (`runner.ts`): `runManoeuvre({ world, input, speed?, aids?, startBrake?, duration,
   until?, recordEvery?, probes? })` builds the sedan, settles it on the ground, gives it its start
   speed and steps it. `aids` takes the `DriverAids` object (ABS, TCS and ESC once #15 to #17 merge;

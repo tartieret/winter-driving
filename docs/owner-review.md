@@ -1059,6 +1059,122 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** restore the old V10 row and calibrate the snow curve as in the first alternative
   (`src/physics/surfaces.ts`), or drop the steering half.
 
+### R27. Handling validation: V8 not met with the sourced snow tire, and ESC against a braked lift-off
+
+**Status:** Confirmed by delegation, pending owner review (owner question on V8 and V9 below) ·
+**Date:** 2026-12-18 · **Issue:** #23 · **PR:** #102
+
+- **Decided:**
+  - **Lift from a steady state.** V8 and V9 (spec 11) now lift 15 s into the run, once the test
+    driver has settled the car on the circle (0.25 g within 0.01 g, radial error under 0.1 m,
+    both checked before the lift). The earlier run lifted at 6 s, while the driver was still
+    correcting its line (the car at about 0.28 g and turning faster than steady): its 6.1° with
+    ESC off came from that swing. The lift and the brake move over 0.1 s from the driver's last
+    pedal values (`releaseRamp` of the test driver, PR #88 review), as V8 says.
+  - **The snow tire keeps its shape:** lateral C 1.3, peak at 10°, E 0 (unchanged). A first round
+    of this PR sharpened it (C 1.45, peak at 8°, a fully sliding tire at 76 % of its peak) to meet
+    V8; the review found that this gives the snow tire an ice-like drop with no source. The
+    measured curves say the opposite: Shoop and Coutermarsh, "Tire Cornering Force Test Method
+    for Winter Surfaces", SAE 2006-01-1627 (CRREL instrumented vehicle, steer sweep to about 17°)
+    find that packed-snow curves rise gradually, reach 90 % or more of their maximum by about 7
+    to 10°, and do not drop in that range; only the ice curves peak and fall. The C 1.3 curve
+    rises a little faster (90 % at about 4.5°) and keeps 0.98 of its peak at 17°.
+  - **V8 is not met and is not asserted** (`it.fails` with the measured figure, as the merged run
+    did): the lift with the brake at 0.3 gives 3.69° within 2 s, the lift alone 1.49°.
+  - **ESC** (amends R21):
+    - **Oversteer dead band** 0.01 rad/s (about 0.6°/s) plus 3 % of the intended yaw rate,
+      narrower than the understeer band (0.05 rad/s plus 15 %, unchanged). The car never turns
+      faster than the linear model in steady driving, and on snow a sliding tail shows only a
+      small yaw rate excess while the body slip builds.
+    - **Inner rear released against oversteer.** While ESC brakes the outer front wheel against
+      oversteer, it sets a pressure ceiling of 0 on the inner rear wheel (the hook's `ceiling`):
+      a braked inner rear both pulls the car into the turn and spends the rear grip the tail
+      needs. It only matters while the driver brakes, and the HUD shows that wheel as acted on
+      only then. Production ESC lowers as well as raises single wheels' pressures (van Zanten,
+      SAE 2000-01-1633); the choice of wheel is calibration.
+    - **Body slip first, for a slide** (PR #96 and PR #102 reviews). When the body slip has the
+      tail-out sign, is past 35 % of the 6° threshold (2.1°) and grows by more than 0.5°/s
+      (its rate from the same lagged estimate), ESC (1) drops a yaw demand that would add
+      rotation (the inner rear brake against apparent understeer) and (2) acts on the body slip
+      from 2.1° instead of 6°, with the same gain, so the outer front brake replaces the dropped
+      demand. A body slip that does not grow leaves the understeer intervention alone: on snow
+      at the steady limit the estimate sits near 3.0 to 3.4° with the tail-out sign. The first
+      round of this PR dropped the demand at 3° with nothing in its place, so that from 3° to 6°
+      ESC did nothing against a growing slide (review: 5.47° with ESC on against 2.85° off at
+      brake 0.5, with the sharpened tire). Production ESC judges stability from the body slip and
+      its rate (van Zanten, SAE 2000-01-1633); the 35 % and 0.5°/s are calibration: V9 and the
+      brake sweep are insensitive to the rate (0.25 to 1°/s) and to the gain (1 to 3 times), the
+      share is the lever (V9 at about 3.4° with 50 %, 3.0° with 40 %, 2.8° with 35 %, 2.4° with 30 %).
+    - Unchanged: the 6° body slip threshold, its 0.1 s estimator lag, the gains, the friction
+      estimate. ESC still reads only its own friction estimate, never the surface.
+- **Measured** (`tests/validation/steadyStateCircle.test.ts`, `tests/validation/liftOff.test.ts`,
+  1 ms step):
+  - V6 snow 0.356 g (0.30 to 0.40); dry 0.853 g (0.80 to 0.95). Peak lateral acceleration
+    averaged over 0.5 s, speed raised at 0.1 m/s² on the 100 m circle.
+  - V7 snow: front saturates first, rear never; understeer gradient 1.52°/g up to 80 % of the
+    peak (0.81°/g over its lower half), with the path curvature r/V in place of the nominal 1/R
+    (PR #88 review; amends R17).
+  - V8 (lift and brake 0.3 from the steady state, ESC off): 3.69° within 2 s, not met (over 5°).
+  - V9 (same, ESC on): 2.77° (under 3°); ESC brakes the outer front wheel for 0.28 s, never the
+    inner front or the outer rear, and never brakes the inner rear harder than the pedal.
+  - Brake sweep (lift and brake from the steady state; largest body slip after the lift, ESC off
+    then on; asserted: on never more than off, within 0.05°):
+
+    | Brake            | ESC off                 | ESC on |
+    | ---------------- | ----------------------- | ------ |
+    | 0 (lift alone)   | 1.49°                   | 1.49°  |
+    | 0.2              | 2.34°                   | 2.24°  |
+    | 0.3              | 3.69°                   | 2.77°  |
+    | 0.4              | 8.39° (5.42° within 2 s) | 2.63°  |
+    | 0.5              | 2.74°                   | 2.55°  |
+
+  - Also: sine with dwell (CMVSS 126) passes at 90° to 270° (0 % yaw rate at +1 s and +1.75 s;
+    lateral 2.99 to 3.25 m at 1.07 s; at least 1.83 m). V4 0.0°, V5 35.4° and 5.71 m. V1 to V3
+    unchanged. In the 60 s worker drive (V11) ESC acts on 5033 steps (2882 before this PR), from
+    the narrower oversteer band and the body slip rule; steady cornering below the limit (dry 0.5
+    and 0.7 g, snow 0.25 g) still never wakes it (release-qa: ESC light activity).
+- **Owner question: restate V8 (and with it V9) from sources.** V8's thresholds are derived, not
+  sourced (spec 11), and the spec reads "throttle lifted in 0.1 s or brake 0.3 applied", which the
+  test reads as both at once. With the sourced tire shape a lift-off on packed snow at 0.25 g
+  barely moves the tail (1.5°), a brake application moves it more, and the response is not
+  monotonic in the brake (the table above: 3.7° at 0.3, 8.4° at 0.4, 2.7° at 0.5, where the
+  front axle saturates under braking and the car runs wide instead). The first round's shape gave,
+  with ESC off: 2.21° at 0.2, 6.64° at 0.3, 9.56° at 0.4, 2.85° at 0.5 (review). Proposal: restate
+  V8 from what a lift or a brake application in a snow curve really does to the body slip with a
+  winter tire, for example "lift alone: the body slip grows by less than 3°; brake 0.4 in the
+  curve: over 5° within 2 s", once a source (a vehicle test on packed snow with a lift or a brake
+  in a curve) supports the figures, or a lateral snow measurement supports a falling curve. V9
+  (ESC on, under 3°) is met today at brake 0.3; it should follow the restated V8's manoeuvre.
+  **Drill 6 (#42, lift-off and brake in a snow curve) depends on this answer:** with the current
+  tire a gentle lift does not step the tail out on snow, so the drill needs the brake, or a
+  higher speed, to produce the skid by physics.
+- **Alternatives:**
+  - **Reshape the snow tire to meet V8** (the first round: C 1.45 at 8°; or C 1.5 at 7°, C 1.4
+    at 8°): no source, and against Shoop and Coutermarsh 2006. Rejected by the lead.
+  - **Assert V8 and V9 on the 6 s lift**, as the merged run measured them: the result came from
+    the test driver's correction, not the car, so no.
+  - **Drop the yaw demand with nothing in its place** (the first round): leaves ESC idle from 3°
+    to 6° in a growing slide, worse than ESC off in the review's case. Replaced.
+  - **A body slip threshold that falls with the friction estimate** (van Zanten's rule that the
+    controllable body slip is smaller on low friction): it woke ESC in steady cornering at 0.33 g
+    on snow, where the body slip is already 3.2 to 3.5°. Gating on the slip's growth avoids that.
+  - **Braking the outer front sooner, without the rear release** (the narrow oversteer band
+    alone): the front tires are already at their limit under the pedal, and V9 stayed over 5°
+    in the first round.
+- **Why:** V8 and V9 are measured from the state the spec names; the tire keeps a sourced shape,
+  and the ESC changes are calibration of its own sensors (yaw rate, body slip and its rate,
+  its own friction estimate), never the surface. None adds force, grip or steering: the tire
+  curve and the aids' brake pressures do it.
+- **Where:** `src/physics/surfaces.ts` (`SNOW_LATERAL_PEAK`, the source),
+  `src/physics/aids/esc.ts` (`ESC_OVERSTEER_DEADBAND`, `ESC_OVERSTEER_DEADBAND_SHARE`,
+  `ESC_OVERSTEER_REAR_CEILING`, `ESC_BODY_SLIP_PRIORITY_SHARE`, `ESC_BODY_SLIP_GROWTH_MIN`),
+  spec 4.3 and 4.5, `tests/validation/liftOff.test.ts` (V8 `it.fails`, V9, the brake sweep),
+  `tests/validation/harness/driver.ts` (`releaseRamp`), `tests/validation/harness/metrics.ts`
+  (`understeerGradient`).
+- **To reverse:** put the ESC constants back (the oversteer band equal to the understeer one; the
+  ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on V9 and the sweep,
+  and `esc.test.ts` names each behaviour. Once V8 is restated, replace its `it.fails`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

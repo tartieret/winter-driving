@@ -204,4 +204,25 @@ describe('test driver (closed loop, tests only)', () => {
     expect(trace.steer.slice(i).every((s) => s === held)).toBe(true);
     expect(trace.throttle.slice(i).every((s) => s === 0)).toBe(true);
   });
+
+  it('with releaseRamp, moves the pedals from its last values to the base input over that time', () => {
+    const world = circlePad('dryAsphalt');
+    const driver = pathDriver({
+      path: world.path as CirclePath,
+      base: timeline([{ at: 3, set: { throttle: 0, brake: 0.3 } }]),
+      speed: () => 15,
+      release: (s) => s.time >= 3 - 1e-9,
+      releaseRamp: 0.1,
+    });
+    const { trace } = runManoeuvre({ world, input: driver, speed: 15, duration: 3.3 });
+    const i = trace.t.findIndex((s) => s >= 3 - 1e-9);
+    const before = trace.throttle[i - 1] as number;
+    expect(before).toBeGreaterThan(0.05);
+    const half = trace.t.findIndex((s) => s >= 3.05 - 1e-9);
+    expect(trace.throttle[half]).toBeCloseTo(before / 2, 2);
+    expect(trace.brake[half]).toBeCloseTo(0.15, 2);
+    const end = trace.t.findIndex((s) => s >= 3.101 - 1e-9);
+    expect(trace.throttle.slice(end).every((s) => s === 0)).toBe(true);
+    expect(trace.brake.slice(end).every((s) => s === 0.3)).toBe(true);
+  });
 });
