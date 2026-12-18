@@ -7,8 +7,9 @@
  *
  * Every part is placed from the driver's eye (./cameras.ts, `driverEyeVehicle`), in an eye frame:
  * `a` metres ahead, `r` metres to the right, `h` metres up. The parts sit where they appear in a
- * compact sedan from the driver's seat (dashboard top edge about 21° below the horizon, header
- * about 27° above it, mirror about 32° to the right and 12° up), not where the exterior
+ * compact hatchback from the driver's seat (the dashboard's front edge, at the base of the
+ * windscreen, about 16° below the horizon, the instrument hood just under it, the header about 27°
+ * above the horizon, the mirror about 32° to the right and 12° up), not where the exterior
  * glasshouse would put them: the exterior is never drawn from inside, so only the view from the
  * eye has to be right.
  * The dashboard hides only what a real one does: the hood near the windscreen, never the road
@@ -41,16 +42,19 @@ export const INTERIOR_COLOURS = {
 export const INTERIOR_LAYOUT = {
   /** Dashboard side profile (a, h), from the windscreen base back to the driver's knees. */
   dashboard: [
-    [0.78, -0.32],
-    [0.74, -0.284],
-    [0.62, -0.245],
-    [0.5, -0.222],
-    [0.44, -0.218],
-    [0.41, -0.235],
+    // Forward to the windscreen's base (the cowl, about 1.03 m ahead and 0.30 m down): the deep
+    // dashboard under a hatchback's raked windscreen, its front edge about 16° below the horizon.
+    [1.05, -0.3],
+    [1.03, -0.287],
+    [0.85, -0.268],
+    [0.65, -0.25],
+    [0.5, -0.239],
+    [0.44, -0.235],
+    [0.41, -0.25],
     [0.4, -0.3],
     // Down past the hood's inside, so no paint shows under it at a wide field of view.
     [0.45, -0.9],
-    [0.78, -0.9],
+    [1.05, -0.9],
   ],
   /**
    * The lower dashboard toward the driver's knees, side profile (a, h): its top runs back just
@@ -64,19 +68,19 @@ export const INTERIOR_LAYOUT = {
     [0.45, -0.4],
   ],
   /** Door trim below each side window: from `a0` to `a1` ahead, from `bottom` up to `sill`, m. */
-  door: { a0: 0.02, a1: 0.8, bottom: -0.75, sill: -0.255, thickness: 0.03 },
+  door: { a0: 0.02, a1: 1.05, bottom: -0.75, sill: -0.255, thickness: 0.03 },
   /** Instrument hood profile (a, h) in front of the driver, and its half width, m. */
   binnacle: [
-    [0.64, -0.24],
-    [0.58, -0.214],
-    [0.52, -0.202],
-    [0.47, -0.203],
-    [0.44, -0.214],
+    [0.66, -0.25],
+    [0.6, -0.2],
+    [0.54, -0.178],
+    [0.48, -0.174],
+    [0.44, -0.19],
     [0.44, -0.25],
   ],
   binnacleHalfWidth: 0.12,
   /** A-pillar on the driver's side: windscreen base corner and top corner (a, r, h). */
-  pillarBase: [0.74, -0.4, -0.29],
+  pillarBase: [0.98, -0.42, -0.285],
   pillarTop: [0.43, -0.45, 0.31],
   /** Pillar cross-section: width across the view and depth toward the driver, m. */
   pillarWidth: 0.06,

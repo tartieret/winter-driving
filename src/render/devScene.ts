@@ -7,7 +7,10 @@
  * Keys: C cycles the camera (driver, chase, top-down), [ and ] narrow and widen the field of view.
  * URL parameters: `quality=low|medium|high` picks a preset, `camera=driver|chase|topDown` the
  * first camera, `station=120` where along the road the drive starts, `scenario=highway` the
- * mountain highway (#44) instead of the tiny example. The app shell replaces this view.
+ * mountain highway (#44) instead of the tiny example, `orbit=35` a fixed view of the car from
+ * outside, that many degrees around from straight ahead of its nose toward its left side (0 looks
+ * at the nose, 90 at the left side, 180 at the tail), for screenshots of the car (#158). The app
+ * shell replaces this view.
  *
  * Frame cost (./frameStats.ts): a readout at the top of the view, and on `#app` the data attributes
  * `data-fps`, `data-frame-ms` (mean main-thread time of the frame callback, ms), `data-frame-p95-ms`
@@ -15,6 +18,8 @@
  * frames, and `data-texture-ms` (time spent generating the ground textures, ms), for the Playwright check that records them (tests/e2e/highway.spec.ts).
  * `data-near-trees`: how many trees are drawn in full (./trees.ts) around the camera.
  */
+import { Vector3 } from 'three';
+import { eulerFromOrientation } from '../physics/frames';
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { mountainHighway } from '../scenarios/highway';
 import { buildRoadGeometry } from '../scenarios/geometry';
@@ -46,6 +51,12 @@ import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
 /** Field of view change per key press, degrees. */
 const FOV_STEP_DEG = 5;
+/** The `orbit` view: distance from the car's centre and camera height above the ground, m. */
+const ORBIT_DISTANCE = 6.2;
+const ORBIT_HEIGHT = 1.45;
+/** Height above the ground the `orbit` view looks at, m. */
+const ORBIT_LOOK_HEIGHT = 0.7;
+const orbitAngles = { heading: 0, pitch: 0, roll: 0 };
 
 export function startDevScene(host: HTMLElement, search: string): void {
   const params = new URLSearchParams(search);
@@ -108,6 +119,10 @@ export function startDevScene(host: HTMLElement, search: string): void {
   car.setContactShadow(settings.contactShadow);
   car.applyQuality(settings);
   applyMaterialTier(world.group, settings.materialTier);
+
+  const orbitParam = Number(params.get('orbit') ?? Number.NaN);
+  const orbitDeg = Number.isFinite(orbitParam) ? orbitParam : undefined;
+  const orbitTarget = new Vector3();
 
   const rig = new CameraRig(
     winter.camera,
@@ -181,7 +196,20 @@ export function startDevScene(host: HTMLElement, search: string): void {
       car.effects.update(state);
       focusSunOn(winter, state.position);
       rig.update(state, dtS);
-      car.setDriverView(rig.mode === 'driver');
+      if (orbitDeg !== undefined) {
+        // A fixed view from outside: around the car from its nose toward its left side.
+        const { heading } = eulerFromOrientation(state.orientation, orbitAngles);
+        const around = heading + (orbitDeg * Math.PI) / 180;
+        const ground = state.position.y - dims.cgHeight;
+        orbitTarget.set(state.position.x, ground + ORBIT_LOOK_HEIGHT, state.position.z);
+        winter.camera.position.set(
+          state.position.x - ORBIT_DISTANCE * Math.sin(around),
+          ground + ORBIT_HEIGHT,
+          state.position.z - ORBIT_DISTANCE * Math.cos(around),
+        );
+        winter.camera.lookAt(orbitTarget);
+      }
+      car.setDriverView(rig.mode === 'driver' && orbitDeg === undefined);
       trees.update(winter.camera);
       host.dataset['nearTrees'] = String(trees.nearCount());
       const renderBegan = performance.now();

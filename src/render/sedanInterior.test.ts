@@ -36,9 +36,10 @@ describe('the cabin from the driver seat (#108)', () => {
   });
 
   it('keeps the view ahead clear, from just above the hood to well above the horizon', () => {
-    // The hood's front edge is about 12° below the horizon; the dashboard starts lower down.
+    // The hood's front edge is about 12° below the horizon, the base of the windscreen (where the
+    // dashboard meets it) about 16° below; the hood in between stays visible.
     for (let az = -20; az <= 20; az += 2) {
-      for (let el = -19; el <= 24; el += 1)
+      for (let el = -14; el <= 24; el += 1)
         expect(hits(mesh, az, el), `${az}°, ${el}°`).toBe(false);
     }
   });
@@ -47,8 +48,8 @@ describe('the cabin from the driver seat (#108)', () => {
     expect(hits(mesh, 0, -25)).toBe(true);
     expect(hits(mesh, 10, -28)).toBe(true);
     expect(hits(mesh, 0, 29)).toBe(true);
-    expect(hits(mesh, -39, 1)).toBe(true);
-    expect(hits(mesh, -34, -14)).toBe(true);
+    expect(hits(mesh, -36, 1)).toBe(true);
+    expect(hits(mesh, -30, -10)).toBe(true);
     expect(hits(mesh, 32, 12)).toBe(true);
   });
 

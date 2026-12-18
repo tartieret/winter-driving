@@ -2902,6 +2902,68 @@ R40, R43 and R44
   `src/render/quality.ts` (`treeDetailDistance`).
 - **To reverse:** set `treeDetailDistance` to 0 for impostors only, or revert the PR.
 
+### R57. The car looks like a compact five-door hatchback, after the second-generation Toyota Matrix
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #158 ·
+**PR:** the hatchback PR
+
+- **Decided:** (replaces the "Car" bullet of R53 and the car's look in R5; the driving model is
+  unchanged)
+  - **Shape:** the car is drawn as a compact five-door hatchback after the proportions of a
+    second-generation Toyota Matrix (2009 to 2014), as the owner asked (2026-12-18): a rounded nose and a short hood sloping up to a
+    raked windscreen, a high roof that falls gently to a near-vertical hatch with a small roof
+    spoiler, a belt line that rises toward the tail, a rear door window whose lower edge kicks up
+    at the back, a black B-pillar, a wide body-coloured rear pillar that wraps round the hatch
+    glass, short overhangs, wheel arches with a mild flare, swept-back wedge-shaped head lamps, a
+    thin upper grille and a wide black lower grille in a body-coloured bumper, fog lamp recesses,
+    tail lamps on the rear corners under the hatch glass, a high-mounted stop lamp under the
+    spoiler, door mirrors on the doors, body-coloured door handles and thin door gaps. Built in
+    code like the sedan before it (W19: no model file, nothing downloaded).
+  - **No brand:** no logo, badge, model name, emblem or lettering anywhere, front or back; the
+    shapes of the lamps and grilles are simplified, not copied (W11, licence rules).
+  - **Size:** 4.41 m long, 1.765 m wide over the body (about 2.05 m with the mirrors), 1.55 m
+    high. The published Matrix figures are 4.365 m long, 1.765 m wide, 1.55 m high, a 2.60 m
+    wheelbase and 1.517 m tracks, 0.147 m ground clearance, tyres P205/55R16 to P215/45R18
+    (Toyota Canada, 2009 Matrix specifications, media.toyota.ca). The wheels stay where the
+    physics car has them (spec 4.4: 2.70 m wheelbase, 1.57 and 1.56 m tracks, 0.33 m tyre
+    radius, drawn as 215/55 R17 on 17-inch five double-spoke alloys), so the overhangs are a
+    little shorter than the real car's (0.91 m front, 0.80 m rear) to keep its overall length,
+    and the arches flare out over the 5 cm wider track.
+  - **Paint:** a dark metallic red (sRGB #7C161D), close to one of the colours the car was
+    commonly sold in, with the clear coat of R53 at medium and high. Changing it is one value
+    (`SEDAN_COLOURS.body`).
+  - **Glass:** dark tinted, smoother and a little more mirror-like than before, so the sky shows
+    on the windscreen and hatch glass at medium and high (where the scene has its sky reflection).
+  - **Driver's seat:** the eye is 1.28 m above the ground (1.20 m before), for the taller seating
+    of a hatchback. The dashboard now reaches forward to the base of the raked windscreen, its
+    front edge about 16 degrees below the horizon (21 degrees before), with the instrument hood
+    just under it; the hood shows beyond it up to its front edge, about 11 degrees below. A-pillars,
+    header, door trim and the interior mirror of R54 keep their places from the eye; nothing of
+    the body's paint shows inside the cabin at up to a 90 degree field of view.
+  - **Cost:** about 15,800 triangles at high and medium (14,500 before) and 6,000 at low (5,400
+    before), in the same number of draw calls (no new mesh).
+- **Not changed, for the lead:** the physics car's collision box (`SEDAN_BODY_BOX`,
+  `src/physics/vehicles/sedan.ts`) still has the sedan's outline: 4.70 m long with 1.05 m of
+  rear overhang, the roof at 1.42 m. The car drawn is 0.29 m shorter (0.25 m of it behind the
+  rear axle) and 0.13 m taller, so in a crash the car stops a little before its drawn tail
+  touches, and a low object could touch the drawn roof's edge without a contact. Updating the box
+  is a physics change, left for a separate decision. The wheelbase, tracks and tyre size are the
+  physics car's, not the Matrix's (2.60 m, 1.517 m, about 0.31 m radius).
+- **Alternatives:** (1) keep the generic sedan (R53); (2) a Matrix model file (a download and a
+  licence, and the real car's badges would have to be removed; W19); (3) the Matrix's own
+  wheelbase and tracks (the wheels would no longer sit where the physics puts them); (4) a
+  silver car (silver is the other common colour, but it reads poorly against snow, R5); (5) a
+  small rear quarter window behind the rear door (left out to keep the rear pillar wide and the
+  side simple).
+- **Why:** the owner asked for the car to look like a Matrix. A car people
+  recognise makes the drills feel closer to their own; the shape is drawn only, so the handling
+  still comes from the physics car (product rule 1). A real car's shape in a public app: it
+  carries no name or badge, which keeps it to a generic look-alike, but the owner may prefer a
+  less specific shape.
+- **Where:** `src/render/sedanGeometry.ts`, `src/render/sedan.ts`, `src/render/sedanInterior.ts`,
+  `src/render/materials/car.ts`, `src/render/cameras.ts` (`DRIVER_EYE_HEIGHT`).
+- **To reverse:** revert the PR (the sedan's profiles come back with it).
+
 ## Blocked
 
 ### B1. Hosting for the public site

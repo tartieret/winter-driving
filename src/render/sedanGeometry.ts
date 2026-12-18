@@ -1,13 +1,21 @@
 /**
- * The meshes of the generic sedan (W11: no brand, no model file; #108): a smooth body, glasshouse,
- * roof, trim, lamps, tyres and rims, built in code from a few side profiles and lathe profiles.
- * One geometry per material, so the whole car draws in a handful of calls.
+ * The meshes of the car (W11: no brand, no model file; #108): a compact five-door hatchback drawn
+ * after the proportions of a second-generation Toyota Matrix (2009 to 2014; #158, owner-review
+ * R57), with no logo, badge or name. A smooth body, glasshouse, roof, trim, lamps, tyres and rims,
+ * built in code from a few side profiles and lathe profiles. One geometry per material, so the
+ * whole car draws in a handful of calls.
  *
- * Body. The lower body is the side profile (wheel arches, rounded nose and tail, hood and trunk
- * lid) extruded across the car with a bevel that rounds every edge, then narrowed toward the nose
- * and tail (plan taper), at the shoulders and at the sills. The glasshouse is a second extruded
- * profile with tumblehome (narrower at the roof), the roof a painted skin over its top. Arch liners
- * and the lower valances are black through per-vertex colours on the paint.
+ * Body. The lower body is the side profile (wheel arches, a rounded nose, a short sloping hood, a
+ * belt line that rises toward the tail, and a near-vertical hatch panel over the rear bumper)
+ * extruded across the car with a bevel that rounds every edge, then narrowed toward the nose and
+ * tail (plan taper), at the shoulders and at the sills, and widened a little round the wheel
+ * arches (flares). The glasshouse is a second extruded profile (a raked windscreen, a high roof
+ * that falls gently to the hatch glass) with tumblehome (narrower at the roof), the roof a painted
+ * skin over its top with a small spoiler at its rear edge. Painted frames on the glasshouse sides
+ * leave the side windows open: a front door window and a rear door window whose lower edge kicks
+ * up toward the back, a black B-pillar between them and a wide body-coloured rear pillar, which
+ * wraps round the hatch glass's sides. Arch liners and the lower valances are black through per-vertex
+ * colours on the paint; thin dark lines mark the door gaps.
  *
  * Wheels. The tyre is a lathe of a tyre section (sidewalls, shoulders, tread) whose tread band is
  * known (`treadBand`), so the generated tread normal map lands on it. The rim is a lathe (lip and
@@ -21,12 +29,14 @@
 import {
   BoxGeometry,
   BufferAttribute,
+  CircleGeometry,
   BufferGeometry,
   ExtrudeGeometry,
   LatheGeometry,
   Path,
   Shape,
   ShapeGeometry,
+  SphereGeometry,
   Vector2,
   Vector3,
 } from 'three';
@@ -47,19 +57,25 @@ export interface SedanShapeDimensions {
 export type SedanDetail = 'low' | 'full';
 
 const SEGMENTS = {
-  low: { curve: 5, bevel: 1, tyre: 24, rim: 18 },
-  full: { curve: 12, bevel: 3, tyre: 48, rim: 36 },
+  low: { curve: 5, bevel: 1, tyre: 24, rim: 18, panelSplits: 1, mirror: 8 },
+  full: { curve: 12, bevel: 3, tyre: 48, rim: 36, panelSplits: 2, mirror: 12 },
 } as const;
 
-/** Overall body sizes, m. */
+/**
+ * Overall body sizes, m. The published figures of the 2009 to 2014 Matrix (Toyota Canada's 2009
+ * specifications): 4.365 m long, 1.765 m wide, 1.55 m high, 2.60 m wheelbase, 1.517 m tracks,
+ * 0.147 m ground clearance. The wheels are placed from the physics car's wheelbase and tracks
+ * (`SedanDimensions`, 2.70 m and 1.57 m), so the overhangs are a little shorter than the real
+ * car's to keep its overall length (4.41 m here), and the arches flare out over the wider track.
+ */
 export const SEDAN_BODY = {
-  /** Width over the body sides (mirrors excluded). */
-  width: 1.8,
+  /** Width over the body sides (mirrors and arch flares excluded). */
+  width: 1.765,
   /** Front overhang (front axle to nose) and rear overhang (rear axle to tail). */
-  frontOverhang: 0.95,
-  rearOverhang: 1.07,
-  /** Roof height above the ground at rest. */
-  roofHeight: 1.45,
+  frontOverhang: 0.91,
+  rearOverhang: 0.8,
+  /** Roof height above the ground at rest (the spoiler and snow excluded). */
+  roofHeight: 1.55,
 } as const;
 
 /** One geometry per car material. */
@@ -86,11 +102,13 @@ export interface SedanGeometries {
 /** Bevel of the lower body: how far it grows the outline, and how far it rounds across, m. */
 const BODY_BEVEL = { size: 0.05, thickness: 0.09 } as const;
 /** Widths of the glasshouse, the roof skin over it and the snow on the roof, before tumblehome, m. */
-const GLASS_WIDTH = 1.48;
-const ROOF_WIDTH = 1.52;
-const ROOF_SNOW_WIDTH = 1.26;
+const GLASS_WIDTH = 1.5;
+const ROOF_WIDTH = 1.54;
+const ROOF_SNOW_WIDTH = 1.3;
+/** How far the arches flare out beyond the body side, as a share of the half width. */
+const ARCH_FLARE = 0.026;
 /** Clearance between the tyre and its wheel arch, m. */
-const ARCH_CLEARANCE = 0.09;
+const ARCH_CLEARANCE = 0.075;
 
 /** Everything the body profiles are placed from, in profile coordinates (u forward, v up). */
 interface Layout {
@@ -125,7 +143,7 @@ function lowerProfile(l: Layout): Shape {
   const { uFront: f, uRear: r, uNose: n, uTail: t, archR: a, archV: c } = l;
   const sill = 0.3;
   const s = new Shape();
-  s.moveTo(t + 0.22, 0.32);
+  s.moveTo(t + 0.2, 0.33);
   s.lineTo(r - a, sill);
   s.lineTo(r - a, c);
   s.absarc(r, c, a, Math.PI, 0, true);
@@ -134,19 +152,35 @@ function lowerProfile(l: Layout): Shape {
   s.lineTo(f - a, c);
   s.absarc(f, c, a, Math.PI, 0, true);
   s.lineTo(f + a, sill);
-  s.lineTo(n - 0.25, sill + 0.01);
-  // Front bumper, rounding up into the nose.
-  s.quadraticCurveTo(n, sill + 0.02, n, 0.48);
-  s.quadraticCurveTo(n, 0.64, n - 0.13, 0.7);
-  // Hood, rising gently to the cowl at the base of the windscreen.
-  s.quadraticCurveTo(f - 0.15, 0.83, f - 0.74, 0.86);
-  // Belt line under the glasshouse, then the trunk lid and the rounded tail.
-  s.lineTo(r - 0.12, 0.89);
-  s.quadraticCurveTo(t + 0.45, 0.93, t + 0.12, 0.91);
-  s.quadraticCurveTo(t - 0.02, 0.89, t, 0.74);
-  s.lineTo(t, 0.48);
-  s.quadraticCurveTo(t, 0.32, t + 0.22, 0.32);
+  s.lineTo(n - 0.3, sill + 0.01);
+  // Front bumper, rounding up into a blunt, rounded nose.
+  s.quadraticCurveTo(n, sill + 0.03, n, 0.5);
+  s.quadraticCurveTo(n + 0.005, 0.71, n - 0.12, 0.78);
+  // A short hood sloping up to the cowl at the base of the windscreen.
+  s.quadraticCurveTo(f - 0.1, 0.87, f + BELT.cowlU, BELT.cowlV);
+  // The belt line under the side windows, rising toward the tail.
+  s.lineTo(r + BELT.rearU, BELT.rearV);
+  // The top of the tail under the hatch glass, then the near-vertical hatch panel and bumper.
+  s.quadraticCurveTo(t + 0.12, BELT.rearV + 0.02, t + 0.06, BELT.rearV - 0.03);
+  s.lineTo(t + 0.01, 0.62);
+  s.lineTo(t, 0.55);
+  s.quadraticCurveTo(t, 0.33, t + 0.2, 0.33);
   return s;
+}
+
+/**
+ * The belt line of the lower profile (drawn inside by the bevel, so the painted surface is
+ * `BODY_BEVEL.size` higher): at the cowl (`cowlU` from the front axle) and toward the tail
+ * (`rearU` from the rear axle), m.
+ */
+const BELT = { cowlU: -0.42, cowlV: 0.93, rearU: -0.3, rearV: 1.0 } as const;
+
+/** Height of the painted belt line at u (profile coordinates), m, between the cowl and the tail. */
+function beltHeight(l: Layout, u: number): number {
+  const u0 = l.uFront + BELT.cowlU;
+  const u1 = l.uRear + BELT.rearU;
+  const k = Math.min(Math.max((u0 - u) / (u0 - u1), 0), 1);
+  return BELT.cowlV + (BELT.rearV - BELT.cowlV) * k + BODY_BEVEL.size;
 }
 
 /** Key points of the glasshouse profile (u, v): windscreen base and top, roof end, screen base. */
@@ -160,14 +194,16 @@ function glasshouseKeys(l: Layout): {
   rearControl: Vector2;
 } {
   const { uFront: f, uRear: r } = l;
+  // A raked windscreen from the cowl, a high roof that peaks over the B-pillar and falls gently
+  // to the hatch, and the hatch glass, close to vertical, down to the top of the tail.
   return {
-    base: new Vector2(f - 0.72, 0.9),
-    screenControl: new Vector2(f - 1.2, 1.25),
-    screenTop: new Vector2(f - 1.58, 1.41),
-    roofControl: new Vector2((f - 1.58 + r + 0.42) / 2, 1.475),
-    roofEnd: new Vector2(r + 0.42, 1.41),
-    rearControl: new Vector2(r - 0.02, 1.3),
-    rearBase: new Vector2(r - 0.2, 0.95),
+    base: new Vector2(f + BELT.cowlU, 0.96),
+    screenControl: new Vector2(f - 0.92, 1.3),
+    screenTop: new Vector2(f - 1.36, 1.505),
+    roofControl: new Vector2((f - 1.36 + r - 0.52) / 2, 1.57),
+    roofEnd: new Vector2(r - 0.52, 1.465),
+    rearControl: new Vector2(r - 0.68, 1.33),
+    rearBase: new Vector2(r - 0.735, 1.0),
   };
 }
 
@@ -178,7 +214,9 @@ function glasshouseProfile(l: Layout): Shape {
   s.quadraticCurveTo(k.screenControl.x, k.screenControl.y, k.screenTop.x, k.screenTop.y);
   s.quadraticCurveTo(k.roofControl.x, k.roofControl.y, k.roofEnd.x, k.roofEnd.y);
   s.quadraticCurveTo(k.rearControl.x, k.rearControl.y, k.rearBase.x, k.rearBase.y);
-  s.lineTo(k.rearBase.x, 0.86);
+  // Below the hatch glass's base, the glasshouse runs forward inside the body, clear of the tail
+  // lamps.
+  s.lineTo(k.rearBase.x + 0.12, 0.86);
   s.lineTo(k.base.x, 0.84);
   return s;
 }
@@ -234,16 +272,30 @@ function extrude(
  * and under the sills, as a factor on x. In profile coordinates.
  */
 function bodyTaper(l: Layout, u: number, v: number): number {
-  const nose = 0.1 * smoothstep(l.uFront + 0.3, l.uNose + 0.05, u) ** 1.5;
-  const tail = 0.08 * smoothstep(l.uRear - 0.4, l.uTail - 0.05, u) ** 1.5;
-  const shoulder = 0.045 * smoothstep(0.72, 0.98, v);
+  const nose = 0.13 * smoothstep(l.uFront + 0.25, l.uNose + 0.05, u) ** 1.5;
+  const tail = 0.07 * smoothstep(l.uRear - 0.35, l.uTail - 0.05, u) ** 1.5;
+  const shoulder = 0.045 * smoothstep(0.74, 1.04, v);
   const sill = 0.05 * (1 - smoothstep(0.24, 0.42, v));
-  return (1 - nose - tail) * (1 - shoulder) * (1 - sill);
+  return (1 - nose - tail) * (1 - shoulder) * (1 - sill) * (1 + archFlare(l, u, v));
+}
+
+/**
+ * The arches' flare, as a share of the half width: a soft lip round each arch opening that fades
+ * out about 0.25 m from it, above the sill.
+ */
+function archFlare(l: Layout, u: number, v: number): number {
+  const open = l.archR - BODY_BEVEL.size;
+  let flare = 0;
+  for (const axle of [l.uFront, l.uRear]) {
+    const d = Math.hypot(u - axle, v - l.archV);
+    flare = Math.max(flare, 1 - smoothstep(open, open + 0.26, d));
+  }
+  return ARCH_FLARE * flare * smoothstep(0.26, 0.4, v);
 }
 
 /** Narrowing of the glasshouse toward the roof (tumblehome), as a factor on x. */
 function tumblehome(v: number): number {
-  return 1 - 0.2 * smoothstep(0.92, 1.46, v);
+  return 1 - 0.17 * smoothstep(1.0, 1.55, v);
 }
 
 /** Applies `factor(u, v)` to every vertex's x (model frame in, model frame out). */
@@ -413,6 +465,30 @@ interface PanelSpec {
   depth: number;
   /** How far its face stands proud of the body surface, m. */
   proud: number;
+  /**
+   * An outline (x across, v up, m) in place of the rounded rectangle: a lamp's own shape.
+   * `x`, `v`, `width` and `height` are then its bounding box.
+   */
+  outline?: readonly Vector2[];
+}
+
+/** A panel spec from an outline (x, v), its bounding box filled in. */
+function outlined(points: readonly Vector2[], depth: number, proud: number): PanelSpec {
+  const xs = points.map((p) => p.x);
+  const vs = points.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  const v0 = Math.min(...vs);
+  const v1 = Math.max(...vs);
+  return {
+    x: (x0 + x1) / 2,
+    v: (v0 + v1) / 2,
+    width: x1 - x0,
+    height: v1 - v0,
+    depth,
+    proud,
+    outline: points,
+  };
 }
 
 /**
@@ -475,13 +551,26 @@ function conformPanel(
   spec: PanelSpec,
   facing: 'front' | 'back',
   curveSegments: number,
+  maxSplits: number,
 ): BufferGeometry {
   const r = Math.min(spec.width, spec.height) * 0.35;
-  const g = new ExtrudeGeometry(roundedRect(spec.width, spec.height, r), {
+  const shape = spec.outline
+    ? new Shape(spec.outline.map((p) => new Vector2(p.x - spec.x, p.y - spec.v)))
+    : roundedRect(spec.width, spec.height, r);
+  const extruded = new ExtrudeGeometry(shape, {
     depth: 1,
     curveSegments: Math.max(2, Math.round(curveSegments / 3)),
     bevelEnabled: false,
   });
+  // The face's triangles are split into smaller ones, so the face follows a curved nose or tail
+  // instead of cutting through it between its corners: more for a larger panel, up to
+  // `maxSplits` times.
+  const level = Math.min(
+    maxSplits,
+    Math.max(0, Math.ceil(Math.log2(Math.max(spec.width, spec.height) / 0.12))),
+  );
+  const g = subdivideCap(extruded, facing === 'back' ? 1 : 0, level);
+  extruded.dispose();
   g.translate(spec.x, spec.v - l.cg, 0);
   // Outward along the car: -Z at the nose, +Z at the tail.
   const out = facing === 'front' ? -1 : 1;
@@ -526,6 +615,40 @@ function conformPanel(
   p.needsUpdate = true;
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * A copy of a panel's extruded geometry (position only, non-indexed) with the triangles of the cap
+ * at z = `capZ` split `level` times into four (at their edges' midpoints).
+ */
+function subdivideCap(g: BufferGeometry, capZ: number, level: number): BufferGeometry {
+  const flat = g.index ? g.toNonIndexed() : g;
+  const p = flat.getAttribute('position') as BufferAttribute;
+  const out: number[] = [];
+  const split = (a: Vector3, b: Vector3, c: Vector3, n: number): void => {
+    if (n === 0) {
+      out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      return;
+    }
+    const ab = a.clone().lerp(b, 0.5);
+    const bc = b.clone().lerp(c, 0.5);
+    const ca = c.clone().lerp(a, 0.5);
+    split(a, ab, ca, n - 1);
+    split(ab, b, bc, n - 1);
+    split(ca, bc, c, n - 1);
+    split(ab, bc, ca, n - 1);
+  };
+  for (let i = 0; i < p.count; i += 3) {
+    const a = new Vector3().fromBufferAttribute(p, i);
+    const b = new Vector3().fromBufferAttribute(p, i + 1);
+    const c = new Vector3().fromBufferAttribute(p, i + 2);
+    const onCap = [a, b, c].every((v) => Math.abs(v.z - capZ) < 1e-6);
+    split(a, b, c, onCap ? level : 0);
+  }
+  if (flat !== g) flat.dispose();
+  const result = new BufferGeometry();
+  result.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
+  return result;
 }
 
 /** Signed area of a polygon (positive when counter-clockwise). */
@@ -581,22 +704,90 @@ export function clipPolygon(
 }
 
 /**
- * Painted window frames on both sides of the glasshouse: the side outline with the front and rear
- * side windows cut out and a B-pillar between them, lying just outside the glass. Model frame,
- * before the tumblehome squeeze.
+ * Where the side windows sit (profile coordinates, m): the black B-pillar between the door
+ * windows, `bPillarU` from the front axle, and the rear edge of the rear door window, in front of
+ * the wide body-coloured rear pillar: `cPillarU` from the rear axle at the height `cPillarV`,
+ * leaning forward toward the roof like the hatch, `cPillarLean` m per m of height. The rear door
+ * window's lower edge kicks up from `kickU` ahead of the rear axle, rising `kickSlope` m per m
+ * toward the back.
  */
-function windowFrames(l: Layout, glassWidth: number, curveSegments: number): BufferGeometry {
-  const outline = glasshouseProfile(l).getPoints(curveSegments);
+const WINDOWS = {
+  bPillarU: -1.72,
+  bPillarHalf: 0.045,
+  cPillarU: 0.02,
+  cPillarV: 1.1,
+  cPillarLean: 0.3,
+  kickU: 0.45,
+  kickSlope: 0.25,
+  /** How far the window openings sit above the painted belt line, m. */
+  sealAbove: 0.025,
+} as const;
+
+/** A polygon kept on the side `a·u + b·v + c >= 0` of each line, in turn. */
+function clipAll(
+  points: readonly Vector2[],
+  lines: readonly (readonly [number, number, number])[],
+) {
+  let out = [...points];
+  for (const [a, b, c] of lines) out = clipPolygon(out, a, b, c);
+  return out;
+}
+
+/** The side windows' openings and the black B-pillar between them, in profile coordinates. */
+function sideWindows(l: Layout): { openings: Vector2[][]; pillars: Vector2[][] } {
+  const outline = glasshouseProfile(l).getPoints(12);
   if (outline.length > 1 && (outline[0] as Vector2).equals(outline[outline.length - 1] as Vector2))
     outline.pop();
-  const k = glasshouseKeys(l);
-  const opening = clipPolygon(insetPolygon(outline, 0.055), 0, 1, -0.985);
-  const pillar = k.base.x - 0.47 * (k.base.x - k.rearBase.x);
-  const halfPillar = 0.045;
-  const holes = [
-    clipPolygon(opening, 1, 0, -(pillar + halfPillar)),
-    clipPolygon(opening, -1, 0, pillar - halfPillar),
+  const w = WINDOWS;
+  // The glass area inside the pillars and roof rail, above the belt line (a line from the cowl
+  // to the tail, `sealAbove` over the paint) and above the kick of the rear door window.
+  const u0 = l.uFront + BELT.cowlU;
+  const v0 = beltHeight(l, u0) + w.sealAbove;
+  const u1 = l.uRear + BELT.rearU;
+  const slope = (beltHeight(l, u1) - beltHeight(l, u0)) / (u0 - u1);
+  const uk = l.uRear + w.kickU;
+  const vk = v0 + slope * (u0 - uk);
+  const area = clipAll(insetPolygon(outline, 0.055), [
+    [slope, 1, -v0 - slope * u0],
+    [slope + w.kickSlope, 1, -vk - (slope + w.kickSlope) * uk],
+  ]);
+  const uB = l.uFront + w.bPillarU;
+  const uC = l.uRear + w.cPillarU;
+  // u >= uC + lean·(v - cPillarV): ahead of the rear pillar's leading edge.
+  const cLine = [1, -w.cPillarLean, -uC + w.cPillarLean * w.cPillarV] as const;
+  const openings = [
+    clipAll(area, [[1, 0, -(uB + w.bPillarHalf)]]),
+    clipAll(area, [[-1, 0, uB - w.bPillarHalf], cLine]),
   ].filter((h) => h.length >= 3);
+  const pillars = [
+    clipAll(area, [
+      [-1, 0, uB + w.bPillarHalf],
+      [1, 0, -(uB - w.bPillarHalf)],
+    ]),
+  ].filter((h) => h.length >= 3);
+  return { openings, pillars };
+}
+
+/**
+ * The side windows' openings (front door, rear door) in profile coordinates (u forward from the
+ * centre of gravity, v up from the ground), m.
+ */
+export function sideWindowOpenings(dims: SedanShapeDimensions): Vector2[][] {
+  return sideWindows(layout(dims)).openings;
+}
+
+/**
+ * A flat polygon (profile coordinates) on both sides of the glasshouse, `out` m outside the
+ * glass, with `holes`. Model frame, before the tumblehome squeeze.
+ */
+function sidePanels(
+  l: Layout,
+  outline: readonly Vector2[],
+  holes: readonly Vector2[][],
+  glassWidth: number,
+  out: number,
+  curveSegments: number,
+): BufferGeometry {
   const parts: BufferGeometry[] = [];
   for (const side of [-1, 1]) {
     // The left side's shape runs u backwards so that, turned to face -X, u still maps to -Z.
@@ -605,10 +796,58 @@ function windowFrames(l: Layout, glassWidth: number, curveSegments: number): Buf
     shape.holes = holes.map((h) => new Path(h.map(flip)));
     const g = new ShapeGeometry(shape, curveSegments);
     g.rotateY((side * Math.PI) / 2);
-    g.translate(side * (glassWidth / 2 + 0.004), -l.cg, 0);
+    g.translate(side * (glassWidth / 2 + out), -l.cg, 0);
     parts.push(g);
   }
   return merge(parts);
+}
+
+/**
+ * Painted window frames on both sides of the glasshouse (the side outline with the windows cut
+ * out), and the black pillars between the windows just outside them. Model frame, before the
+ * tumblehome squeeze.
+ */
+function windowFrames(
+  l: Layout,
+  glassWidth: number,
+  curveSegments: number,
+): { frames: BufferGeometry; pillars: BufferGeometry } {
+  const outline = glasshouseProfile(l).getPoints(curveSegments);
+  if (outline.length > 1 && (outline[0] as Vector2).equals(outline[outline.length - 1] as Vector2))
+    outline.pop();
+  const windows = sideWindows(l);
+  return {
+    frames: sidePanels(l, outline, windows.openings, glassWidth, 0.004, curveSegments),
+    pillars: merge(
+      windows.pillars.map((p) => sidePanels(l, p, [], glassWidth, 0.007, curveSegments)),
+    ),
+  };
+}
+
+/**
+ * The body-coloured rear pillars seen from behind: a band on each side of the hatch glass,
+ * following its curve just outside it from the roof down to the tail, so the glass reads
+ * narrower than the car, as on a hatch. Model frame, before the tumblehome squeeze.
+ */
+function hatchSurround(l: Layout, glassWidth: number, curveSegments: number): BufferGeometry {
+  const k = glasshouseKeys(l);
+  const curve: Vector2[] = [];
+  for (let i = 0; i <= curveSegments; i++) {
+    curve.push(quadratic(k.roofEnd, k.rearControl, k.rearBase, i / curveSegments));
+  }
+  // A band 2 cm thick standing just outside the glass (its bevel included), which lies toward -u.
+  const s = new Shape();
+  s.moveTo((curve[0] as Vector2).x - 0.035, (curve[0] as Vector2).y);
+  for (const p of curve.slice(1)) s.lineTo(p.x - 0.035, p.y);
+  for (const p of [...curve].reverse()) s.lineTo(p.x - 0.005, p.y);
+  const band = 0.17;
+  const parts: BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const g = extrude(s, band, { size: 0.004, thickness: 0.004, segments: 1 }, 2, l.cg);
+    g.translate(side * (glassWidth / 2 + 0.017 - band / 2), 0, 0);
+    parts.push(g);
+  }
+  return merge(parts, true);
 }
 
 /** Black wheel-well plates inside each arch, so an arch does not show through to the far side. */
@@ -715,6 +954,78 @@ function rimLathe(dims: SedanShapeDimensions, segments: number): BufferGeometry 
 }
 
 /**
+ * The door gaps: thin dark lines on both body sides (the front door's front edge behind the front
+ * arch, the B-pillar line between the doors, the rear door's rear edge coming down from its window's
+ * rear corner and round the rear arch). Each line follows the
+ * painted surface, `sideX(side, u, v)`, just proud of it. Model frame.
+ */
+function doorGaps(
+  l: Layout,
+  sideX: (side: number, u: number, v: number) => number,
+): BufferGeometry {
+  const halfWidth = 0.0035;
+  const sill = 0.31;
+  const below = (u: number): number => beltHeight(l, u) - 0.012;
+  const vertical = (u: number, v0: number, v1: number): Vector2[] => {
+    const out: Vector2[] = [];
+    for (let i = 0; i <= 8; i++) out.push(new Vector2(u, v1 + ((v0 - v1) * i) / 8));
+    return out;
+  };
+  const archGap = l.archR - BODY_BEVEL.size + 0.05;
+  const uFrontDoor = l.uFront - archGap - 0.04;
+  const uB = l.uFront + WINDOWS.bPillarU;
+  const uC = l.uRear + WINDOWS.cPillarU;
+  // The rear door's rear edge: down from the pillar to the arch, round it, down to the sill.
+  const start = Math.acos(Math.min((uC - l.uRear) / archGap, 1));
+  const vArch = l.archV + archGap * Math.sin(start);
+  const rear = vertical(uC, vArch, below(uC));
+  const end = (25 * Math.PI) / 180;
+  for (let i = 1; i <= 8; i++) {
+    const a = start + ((end - start) * i) / 8;
+    rear.push(new Vector2(l.uRear + archGap * Math.cos(a), l.archV + archGap * Math.sin(a)));
+  }
+  const last = rear[rear.length - 1] as Vector2;
+  rear.push(new Vector2(last.x, sill));
+  const lines = [
+    vertical(uFrontDoor, sill, below(uFrontDoor)),
+    vertical(uB, sill, below(uB)),
+    rear,
+  ];
+  const positions: number[] = [];
+  const normals: number[] = [];
+  for (const side of [-1, 1]) {
+    const point = (p: Vector2): number[] => [
+      sideX(side, p.x, p.y) + side * 0.002,
+      p.y - l.cg,
+      -p.x,
+    ];
+    for (const line of lines) {
+      for (let i = 0; i + 1 < line.length; i++) {
+        const p = line[i] as Vector2;
+        const q = line[i + 1] as Vector2;
+        const d = q.clone().sub(p).normalize();
+        // Left of the direction of travel, in (u, v).
+        const n = new Vector2(-d.y, d.x).multiplyScalar(halfWidth);
+        const a = point(p.clone().sub(n));
+        const b = point(q.clone().sub(n));
+        const c = point(q.clone().add(n));
+        const e = point(p.clone().add(n));
+        // Counter-clockwise seen from outside: (u, v) keeps its handedness on the right side.
+        const tris = side > 0 ? [a, b, c, a, c, e] : [a, c, b, a, e, c];
+        for (const t of tris) {
+          positions.push(...t);
+          normals.push(side, 0, 0);
+        }
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+  return g;
+}
+
+/**
  * Builds the car's geometries at `detail`. Model frame; the wheel geometries are centred on the
  * axle (the wheel rig places them).
  */
@@ -769,51 +1080,128 @@ export function buildSedanGeometries(
     cg,
   );
   roof = shapeBody(roof, cg, ROOF_WIDTH / 2, (_u, v) => tumblehome(v));
-  const frames = windowFrames(l, GLASS_WIDTH, seg.curve);
-  squeeze(frames, cg, (_u, v) => tumblehome(v));
-  dropInward(frames, 0.6 - cg);
+  const { frames, pillars } = windowFrames(l, GLASS_WIDTH, seg.curve);
+  for (const g of [frames, pillars]) {
+    squeeze(g, cg, (_u, v) => tumblehome(v));
+    dropInward(g, 0.6 - cg);
+  }
+  const k = glasshouseKeys(l);
+  const rearPillars = hatchSurround(l, GLASS_WIDTH, seg.curve);
+  squeeze(rearPillars, cg, (_u, v) => tumblehome(v));
+
+  // A small spoiler over the hatch glass at the roof's rear edge, its high-mounted stop lamp
+  // under it.
+  const spoilerShape = new Shape();
+  const e = k.roofEnd;
+  spoilerShape.moveTo(e.x + 0.14, e.y + 0.03);
+  spoilerShape.lineTo(e.x - 0.11, e.y + 0.012);
+  spoilerShape.lineTo(e.x - 0.125, e.y - 0.015);
+  spoilerShape.quadraticCurveTo(e.x - 0.02, e.y - 0.02, e.x + 0.14, e.y + 0.005);
+  const spoiler = shapeBody(
+    extrude(
+      spoilerShape,
+      1.26,
+      { size: 0.008, thickness: 0.02, segments: seg.bevel },
+      seg.curve,
+      cg,
+    ),
+    cg,
+    0.63,
+    () => 1,
+  );
 
   // Lamps and black trim, fitted to the nose and tail surfaces.
   const target = noseAndTail(body, l);
   const fit = (spec: PanelSpec, facing: 'front' | 'back'): BufferGeometry =>
-    conformPanel(target, l, spec, facing, seg.curve);
+    conformPanel(target, l, spec, facing, seg.curve, seg.panelSplits);
   const lights: BufferGeometry[] = [];
   const tails: BufferGeometry[] = [];
-  const trims: BufferGeometry[] = [wheelWells(l, 0.6)];
+  const trims: BufferGeometry[] = [wheelWells(l, 0.6), pillars];
   const mirrors: BufferGeometry[] = [];
+  const handles: BufferGeometry[] = [];
+  /** The painted body side's x at (u, v) on side `side`, m. */
+  const sideX = (side: number, u: number, v: number): number =>
+    (side * SEDAN_BODY.width * bodyTaper(l, u, v)) / 2;
   for (const side of [-1, 1]) {
+    const at = (x: number, v: number): Vector2 => new Vector2(side * x, v);
+    // Swept-back, wedge-shaped head lamps: tall at the outer corner, pointed toward the grille,
+    // their top edge under the hood's leading edge.
     lights.push(
       fit(
-        { x: side * 0.57, v: 0.655, width: 0.32, height: 0.1, depth: 0.05, proud: 0.006 },
+        outlined(
+          [at(0.3, 0.722), at(0.7, 0.672), at(0.79, 0.7), at(0.785, 0.8), at(0.34, 0.77)],
+          0.05,
+          0.006,
+        ),
         'front',
       ),
     );
+    // Tail lamps on the rear corners, under the hatch glass, wrapping toward the sides.
     tails.push(
       fit(
-        { x: side * 0.58, v: 0.775, width: 0.32, height: 0.09, depth: 0.05, proud: 0.006 },
+        outlined([at(0.48, 0.88), at(0.79, 0.8), at(0.8, 1.0), at(0.5, 1.02)], 0.05, 0.006),
         'back',
       ),
     );
-    // Door mirrors at the base of the A-pillars: a body-coloured housing on a black stalk (a
-    // dark vertex colour on the paint, like the arch liners).
-    const mirror = new BoxGeometry(0.13, 0.085, 0.08);
-    mirror.translate(side * 0.88, 1.03 - cg, -(l.uFront - 0.92));
-    mirrors.push(colourBy(mirror, () => 1));
-    const stalk = new BoxGeometry(0.12, 0.035, 0.05);
-    stalk.translate(side * 0.78, 1.0 - cg, -(l.uFront - 0.92));
+    // Fog lamp recesses at the corners of the front bumper.
+    trims.push(
+      fit(
+        { x: side * 0.64, v: 0.43, width: 0.17, height: 0.075, depth: 0.05, proud: 0.005 },
+        'front',
+      ),
+    );
+    // Door mirrors on the doors, at the front corner of the front window: a body-coloured housing
+    // on a black stalk with a dark glass toward the back (dark vertex colours on the paint).
+    const mu = k.base.x - 0.22;
+    const mv = beltHeight(l, mu) + 0.06;
+    const housing = new SphereGeometry(1, seg.mirror, Math.round((seg.mirror * 2) / 3)).scale(
+      0.105,
+      0.066,
+      0.05,
+    );
+    housing.translate(side * 0.92, mv - cg, -mu);
+    mirrors.push(colourBy(housing, () => 1));
+    const face = new CircleGeometry(1, seg.mirror).scale(0.075, 0.048, 1);
+    face.translate(side * 0.925, mv - cg, -mu + 0.048);
+    mirrors.push(colourBy(face, () => 0.12));
+    const stalk = new BoxGeometry(0.12, 0.04, 0.07);
+    stalk.translate(side * 0.82, mv - 0.03 - cg, -mu - 0.01);
     mirrors.push(colourBy(stalk, () => 0.06));
+    // Door handles, body-coloured, just under the belt line near each door's rear edge.
+    for (const hu of [l.uFront + WINDOWS.bPillarU + 0.17, l.uRear + 0.36]) {
+      const hv = beltHeight(l, hu) - 0.085;
+      const handle = new BoxGeometry(0.03, 0.032, 0.16);
+      handle.translate(sideX(side, hu, hv) + side * 0.006, hv - cg, -hu);
+      handles.push(colourBy(handle, () => 1));
+    }
   }
-  // A light bar between the tail lamps.
-  tails.push(fit({ x: 0, v: 0.8, width: 0.84, height: 0.022, depth: 0.04, proud: 0.004 }, 'back'));
+  // The high-mounted stop lamp under the spoiler.
+  const stop = new BoxGeometry(0.3, 0.018, 0.02);
+  stop.translate(0, e.y - 0.012 - cg, -(e.x - 0.115));
+  tails.push(stop);
   trims.push(
-    // Grille between the headlights, lower intake, rear diffuser.
-    fit({ x: 0, v: 0.565, width: 0.74, height: 0.13, depth: 0.05, proud: 0.005 }, 'front'),
-    fit({ x: 0, v: 0.36, width: 1.1, height: 0.1, depth: 0.05, proud: 0.006 }, 'front'),
-    fit({ x: 0, v: 0.35, width: 1.3, height: 0.09, depth: 0.05, proud: 0.006 }, 'back'),
+    // A thin upper grille between the head lamps, the wide lower grille in the bumper, and the
+    // black lower valance at the rear.
+    fit({ x: 0, v: 0.762, width: 0.5, height: 0.035, depth: 0.05, proud: 0.004 }, 'front'),
+    fit(
+      outlined(
+        [
+          new Vector2(-0.46, 0.35),
+          new Vector2(0.46, 0.35),
+          new Vector2(0.38, 0.57),
+          new Vector2(-0.38, 0.57),
+        ],
+        0.05,
+        0.01,
+      ),
+      'front',
+    ),
+    fit({ x: 0, v: 0.35, width: 1.3, height: 0.09, depth: 0.05, proud: 0.01 }, 'back'),
+    doorGaps(l, (side, u, v) => sideX(side, u, v)),
   );
-  const paint = merge([body, roof, frames], true);
+  const paint = merge([body, roof, frames, rearPillars, spoiler, ...handles], true);
 
-  // Snow: a layer on the roof, and a drift at the base of the windscreen and on the trunk lid.
+  // Snow: a layer on the roof and a drift at the base of the windscreen.
   let roofSnow = extrude(
     roofProfile(l, seg.curve * 2, 0.04, 0.035),
     ROOF_SNOW_WIDTH,
@@ -822,7 +1210,6 @@ export function buildSedanGeometries(
     cg,
   );
   roofSnow = shapeBody(roofSnow, cg, ROOF_SNOW_WIDTH / 2, (_u, v) => tumblehome(v));
-  const k = glasshouseKeys(l);
   const drift = (u0: number, u1: number, v: number, width: number): BufferGeometry => {
     const s = new Shape();
     s.moveTo(u0, v - 0.02);
@@ -835,11 +1222,9 @@ export function buildSedanGeometries(
       () => 1,
     );
   };
-  const snow = merge([
-    roofSnow,
-    drift(k.base.x - 0.02, k.base.x - 0.3, 0.9, 1.4),
-    drift(k.rearBase.x + 0.05, l.uTail + 0.3, 0.92, 1.2),
-  ]);
+  // The drift lies on the cowl ahead of the glass: from inside, where the glass is not drawn, it
+  // would show as a white band.
+  const snow = merge([roofSnow, drift(k.base.x + 0.15, k.base.x + 0.01, k.base.y - 0.012, 1.3)]);
 
   // Wheels.
   const section = tyreSection(dims, detail === 'full' ? 7 : 4);

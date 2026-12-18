@@ -25,7 +25,11 @@ import { disposeTiered, type TieredMaterial } from './tier';
 
 /** Paint and material colours, sRGB. */
 export const SEDAN_COLOURS = {
-  body: 0xb0362a,
+  /**
+   * A dark metallic red, one of the colours the hatchback the car is drawn after was commonly
+   * sold in (owner-review R57).
+   */
+  body: 0x7c161d,
   glass: 0x1d262d,
   trim: 0x18191b,
   tire: 0x1e1e1f,
@@ -107,11 +111,13 @@ export function createCarMaterials(tread: TreadBand): CarMaterials {
     },
     glass: {
       basic: new MeshStandardMaterial({ color: SEDAN_COLOURS.glass, roughness: 0.2 }),
+      // Tinted glass that mirrors the sky: a smooth, partly metallic surface over a dark tint, so
+      // the environment map's sky shows on the windscreen and the hatch glass.
       pbr: new MeshStandardMaterial({
         color: SEDAN_COLOURS.glass,
-        roughness: 0.04,
-        metalness: 0.2,
-        envMapIntensity: 1.3,
+        roughness: 0.03,
+        metalness: 0.4,
+        envMapIntensity: 1.8,
       }),
     },
     trim: {

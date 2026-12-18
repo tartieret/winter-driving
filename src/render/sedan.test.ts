@@ -19,6 +19,7 @@ import {
   type SedanPose,
 } from './sedan';
 import { TAILLIGHT_GLOW } from './materials/car';
+import { sideWindowOpenings } from './sedanGeometry';
 import { renderSettingsFor } from './quality';
 
 const dims = GENERIC_SEDAN_DIMENSIONS;
@@ -292,19 +293,67 @@ describe('look and quality (#108)', () => {
     model.dispose();
   });
 
-  it('keeps the body over its wheels, clear of the ground, within its overall size', () => {
+  it('keeps the body over its wheels, clear of the ground, at the size of a compact hatchback', () => {
     const model = new SedanModel();
     model.applyVehicleState(pose());
     model.root.updateMatrixWorld(true);
     const box = new Box3().setFromObject(model.body);
     // Ground is y = 0 with the CG at cgHeight.
     expect(box.min.y).toBeGreaterThan(0.15);
+    // A compact hatchback's size (owner-review R57): about 4.4 m long and 1.55 m high, 1.77 m
+    // over the body sides (2.1 m at most with the door mirrors).
+    expect(box.max.y).toBeGreaterThan(1.52);
     expect(box.max.y).toBeLessThan(1.6);
     expect(box.max.x - box.min.x).toBeLessThan(2.1);
-    expect(box.max.z - box.min.z).toBeGreaterThan(4.5);
-    expect(box.max.z - box.min.z).toBeLessThan(4.95);
+    expect(box.max.z - box.min.z).toBeGreaterThan(4.35);
+    expect(box.max.z - box.min.z).toBeLessThan(4.45);
     const tyre = new Box3().setFromObject(model.wheels[0].spin.children[0] as Mesh);
     expect(tyre.min.y).toBeCloseTo(0, 2);
+    model.dispose();
+  });
+});
+
+describe('the hatchback shape (#158)', () => {
+  it("flares its arches over the tyres, which sit on the physics car's wider track", () => {
+    const model = new SedanModel();
+    const paint = part(model, 'sedan-paint') as Mesh;
+    const p = paint.geometry.getAttribute('position');
+    const tyreFace = dims.trackFront / 2 + dims.tireWidth / 2;
+    const axleZ = -dims.cgToFrontAxle;
+    let widest = 0;
+    for (let i = 0; i < p.count; i++) {
+      const v = p.getY(i) + dims.cgHeight;
+      if (Math.abs(p.getZ(i) - axleZ) < 0.15 && v > 0.65 && v < 0.85)
+        widest = Math.max(widest, Math.abs(p.getX(i)));
+    }
+    expect(widest).toBeGreaterThan(tyreFace);
+    model.dispose();
+  });
+
+  it('has two side windows, the rear one kicking up toward the back', () => {
+    const [front, rear] = sideWindowOpenings(dims);
+    if (!front || !rear) throw new Error('missing windows');
+    const lowest = (points: { x: number; y: number }[], pick: (u: number) => boolean): number =>
+      Math.min(...points.filter((q) => pick(q.x)).map((q) => q.y));
+    const rearMost = Math.min(...rear.map((q) => q.x));
+    const frontMost = Math.max(...rear.map((q) => q.x));
+    // The rear window's sill is higher at its back corner than at its front, by more than the
+    // belt line's own rise along it.
+    const sillFront = lowest(rear, (u) => u > frontMost - 0.05);
+    const sillBack = lowest(rear, (u) => u < rearMost + 0.05);
+    expect(sillBack - sillFront).toBeGreaterThan(0.06);
+    // The front window starts lower than the rear one: the belt line rises toward the tail.
+    expect(lowest(front, () => true)).toBeLessThan(sillFront);
+  });
+
+  it('puts the door mirrors on the doors, behind the base of the windscreen, beyond the body', () => {
+    const model = new SedanModel();
+    const box = new Box3().setFromObject(part(model, 'sedan-mirrors'));
+    expect(box.max.x).toBeGreaterThan(0.95);
+    expect(box.max.x).toBeLessThan(1.05);
+    // Behind the front axle by about half a metre, ahead of the driver.
+    expect(box.min.z).toBeGreaterThan(-dims.cgToFrontAxle + 0.4);
+    expect(box.max.z).toBeLessThan(-dims.cgToFrontAxle + 1.0);
     model.dispose();
   });
 });
