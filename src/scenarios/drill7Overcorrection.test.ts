@@ -15,6 +15,7 @@ import {
 } from './drill7Overcorrection';
 import { DRILLS } from './drills';
 import { buildRoadGeometry, sampleRoad } from './geometry';
+import { SNOWBANK_PROFILE } from './terrain';
 import {
   LANE_OBSTACLE_DISTANCE,
   TRAINING_LANES,
@@ -82,13 +83,25 @@ describe('drill 7, overcorrection: the scenario', () => {
     }
   });
 
-  it('completes past the cones far enough for a second skid; a hit or leaving the road fails', () => {
+  it('completes past the cones heading along the road; a hit or the snowbank fails', () => {
     expect(scenario.run.timeLimit).toBe(OVERCORRECTION_CALIBRATION.timeLimit);
     expect(scenario.run.endConditions).toEqual([
       { kind: 'collision', outcome: 'failed' },
-      { kind: 'leftRoad', outcome: 'failed' },
-      { kind: 'crossedLine', marker: OVERCORRECTION_FINISH_MARKER, outcome: 'completed' },
+      {
+        kind: 'leftRoad',
+        outcome: 'failed',
+        wheels: 'any',
+        edgeMargin: SNOWBANK_PROFILE.riseStart,
+      },
+      {
+        kind: 'crossedLine',
+        marker: OVERCORRECTION_FINISH_MARKER,
+        outcome: 'completed',
+        headingTolerance: OVERCORRECTION_CALIBRATION.finishHeadingTolerance,
+      },
     ]);
+    // A car that spun and slides over the finish tail first does not complete the run (R29).
+    expect(OVERCORRECTION_CALIBRATION.finishHeadingTolerance).toBeLessThan(Math.PI / 2);
     const finish = marker(OVERCORRECTION_FINISH_MARKER);
     expect(finish.station).toBe(cones + OVERCORRECTION_CALIBRATION.finishPastCones);
     expect(finish.offsetMin).toBe(-TRAINING_WIDTHS.lane / 2);

@@ -19,15 +19,15 @@
  * (R30), as the official technique puts prevention first.
  *
  * The run ends (owner-review R44):
- * - **failed** on a collision (a cone, R29) or when every wheel leaves the road;
- * - **completed** when the car crosses the drill's finish line, 100 m past the cones: far enough
- *   for a second skid after the lane change to start and end before the run does;
+ * - **failed** on a collision (a cone, R29) or when any wheel reaches the snowbank (its centre
+ *   past the paved edge by `OVERCORRECTION_CALIBRATION.bankMargin`): the rigid bank would push a
+ *   car that runs wide back onto the road (issue #133), so a run that reaches it has not held the
+ *   lane;
+ * - **completed** when the car crosses the drill's finish line, 100 m past the cones, heading
+ *   along the road (within `OVERCORRECTION_CALIBRATION.finishHeadingTolerance`: a car that spun
+ *   and slides over the line tail first does not complete it, R29): far enough for a second skid
+ *   after the lane change to start and end before the run does;
  * - **failed** at the 30 s time limit.
- *
- * Known limits (R44): the finish line counts a car that crosses it sliding tail first (R29) and
- * the snowbank beside the lane catches a car that runs wide without ending the run (issue #133).
- * PR #132 (drill 5) adds a heading tolerance to line conditions and an any-wheel mode to
- * `leftRoad`; this drill takes them once it merges.
  *
  * Scoring (R44): the three rear-skid checks of drills 6 and 7, `straightenAsCarRecovers`
  * weighted double (the drill is scored on the second skid); the overcorrection component weighs
@@ -36,6 +36,7 @@
  */
 
 import type { ScoreOptions } from '../coach/score';
+import { degreesToRadians } from '../physics/units';
 import type { DrillSource } from './drills';
 import {
   LANE_OBSTACLE_DISTANCE,
@@ -44,6 +45,7 @@ import {
   TRAINING_WIDTHS,
   trainingAreaScenario,
 } from './trainingArea';
+import { SNOWBANK_PROFILE } from './terrain';
 import type { Marker, Scenario } from './types';
 
 /** Scenario id of drill 7 (the planned id, src/app/drills.ts, R28). */
@@ -67,6 +69,17 @@ export const OVERCORRECTION_CALIBRATION = {
    * lane change starts within about 1 s of it and settles within about 3 s.
    */
   finishPastCones: 100,
+  /**
+   * Largest angle between the car's heading and the road's direction for the finish crossing to
+   * complete the run, rad: drill 5's value (R42). A car still catching a slide points within
+   * about 20 degrees of the road; one that spun does not.
+   */
+  finishHeadingTolerance: degreesToRadians(45),
+  /**
+   * How far past the paved edge a wheel centre may go before the run fails, m: where the
+   * snowbank starts to rise (`SNOWBANK_PROFILE.riseStart`), as in drill 5 (R42).
+   */
+  bankMargin: SNOWBANK_PROFILE.riseStart,
   /** Time limit of a run, s: the finish is about 9 s from the start at 70 km/h. */
   timeLimit: 30,
   /** Weight of `straightenAsCarRecovers` against 1 for the other two checks. */
@@ -126,8 +139,13 @@ export function overcorrectionScenario(): Scenario {
       timeLimit: c.timeLimit,
       endConditions: [
         { kind: 'collision', outcome: 'failed' },
-        { kind: 'leftRoad', outcome: 'failed' },
-        { kind: 'crossedLine', marker: OVERCORRECTION_FINISH_MARKER, outcome: 'completed' },
+        { kind: 'leftRoad', outcome: 'failed', wheels: 'any', edgeMargin: c.bankMargin },
+        {
+          kind: 'crossedLine',
+          marker: OVERCORRECTION_FINISH_MARKER,
+          outcome: 'completed',
+          headingTolerance: c.finishHeadingTolerance,
+        },
       ],
     },
     scoring: {
