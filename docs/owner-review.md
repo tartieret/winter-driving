@@ -882,13 +882,22 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     correct when nothing moved the wrong way (no pedal pressed harder, no steering toward the
     skid), and a drill may give its own rule (spec 8.4);
   - an input already moving at onset (changed within the last 0.05 s: a keyboard ramp, a wheel
-    being turned) is not the reaction: that channel is measured from the moment it stops (no
-    change for 0.05 s) or reverses (from its value before the reversal). Holding the turn key
-    when the front washes out is not "adding lock"; letting go of it is the reaction. The price:
-    a deliberate turn-in already under way at onset is not scored until it stops;
+    being turned) is not the reaction for up to 0.5 s after onset, a driver's reaction time:
+    within it, that channel is measured from the moment it stops (no change for 0.05 s) or
+    reverses (from its value before the reversal), so a ramp that ends in the first half second is
+    not "adding lock" and letting go of the turn key is the reaction. A motion still going the same
+    way at 0.5 s is measured from its value then, so going on turning into an understeer (a turn
+    key held to full lock, a wheel still being turned in) or pressing a pedal further reads as a
+    wrong reaction, as spec 8.4 ("no added lock in understeer") and ICBC Learn to Drive Smart
+    (straighten the wheels in a front-wheel skid) ask. 0.5 s is shorter than the fastest brake
+    reaction of an alert driver to an expected signal, about 0.7 s (Green, "How long does it take
+    to stop?", Transportation Human Factors 2(3), 2000; about 1.25 s when unexpected, 1.5 s when
+    surprised), so the coach never blames a motion the driver could not yet have stopped. The
+    price: a driver who needs longer to notice the skid is told they added lock;
   - after a wrong first reaction the coach also reports the first correct one (spec 8.4, "skid
-    onset to first correct input"), with the baselines taken again the same way; a skid has at
-    most these two reaction events;
+    onset to first correct input"), with the baselines taken again the same way but without the
+    0.5 s limit (the rest of a wrong motion is measured from where it stops or reverses); a skid
+    has at most these two reaction events;
   - not detected yet (follow-up): a front-wheel skid that turns into a rear-wheel skid on the
     same side stays one front skid, and two front skids in opposite turns within 3 s (an evasive
     lane change that understeers twice) count as an overcorrection;
@@ -902,7 +911,11 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   swings across); a reaction threshold of 0.01 of steering (too close to keyboard ramp noise);
   counting reapplications at any brake pressure (a driver modulating gently would read as pumping);
   reading `VehicleState.yawRateTarget` (ties the coach to ESC's state); measuring every reaction
-  from the input held at onset (a keyboard ramp reads as a wrong reaction 15 ms after onset).
+  from the input held at onset (a keyboard ramp reads as a wrong reaction 15 ms after onset);
+  excusing a motion under way at onset for as long as it goes on (the coach then rewards a driver
+  who keeps turning into an understeer); a grace of 0.3 s (closer to a lab simple reaction time,
+  blames slower but normal drivers) or of 0.7 s to 1.5 s (Green's figures with movement time,
+  lets most of a wrong turn-in go unscored).
 - **Why:** each value keeps a quiet drive, a straight ABS stop and a press-and-hold free of events,
   and finds the model's own skids (tests in `tests/validation/coachEvents.test.ts`).
 - **Where:** `src/coach/events.ts` (`COACH_EVENT_THRESHOLDS`, `classifyReaction`).

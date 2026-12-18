@@ -41,14 +41,17 @@
  *   unless a drill gives its own (spec 8.4: "per drill").
  *   - Baseline: a channel still at rest at onset (no change within `inputMotionWindow`) is
  *     measured from its value at onset. A channel moving at onset (a keyboard ramp, a steering
- *     wheel being turned) is not the driver's reaction to a skid that has only just started: it
- *     is measured from the moment it stops (no change for `inputMotionWindow`: its value then)
- *     or reverses (its value before the reversal), so letting go of a turn key counts and the
- *     rest of the ramp does not.
+ *     wheel being turned) is not the driver's reaction to a skid that has only just started, for
+ *     at most `reactionGrace` after onset (a driver's reaction time): it is measured from the
+ *     moment it stops (no change for `inputMotionWindow`: its value then) or reverses (its value
+ *     before the reversal), so letting go of a turn key counts and the rest of the ramp does not.
+ *     A motion still going the same way when the grace runs out is measured from its value then,
+ *     so going on turning into an understeer, or pressing a pedal further, is a (wrong) reaction.
  *   - After a wrong first reaction the detector keeps looking for the first correct one (spec
- *     8.4: "skid onset to first correct input"), with the baselines taken again the same way. A
- *     skid has at most two reaction events: the first (`first: true`) and, if that was wrong, the
- *     first correct one (`first: false`).
+ *     8.4: "skid onset to first correct input"), with the baselines taken again the same way but
+ *     with no time limit: the rest of the wrong motion is measured from where it stops or
+ *     reverses (it would only be wrong again). A skid has at most two reaction events: the first
+ *     (`first: true`) and, if that was wrong, the first correct one (`first: false`).
  * - **Recovery:** body slip angle back under `recoveryBodySlipAngle` and both axles under
  *   `recoveryFrictionUse`. Ends the skid.
  * - **Overcorrection:** a skid onset in the direction opposite to the previous skid, within
@@ -114,6 +117,11 @@ export interface CoachEventThresholds {
    * reads as one motion.
    */
   inputMotionWindow: number;
+  /**
+   * Longest time after onset for which a motion under way at onset is not a reaction, s: a
+   * driver's reaction time (owner-review R23). Past it, the motion that goes on counts.
+   */
+  reactionGrace: number;
   /** Speed under which no skid starts and no pumping counts, m/s. */
   minSpeed: number;
 }
@@ -136,6 +144,9 @@ export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   reactionSteer: 0.02,
   reactionPedal: 0.1,
   inputMotionWindow: 0.05,
+  // Shorter than the fastest brake reaction of an alert driver to an expected signal, about
+  // 0.7 s (Green 2000); see owner-review R23.
+  reactionGrace: 0.5,
   minSpeed: 3,
 };
 
@@ -300,6 +311,11 @@ interface ActiveSkid {
   onsetTime: number;
   inputAtOnset: DriverInput;
   baselines: Record<InputChannel, ChannelBaseline>;
+  /**
+   * Time after which a motion under way at onset counts as a reaction, s. Infinite once a wrong
+   * reaction is reported: the rest of a wrong motion is measured from where it stops or reverses.
+   */
+  graceEnd: number;
   /** A first reaction was reported. */
   reacted: boolean;
   /** A correct reaction was reported: nothing more to look for. */
@@ -525,6 +541,7 @@ export class CoachEventDetector {
       onsetTime: time,
       inputAtOnset: copyInput(this.input as DriverInput),
       baselines: this.baselinesAt(time),
+      graceEnd: time + this.t.reactionGrace,
       reacted: false,
       done: false,
       peakBodySlipAngle: Math.abs(s.bodySlipAngle),
@@ -551,6 +568,9 @@ export class CoachEventDetector {
         } else if (d === 0 && time - this.lastChange[c].time > this.t.inputMotionWindow) {
           // Stopped: measured from where it stopped.
           b.value = now[c];
+        } else if (time >= a.graceEnd) {
+          // Still going past the reaction time: what follows is the driver's doing.
+          b.value = now[c];
         } else {
           continue;
         }
@@ -572,7 +592,10 @@ export class CoachEventDetector {
     if (correct) a.done = true;
     // After a wrong move, look for the first correct one, from baselines taken again now. The
     // channel that just moved counts as moving, so the rest of a wrong ramp is not reported.
-    else a.baselines = this.baselinesAt(time);
+    else {
+      a.baselines = this.baselinesAt(time);
+      a.graceEnd = Infinity;
+    }
     if (!first && !correct) return;
     found.push({
       kind: 'reaction',

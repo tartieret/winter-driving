@@ -379,8 +379,98 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
     expect(reaction[0]?.time).toBeLessThanOrEqual(0.2 + 0.02 * 0.25 + 2 * DT);
   });
 
-  it('reports no reaction while a keyboard ramp under way at onset only goes on', () => {
+  it('reports no reaction for a ramp under way at onset that stops within the reaction time', () => {
+    // The turn key stays held; the ramp reaches 0.3 at 0.225 s, inside the 0.5 s grace.
     expect(kinds(events(1, understeer(keyboard(0.3, Infinity), 0.1)))).toEqual(['skidOnset']);
+  });
+
+  it('calls a turn key held to full lock past the reaction time a wrong reaction', () => {
+    // Steering 0.13 at onset, full lock at 0.75 s, released at 0.9 s.
+    const found = events(1.2, understeer(keyboard(1, 0.9), 0.1));
+    const onset = ofKind(found, 'skidOnset')[0]?.time ?? 0;
+    const grace = COACH_EVENT_THRESHOLDS.reactionGrace;
+    const reactions = ofKind(found, 'reaction');
+    expect(reactions.map((r) => [r.first, r.correct])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    // Added lock: 0.02 of travel past the grace, at 1/0.75 per s.
+    expect(reactions[0]?.changes).toEqual([{ channel: 'steer', delta: expect.any(Number) }]);
+    expect(reactions[0]?.changes[0]?.delta).toBeGreaterThan(0);
+    expect(reactions[0]?.time).toBeGreaterThan(onset + grace);
+    expect(reactions[0]?.time).toBeLessThan(onset + grace + 0.02 * 0.75 + 2 * DT);
+    // The release is the first correct input, measured from full lock: 0.02 of unwinding at 4
+    // per s takes 5 ms.
+    expect(reactions[1]?.changes[0]?.delta).toBeLessThan(-0.02);
+    expect(reactions[1]?.changes[0]?.delta).toBeGreaterThan(-0.03);
+    expect(reactions[1]?.step).toBeGreaterThan(900);
+    expect(reactions[1]?.step).toBeLessThanOrEqual(907);
+  });
+
+  it('calls a steady turn-in going on past the reaction time a wrong reaction', () => {
+    // A wheel turned in at 0.5 per s from 0 s to 0.35 (0.7 s): 0.3 of travel after onset.
+    const found = events(
+      1,
+      understeer((t) => Math.min(0.35, 0.5 * t), 0.1),
+    );
+    const onset = ofKind(found, 'skidOnset')[0]?.time ?? 0;
+    const grace = COACH_EVENT_THRESHOLDS.reactionGrace;
+    const reactions = ofKind(found, 'reaction');
+    expect(reactions).toHaveLength(1);
+    expect(reactions[0]).toMatchObject({ first: true, correct: false });
+    expect(reactions[0]?.changes[0]?.delta).toBeGreaterThan(0);
+    expect(reactions[0]?.time).toBeGreaterThan(onset + grace);
+    expect(reactions[0]?.time).toBeLessThan(onset + grace + 0.02 / 0.5 + 2 * DT);
+  });
+
+  describe('a noisy gamepad stick through the onset', () => {
+    /** Stick at `held`, jittering by 0.005 either way every 4 ms (under the 0.02 threshold). */
+    const noisy = (held: (t: number) => number) => (t: number) =>
+      held(t) + (Math.floor(t / 0.004) % 2 === 0 ? 0.005 : -0.005);
+
+    it('reports no reaction while the stick only jitters', () => {
+      expect(
+        kinds(
+          events(
+            1,
+            understeer(
+              noisy(() => 0.2),
+              0.1,
+            ),
+          ),
+        ),
+      ).toEqual(['skidOnset']);
+    });
+
+    it('does not excuse added lock within the reaction time', () => {
+      // More lock at 0.3 s, inside the grace: the jitter's reversals already set the baseline.
+      const found = events(
+        1,
+        understeer(
+          noisy((t) => (t < 0.3 ? 0.2 : 0.3)),
+          0.1,
+        ),
+      );
+      const reactions = ofKind(found, 'reaction');
+      expect(reactions[0]).toMatchObject({ first: true, correct: false });
+      expect(reactions[0]?.time).toBeGreaterThan(0.3);
+      expect(reactions[0]?.time).toBeLessThan(0.3 + 2 * DT);
+    });
+
+    it('times an unwind as the reaction', () => {
+      const found = events(
+        1,
+        understeer(
+          noisy((t) => (t < 0.7 ? 0.2 : 0.1)),
+          0.1,
+        ),
+      );
+      const reactions = ofKind(found, 'reaction');
+      expect(reactions).toHaveLength(1);
+      expect(reactions[0]).toMatchObject({ first: true, correct: true });
+      expect(reactions[0]?.time).toBeGreaterThan(0.7);
+      expect(reactions[0]?.time).toBeLessThan(0.7 + 2 * DT);
+    });
   });
 
   it('reports the first correct input after a wrong first move', () => {
