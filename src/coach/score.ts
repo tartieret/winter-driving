@@ -24,12 +24,10 @@
  * the driver prevented the skid, which is the first thing the official technique asks.
  *
  * A drill may cap the total of a failed run (`ScoreOptions.failedTotalCap`), when its set-up lets a
- * failed run collect most of the other components for free (drill 3, owner-review R40). The cap
- * may apply only to a run that braked lightly or not at all (`failedTotalCapLightBrakingAbove`:
- * the share of its braking time with the wheels rolling but under `thresholdBrakingUse`), so a run
- * with the official technique that fails narrowly, threshold braking or a locked brake eased off,
- * is not ranked below the classic mistake that completes; `ScoreBreakdown.failedTotalCap` says when
- * the cap lowered the total.
+ * failed run collect most of the other components for free; `ScoreBreakdown.failedTotalCap` says
+ * when the cap lowered the total. No drill sets one yet: drill 3 tried it and dropped it, since
+ * every rule that spared a correct technique that fails narrowly also caught one (owner-review
+ * R40).
  *
  * ## Technique checks (owner-review R2)
  *
@@ -264,7 +262,7 @@ export interface ScoreComponent {
 export interface ScoreBreakdown {
   /**
    * 0..100, the sum of the components' points, unrounded; for a failed run, at most the drill's
-   * `failedTotalCap` when it gives one and the cap applies (`failedTotalCapLightBrakingAbove`).
+   * `failedTotalCap` when it gives one.
    */
   total: number;
   /**
@@ -324,19 +322,11 @@ export interface ScoreOptions {
    */
   obstacleZone?: Readonly<StationRange>;
   /**
-   * Highest total a failed run can score, 0..100; none by default. For a drill where a failed run
-   * would otherwise outscore a completed one (drill 3, owner-review R40).
+   * Highest total a failed run can score, 0..100; none by default, and no drill sets one yet. For
+   * a drill where a failed run would otherwise outscore a completed one (proposed for drill 7,
+   * owner-review R40 and the drill 7 entry).
    */
   failedTotalCap?: number;
-  /**
-   * With `failedTotalCap`: the cap applies only to a run that braked lightly, 0..1. That is a run
-   * whose share of braking time (brake applied, car moving) with no wheel locked and the front
-   * axle's friction use under `ScoringCalibration.thresholdBrakingUse` is above this value, or a
-   * run that never braked. A failed run that braked at the threshold, or locked the wheels (and
-   * eased off, or not), keeps its total (drill 3, owner-review R40). Without it the cap applies to
-   * every failed run.
-   */
-  failedTotalCapLightBrakingAbove?: number;
   /** Overrides of the default calibration. */
   calibration?: Partial<ScoringCalibration>;
   /** The coach events of the run; found from the record with `coach` when omitted. */
@@ -747,21 +737,6 @@ function progressiveBraking(run: Run): number | null {
   );
 }
 
-/**
- * Share of the braking time (as `progressiveBraking`) with every wheel rolling but the front axle's
- * friction use under `thresholdBrakingUse`: the brake left grip unused. Null when the driver never
- * braked. A locked wheel is not light braking, so a stamp and hold reads 0.
- */
-function lightBrakingShare(run: Run): number | null {
-  const { c, t } = run;
-  const share = shareGood(
-    run,
-    (s) => s.input.brake > t.brakeReleased && s.speed >= t.minSpeed,
-    (s) => !anyWheel(s, (k) => k <= -c.wheelLockSlip) && s.frontFrictionUse < c.thresholdBrakingUse,
-  );
-  return share === null ? null : 1 - share;
-}
-
 function gentleThrottle(run: Run): number | null {
   const { c, t } = run;
   return shareGood(
@@ -1154,16 +1129,7 @@ export function scoreRun(
   if (cap !== undefined && !(cap >= 0 && cap <= 100)) {
     throw new RangeError(`Failed run total cap ${cap}`);
   }
-  const lightAbove = options.failedTotalCapLightBrakingAbove;
-  if (lightAbove !== undefined && !(lightAbove >= 0 && lightAbove <= 1)) {
-    throw new RangeError(`Failed run cap light braking bound ${lightAbove}`);
-  }
-  const braking = lightAbove === undefined ? null : lightBrakingShare(run);
-  const capped =
-    outcome === 'failed' &&
-    cap !== undefined &&
-    sum > cap &&
-    (lightAbove === undefined || braking === null || braking > lightAbove);
+  const capped = outcome === 'failed' && cap !== undefined && sum > cap;
   return {
     total: capped ? cap : sum,
     failedTotalCap: capped ? { cap, uncappedTotal: sum } : null,

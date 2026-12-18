@@ -657,45 +657,15 @@ describe('action technique checks', () => {
     // The components keep their points: only the total is capped.
     const capped = scoreRun(s, run, 'failed', { events: [], failedTotalCap: 50 });
     expect(capped?.components.reduce((a, c) => a + c.points, 0)).toBe(total('failed'));
+    // The breakdown says when the cap lowered the total, and is null otherwise.
+    expect(capped?.failedTotalCap).toEqual({ cap: 50, uncappedTotal: total('failed') });
+    expect(
+      scoreRun(s, run, 'completed', { events: [], failedTotalCap: 50 })?.failedTotalCap,
+    ).toBeNull();
+    expect(scoreRun(s, run, 'failed', { events: [] })?.failedTotalCap).toBeNull();
     expect(() => scoreRun(s, run, 'failed', { events: [], failedTotalCap: 101 })).toThrow(
       RangeError,
     );
-  });
-
-  it('failedTotalCapLightBrakingAbove caps only a failed run that braked lightly or not at all', () => {
-    const s = drill(['progressiveBraking']);
-    // Rolling at the threshold, locked, rolling under the threshold (light), and never braking.
-    const threshold = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3, frontUse: 0.9 }));
-    const locked = synth(3, (t) => ({ brake: t < 1 ? 0 : 1, frontUse: 1, frontSlip: -1 }));
-    const light = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.2, frontUse: 0.6 }));
-    const coasting = synth(3, () => ({}));
-    const options = {
-      events: [],
-      calibration: { thresholdBrakingUse: 0.8 },
-      failedTotalCap: 50,
-      failedTotalCapLightBrakingAbove: 0.5,
-    };
-    const sum = (b: ReturnType<typeof scoreRun>) =>
-      b?.components.reduce((a, c) => a + c.points, 0) ?? NaN;
-    // Threshold braking and a locked brake are not light braking: their totals stand.
-    for (const run of [threshold, locked]) {
-      const b = scoreRun(s, run, 'failed', options);
-      expect(b?.total).toBe(sum(b));
-      expect(b?.failedTotalCap).toBeNull();
-    }
-    expect(sum(scoreRun(s, locked, 'failed', options))).toBeGreaterThan(50);
-    // A light pedal and no braking at all are capped, and the breakdown says so.
-    for (const run of [light, coasting]) {
-      const b = scoreRun(s, run, 'failed', options);
-      expect(sum(b)).toBeGreaterThan(50);
-      expect(b?.total).toBe(50);
-      expect(b?.failedTotalCap).toEqual({ cap: 50, uncappedTotal: sum(b) });
-    }
-    // A completed run is never capped.
-    expect(scoreRun(s, light, 'completed', options)?.failedTotalCap).toBeNull();
-    expect(() =>
-      scoreRun(s, light, 'failed', { ...options, failedTotalCapLightBrakingAbove: 1.5 }),
-    ).toThrow(RangeError);
   });
 
   it('gentle throttle: wheel spin costs marks, distance or climb time earns none (W17)', () => {

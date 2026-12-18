@@ -72,10 +72,8 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     expect(ABS_OFF_SCORE_OPTIONS.calibration?.pedalCycleAllowance).toBeGreaterThan(
       SCORING_CALIBRATION.pedalCycleAllowance * 10,
     );
-    // A failed run (a cone hit) that braked lightly or not at all is capped under every
-    // completed stop.
-    expect(ABS_OFF_SCORE_OPTIONS.failedTotalCap).toBe(50);
-    expect(ABS_OFF_SCORE_OPTIONS.failedTotalCapLightBrakingAbove).toBe(0.5);
+    // No cap on a failed run (owner-review R40: tried and dropped, an open question).
+    expect(ABS_OFF_SCORE_OPTIONS.failedTotalCap).toBeUndefined();
   });
 
   it('prompts with the merged absOff coaching text, every line citing its source', () => {

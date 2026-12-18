@@ -371,5 +371,9 @@ the checks under `Unreleased`, then rename that heading to the release version.
   keyboard driver can do it: the pedal reaches full in 0.5 s and the wheels lock past about a third
   of it. The pulses should not cost smoothness points (the drill allows them, R40). Check that the
   run ends with "The run is over. Press R to try again." once the car stops, and that R restarts
-  it. Why: the tests drive the model with scripted pedals and keys; they cannot judge whether
-  threshold braking is learnable on a keyboard or a trigger, or how the lock feels.
+  it. Then drive into the cones braking lightly or not at all, and stamp and hold the brake in
+  another run: the failed run scores about 80, above the completed stamp and hold (55 to 70),
+  since drill 3 caps no failed run (R40). Note whether that reads as wrong next to the post-run
+  screen's "failed", for R40's owner question. Why: the tests drive the model with scripted pedals
+  and keys; they cannot judge whether threshold braking is learnable on a keyboard or a trigger,
+  how the lock feels, or how a driver reads a high score on a failed run.

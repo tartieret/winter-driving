@@ -67,35 +67,15 @@ export const ABS_OFF_THRESHOLD_USE = 0.8;
 export const ABS_OFF_PEDAL_CYCLE_ALLOWANCE = 25;
 
 /**
- * Highest total of a failed run (`ScoreOptions.failedTotalCap`, owner-review R40). Without a skid
- * a run collects prevention, reaction time, smoothness and overcorrection (65 points) whatever its
- * outcome, so a light pedal that drives into the cones would outscore a locked stop that stops
- * short. Under the lowest completed locked stop on the model (about 55).
- */
-export const ABS_OFF_FAILED_TOTAL_CAP = 50;
-
-/**
- * The failed-run cap applies only to a run that braked lightly: one whose share of braking time
- * with the wheels rolling but the front friction use under `ABS_OFF_THRESHOLD_USE` is above this
- * value, or one that never braked (`ScoreOptions.failedTotalCapLightBrakingAbove`, owner-review
- * R40). On the model, braking on time or up to 0.8 s late: threshold braking (pedal 0.26 to 0.3)
- * reads 0.03 to 0.14, a locked brake eased off to just below the lock (0.25) 0.07 to 0.34, a stamp
- * and hold 0.02 to 0.03; a light pedal (0.24 or less), or a brake eased off to 0.2 and held there,
- * reads 0.56 to 1. So a late threshold or eased-off stop that clips the cones keeps its total, and
- * still outranks a stamp and hold (W12), while a light pedal into the cones stays under every
- * completed locked stop.
- */
-export const ABS_OFF_CAP_LIGHT_BRAKING_ABOVE = 0.5;
-
-/**
  * Drill 3's scoring options for `scoreRun` (src/coach/score.ts): the default weights (W12), the
- * two technique checks weighted equally, the threshold and pedal-cycle calibration, and the cap
- * on a failed run that braked lightly or not at all. No reference stopping distance: on packed snow a locked stop is about as short
- * as a threshold stop, and the drill teaches steering control, not distance.
+ * two technique checks weighted equally, and the threshold and pedal-cycle calibration. No
+ * reference stopping distance: on packed snow a locked stop is about as short as a threshold stop,
+ * and the drill teaches steering control, not distance. No cap on a failed run
+ * (`ScoreOptions.failedTotalCap`): tried and dropped, since every rule that capped a light pedal
+ * into the cones also caught a correct technique that failed narrowly (owner-review R40, an open
+ * question for the owner).
  */
 export const ABS_OFF_SCORE_OPTIONS: Readonly<ScoreOptions> = Object.freeze({
-  failedTotalCap: ABS_OFF_FAILED_TOTAL_CAP,
-  failedTotalCapLightBrakingAbove: ABS_OFF_CAP_LIGHT_BRAKING_ABOVE,
   calibration: Object.freeze({
     thresholdBrakingUse: ABS_OFF_THRESHOLD_USE,
     pedalCycleAllowance: ABS_OFF_PEDAL_CYCLE_ALLOWANCE,

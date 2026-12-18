@@ -20,7 +20,6 @@
 
 import { describe, expect, it } from 'vitest';
 import { drillRunReport, type DrillRunReport } from '../../src/coach/drillReport';
-import { COACH_EVENT_THRESHOLDS } from '../../src/coach/events';
 import type { ReplayRecord } from '../../src/coach/replay';
 import { SCORING_CALIBRATION } from '../../src/coach/score';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
@@ -230,30 +229,11 @@ const total = (r: DrillRunReport) => r.score.total;
 const keys = (r: DrillRunReport) => r.feedback.map((f) => f.key);
 const check = (r: DrillRunReport, id: string) =>
   r.score.techniqueChecks.find((c) => c.id === id)?.score;
-/**
- * Share of the braking time with every wheel rolling but the front friction use under the drill's
- * threshold, as `ScoreOptions.failedTotalCapLightBrakingAbove` reads it (src/coach/score.ts).
- */
-function lightBrakingShare(r: RunReport): number | null {
-  const use = ABS_OFF_SCORE_OPTIONS.calibration?.thresholdBrakingUse as number;
-  const { brakeReleased, minSpeed } = COACH_EVENT_THRESHOLDS;
-  let n = 0;
-  let light = 0;
-  for (const s of r.record.snapshots) {
-    if (s.step === 0 || !(s.input.brake > brakeReleased && s.speed >= minSpeed)) continue;
-    n++;
-    const locked = s.wheels.some(
-      (w) => w.inContact && w.slipRatio <= -SCORING_CALIBRATION.wheelLockSlip,
-    );
-    if (!locked && s.frontFrictionUse < use) light++;
-  }
-  return n === 0 ? null : light / n;
-}
 const component = (r: DrillRunReport, id: string) =>
   r.score.components.find((c) => c.id === id)?.fraction;
 
 describe('drill 3: the score ranks threshold braking above a locked stop', () => {
-  it('every completed threshold stop outscores every locked stop and every failed run', async () => {
+  it('every completed threshold stop outscores every locked stop and every light-pedal run', async () => {
     // The official technique: a pedal that keeps the fronts rolling near their peak, steering a
     // nudge or a quarter turn into the free left lane and straightening, and a locked brake eased
     // off (ICBC LTDS p. 116 and p. 123).
@@ -316,26 +296,27 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
       expect(r.result.reason).toBe('collision');
       expect(r.result.outcome).toBe('failed');
       expect(keys(r)).toContain('components.failed');
-      // A light pedal, or none, is not the technique: the cap applies.
-      expect(r.score.failedTotalCap?.cap).toBe(ABS_OFF_SCORE_OPTIONS.failedTotalCap);
-      expect(total(r)).toBeLessThanOrEqual(ABS_OFF_SCORE_OPTIONS.failedTotalCap as number);
+      // No cap: drill 3 sets none (owner-review R40).
+      expect(r.score.failedTotalCap).toBeNull();
     }
     const worstCorrect = Math.min(...correct.map(total));
     const bestLocked = Math.max(...locked.map(total));
     const bestFailed = Math.max(...failed.map(total));
     expect(worstCorrect).toBeGreaterThan(bestLocked + 10);
-    expect(worstCorrect).toBeGreaterThan(bestFailed + 10);
-    // A failed run stays under every completed locked stop.
-    expect(bestFailed).toBeLessThan(Math.min(...locked.map(total)));
+    // Without a failed-run cap (owner-review R40, an open owner question) a run that hits the cones
+    // with a light pedal, or none, loses only the outcome's points: about 80 to 83, under every
+    // completed threshold stop, but by little against a 0.3 pedal (about 85, the top of the window).
+    expect(worstCorrect).toBeGreaterThan(bestFailed);
+    // Known limit, pinned so a change to it is seen: such a run scores above every completed stamp
+    // and hold (55 to 70), the classic mistake that stops short of the cones.
+    expect(Math.min(...failed.map(total))).toBeGreaterThan(bestLocked);
   }, 240_000);
 
   it('braking late, threshold braking or easing off ranks above a stamp and hold whatever the outcome', async () => {
     // The same late start for all (0.3 s and 0.5 s after the line, 4 m and 7 m at 50 km/h): the
     // threshold stop, or a locked brake eased off to just below the lock (ICBC LTDS p. 123), may
-    // clip the cones where the locked stop, a little shorter on packed snow, does not. The
-    // failed-run cap only applies to a run that braked lightly (owner-review R40), so the official
-    // technique still ranks first (W12).
-    const lightAbove = ABS_OFF_SCORE_OPTIONS.failedTotalCapLightBrakingAbove as number;
+    // clip the cones where the locked stop, a little shorter on packed snow, does not. No cap
+    // lowers a failed run (owner-review R40), so the official technique still ranks first (W12).
     for (const late of [0.3, 0.5]) {
       const correct: [string, RunReport][] = [];
       for (const [brake, steer, easeTo] of [
@@ -346,9 +327,6 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
         const name = `late ${late} s, ${easeTo === null ? 'threshold' : 'locked, eased off to'} ${easeTo ?? brake}, steer ${steer.toFixed(2)}`;
         const r = await report(driver(brake, steer, easeTo, late));
         print(name, r);
-        // Not light braking: the cap leaves its total alone, whatever the outcome.
-        expect(lightBrakingShare(r), name).toBeLessThan(lightAbove);
-        expect(r.score.failedTotalCap, name).toBeNull();
         correct.push([name, r]);
       }
       for (const steer of [0, 0.05]) {
@@ -359,9 +337,6 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
             total(stamped) + 10,
           );
         }
-        // A stamp and hold is not light braking either: its own failed total stands, and stays
-        // under its completed one.
-        expect(stamped.score.failedTotalCap).toBeNull();
       }
     }
   }, 300_000);
