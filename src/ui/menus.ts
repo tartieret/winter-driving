@@ -1,6 +1,7 @@
 /**
  * The menus of the app shell, as plain HTML over the 3D view: home, drill select, free drive,
- * settings and pause (issue #31; owner review R28). Each builder returns its screen's root and the
+ * settings and pause (issue #31; owner review R28), the disclaimer and the desktop-only notice
+ * (issue #32; owner review R35). Each builder returns its screen's root and the
  * controls the app shell (`src/app/app.ts`) wires; the builders hold no state of their own beyond
  * the form controls. Every text comes from `./strings.ts` (W10).
  */
@@ -22,7 +23,7 @@ import { SPEED_UNITS, type SpeedUnit } from './units';
 export const FOV_STEP_DEG = 5;
 
 /** The screens of the app shell, as `data-screen` on `#app` names them. */
-export type MenuId = 'home' | 'drills' | 'freeDrive' | 'settings' | 'pause';
+export type MenuId = 'home' | 'drills' | 'freeDrive' | 'settings' | 'pause' | 'about';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -59,6 +60,8 @@ export interface HomeScreen {
   drills: HTMLButtonElement;
   freeDrive: HTMLButtonElement;
   settings: HTMLButtonElement;
+  /** Opens the disclaimer again. */
+  about: HTMLButtonElement;
   /** Start-up progress bar and its text (also where a start-up failure is shown). */
   progress: HTMLProgressElement;
   status: HTMLElement;
@@ -80,10 +83,75 @@ export function buildHome(): HomeScreen {
   const drills = button(STRINGS.home.drills);
   const freeDrive = button(STRINGS.home.freeDrive);
   const settings = button(STRINGS.home.settings);
-  nav.append(freeDrive, drills, settings);
+  const about = button(STRINGS.home.about);
+  nav.append(freeDrive, drills, settings, about);
   const notes = el('p', 'menu-notes', STRINGS.home.notYet);
   root.append(warning, disclaimer, boot, nav, notes);
-  return { root, drills, freeDrive, settings, progress, status };
+  return { root, drills, freeDrive, settings, about, progress, status };
+}
+
+// ---------------------------------------------------------------------------------------------
+
+export interface AboutScreen {
+  root: HTMLElement;
+  /** "I understand" on first launch, "Back" afterwards (`setFirstLaunch`). */
+  close: HTMLButtonElement;
+  setFirstLaunch: (first: boolean) => void;
+}
+
+/** The official pages the disclaimer links to, as plain links that open in a new tab. */
+function buildLinks(): HTMLElement {
+  const list = el('ul', 'menu-links');
+  for (const link of STRINGS.about.links) {
+    const item = el('li');
+    const a = el('a', undefined, link.label);
+    a.href = link.href;
+    a.target = '_blank';
+    // No referrer and no handle on this page for the site opened.
+    a.rel = 'noopener noreferrer';
+    a.append(el('span', 'visually-hidden', ` ${STRINGS.about.newTab}`));
+    item.append(a, el('span', 'menu-link-note', link.note));
+    list.append(item);
+  }
+  return list;
+}
+
+/** The disclaimer (spec 13): what the simulator is and is not, and where to learn more. */
+export function buildAbout(): AboutScreen {
+  const root = screen('about', el('h2', undefined, STRINGS.about.title));
+  for (const text of STRINGS.about.paragraphs) root.append(el('p', undefined, text));
+  root.append(el('h3', undefined, STRINGS.about.linksTitle), buildLinks());
+  const close = button(STRINGS.about.acknowledge, 'menu-button menu-start');
+  root.append(close);
+  const setFirstLaunch = (first: boolean): void => {
+    close.textContent = first ? STRINGS.about.acknowledge : STRINGS.common.back;
+  };
+  return { root, close, setFirstLaunch };
+}
+
+// ---------------------------------------------------------------------------------------------
+
+export interface DesktopOnlyScreen {
+  root: HTMLElement;
+  continueAnyway: HTMLButtonElement;
+}
+
+/** The notice phones and tablets get instead of the app (spec 1, "Platforms"). */
+export function buildDesktopOnly(): DesktopOnlyScreen {
+  const root = el('section', 'menu');
+  root.dataset['menu'] = 'desktopOnly';
+  const heading = el('h1', undefined, STRINGS.desktopOnly.title);
+  heading.id = 'menu-desktopOnly-title';
+  root.setAttribute('aria-labelledby', heading.id);
+  const continueAnyway = button(STRINGS.desktopOnly.continueAnyway, 'menu-button menu-back');
+  root.append(
+    heading,
+    el('p', undefined, STRINGS.desktopOnly.text),
+    el('p', 'menu-notes', STRINGS.home.disclaimer),
+    continueAnyway,
+    el('p', 'menu-notes', STRINGS.desktopOnly.continueHelp),
+  );
+  return { root, continueAnyway };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -191,6 +259,8 @@ export interface SettingsScreen {
   show: (settings: Settings) => void;
   /** Shows a note under the settings (storage unavailable, save failed), or none. */
   setNote: (text: string | null) => void;
+  /** Shows the outcome of "clear my data", or none. */
+  setDataNote: (text: string | null) => void;
 }
 
 /** Callbacks of the settings screen: each fires on a change, with the new value. */
@@ -198,6 +268,8 @@ export interface SettingsHandlers {
   quality: (quality: QualityPresetId) => void;
   fieldOfView: (camera: CameraMode, deg: number) => void;
   speedUnit: (unit: SpeedUnit) => void;
+  /** "Clear my data", once confirmed. Resolves when done; the buttons stay disabled meanwhile. */
+  clearData: () => Promise<void>;
 }
 
 export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
@@ -264,8 +336,9 @@ export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
 
   const note = el('p', 'menu-status');
   note.setAttribute('role', 'status');
+  const data = buildMyData(handlers.clearData);
   const back = button(STRINGS.common.back, 'menu-button menu-back');
-  root.append(quality, fov, units, note, back);
+  root.append(quality, fov, units, note, data.root, back);
 
   const show = (settings: Settings): void => {
     for (const radio of qualityRadios) radio.checked = radio.value === settings.quality;
@@ -278,7 +351,62 @@ export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
   const setNote = (text: string | null): void => {
     note.textContent = text ?? '';
   };
-  return { root, back, show, setNote };
+  const showSettings = (settings: Settings): void => {
+    data.reset();
+    show(settings);
+  };
+  return { root, back, show: showSettings, setNote, setDataNote: data.setNote };
+}
+
+/** "Clear my data" (spec 13), with a confirmation step so one click cannot wipe everything. */
+function buildMyData(clearData: () => Promise<void>): {
+  root: HTMLElement;
+  reset: () => void;
+  setNote: (text: string | null) => void;
+} {
+  const root = el('fieldset', 'menu-data');
+  root.append(el('legend', undefined, STRINGS.myData.title));
+  root.append(el('p', 'menu-help', STRINGS.myData.help));
+  const clear = button(STRINGS.myData.clear, 'menu-button menu-danger');
+  const confirm = el('div', 'menu-confirm');
+  confirm.hidden = true;
+  const yes = button(STRINGS.myData.confirmYes, 'menu-button menu-danger');
+  const no = button(STRINGS.myData.confirmNo, 'menu-button menu-back');
+  confirm.append(el('p', undefined, STRINGS.myData.confirm), yes, no);
+  const note = el('p', 'menu-status');
+  note.setAttribute('role', 'status');
+  root.append(clear, confirm, note);
+
+  const reset = (): void => {
+    confirm.hidden = true;
+    clear.hidden = false;
+    note.textContent = '';
+  };
+  clear.addEventListener('click', () => {
+    note.textContent = '';
+    clear.hidden = true;
+    confirm.hidden = false;
+    no.focus();
+  });
+  no.addEventListener('click', () => {
+    reset();
+    clear.focus();
+  });
+  yes.addEventListener('click', () => {
+    yes.disabled = true;
+    no.disabled = true;
+    void clearData().finally(() => {
+      yes.disabled = false;
+      no.disabled = false;
+      confirm.hidden = true;
+      clear.hidden = false;
+      clear.focus();
+    });
+  });
+  const setNote = (text: string | null): void => {
+    note.textContent = text ?? '';
+  };
+  return { root, reset, setNote };
 }
 
 // ---------------------------------------------------------------------------------------------

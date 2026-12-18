@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { skipDisclaimer } from './disclaimer';
 
 test('the page loads without console errors', async ({ page }) => {
   const errors: string[] = [];
@@ -7,6 +8,7 @@ test('the page loads without console errors', async ({ page }) => {
   });
   page.on('pageerror', (err) => errors.push(err.message));
 
+  await skipDisclaimer(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Winter Driving' })).toBeVisible();
   await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');

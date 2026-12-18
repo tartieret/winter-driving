@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { skipDisclaimer } from './disclaimer';
 
 /**
  * The mountain highway (#44) in the `?scene` development view: it renders without console errors,
@@ -60,6 +61,7 @@ test('free drive on the mountain highway: leaving the road resets the car to a s
   });
   page.on('pageerror', (err) => errors.push(err.message));
   await page.setViewportSize({ width: 1280, height: 800 });
+  await skipDisclaimer(page);
   await page.goto('/');
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', /^(home|no-webgl)$/);

@@ -27,6 +27,17 @@ the checks under `Unreleased`, then rename that heading to the release version.
   whether a driver reaches it in ordinary practice. Why: the tests check the geometry, the starts
   and that a scripted driver can lap it; they cannot judge what the area looks like, whether a
   driver can find their way, or how often the infield gap is met.
+
+- **Disclaimer, desktop-only notice and clear my data (#32, R35).** In a fresh browser profile,
+  open the site: the disclaimer should show first; open each of its three links and check each
+  lands on the intended official page (ICBC winter driving, DriveBC, ICBC driving schools) and that
+  none is broken or redirected elsewhere. Press "I understand", reload: home shows directly, and
+  "About and safety" opens the disclaimer again. On a real phone and on a tablet (iOS and Android)
+  the desktop-only notice should show; on a touch-screen laptop it should not. In Settings, clear
+  my data after a drive, then check in the browser's developer tools (Application tab) that no
+  `winter-driving:` key and no `winter-driving` database remain. Why: the tests emulate a phone in
+  Chromium and cannot follow external links or judge real devices.
+
 - **HUD readable during a slide (#33, R33).** On `/`, free drive on packed snow, at 1280x800 and
   at 1920x1080 on a laptop screen: drive at 50 km/h, then steer hard into a bend and lift off or
   brake so the car slides, with ESC on and then off (once a drill allows it). Without pausing,

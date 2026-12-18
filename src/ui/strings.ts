@@ -69,8 +69,9 @@ export const STRINGS = {
     drills: 'Drills',
     freeDrive: 'Free drive',
     settings: 'Settings',
+    about: 'About and safety',
     notYet:
-      'Not in yet: coaching, scores, sound and reverse. A gamepad works if one is connected (left stick, triggers).',
+      'Not in yet: coaching messages, replays, scores, sound and reverse. A gamepad works if one is connected (left stick, triggers).',
   },
 
   drills: {
@@ -145,6 +146,64 @@ export const STRINGS = {
     sessionOnly:
       'This browser does not keep data for this site: your settings last until you close the page.',
     saveFailed: 'Your settings could not be saved; they last until you close the page.',
+  },
+
+  /**
+   * The disclaimer (spec 1 and 13, Product Rule 6; issue #32, owner review R35): shown on first
+   * launch, then from the home screen's "About and safety". Links go to official pages only, as
+   * plain links (W9: the app itself requests nothing from another origin).
+   */
+  about: {
+    title: 'About this simulator',
+    paragraphs: [
+      'Winter Driving is a free practice aid. It is not driving instruction, and it is not a test or a certification of any kind.',
+      'A screen and a keyboard cannot reproduce the feel of a real car sliding on snow. Use the simulator to rehearse what to look for and what to do with your hands and feet, then learn it for real with a qualified instructor.',
+      'Before a winter trip, check the road conditions and get your car ready for winter.',
+    ],
+    linksTitle: 'Where to learn more',
+    /** Official pages only (each checked when added: docs/owner-review.md, R35). */
+    links: [
+      {
+        label: 'ICBC: winter driving',
+        href: 'https://www.icbc.com/road-safety/safety-and-road-conditions/winter-driving',
+        note: 'How to prepare yourself and your car, from the Insurance Corporation of British Columbia.',
+      },
+      {
+        label: 'DriveBC',
+        href: 'https://www.drivebc.ca/',
+        note: 'Road conditions, closures and highway cameras across British Columbia.',
+      },
+      {
+        label: 'ICBC: choosing your driving school',
+        href: 'https://icbc.com/driver-licensing/driver-training/Choosing-your-driving-school',
+        note: 'Find a licensed driving school, and ask it about a winter or skid-control course.',
+      },
+    ],
+    newTab: '(opens in a new tab)',
+    acknowledge: 'I understand',
+  },
+
+  /** Shown instead of the app on phones and tablets (spec 1, "Platforms"; owner review R35). */
+  desktopOnly: {
+    title: 'Desktop only, for now',
+    text: 'Winter Driving needs a keyboard or a gamepad and a larger screen. It does not support phones and tablets yet: open it on a desktop or laptop computer.',
+    continueAnyway: 'Continue anyway',
+    continueHelp: 'Only if this device has a keyboard or a gamepad connected.',
+  },
+
+  /** Clearing what the app stored (spec 13, W9), in Settings. */
+  myData: {
+    title: 'Your data',
+    help: 'Settings, best scores and replays stay in this browser only. Clearing them cannot be undone.',
+    clear: 'Clear my data',
+    confirm: 'This removes your settings, scores and replays from this browser. Clear them?',
+    confirmYes: 'Yes, clear my data',
+    confirmNo: 'Cancel',
+    cleared: 'Your data was cleared. The disclaimer shows again on your next visit.',
+    blocked:
+      'Your data was cleared here. Replays are removed once the simulator is closed in your other tabs.',
+    failed:
+      "Your data could not be fully cleared. Try again, or clear this site's data in your browser settings.",
   },
 
   pause: {
