@@ -12,10 +12,14 @@
  *   at its stop line from 50 km/h, stop in 27 to 33 m on the snow lane (V2), and the snow distance
  *   is 2 to 3.5 times the dry one.
  * - **Hill, V10 and V12** (spec 11; concept drill 4): from drill 4's start, in the middle of the
- *   8 % climb, the car settles at the pitch it has on the validation grade, moves off uphill with
- *   gentle throttle (0.3) and TCS on, and holds still with the brake at 0.5.
+ *   8 % climb, the car braked at 0.5 settles at the pitch it has on the validation grade, moves off
+ *   uphill with gentle throttle (0.3) and TCS on, and holds still with the brake at 0.5 for 60 s
+ *   (V12: drift under 1 cm, speed under 1 mm/s, every step).
  * - **Curve, V6 to V9 circle** (spec 11): at drill 6's speed on the first arc, the car needs the
- *   lateral acceleration and the steering it needs on the validation circle at the same speed.
+ *   lateral acceleration and the steering it needs on the validation circle at the same speed; at
+ *   drill 5's start speed (75 km/h, 0.44 g needed, above V6's 0.40 g ceiling) held on the first
+ *   curve, the front axle saturates (first, V7), so drill 5 produces understeer with any
+ *   calibration that passes V6.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -199,12 +203,10 @@ describe('training area: the hill behaves as the validation grade (V10, V12)', (
   const start = TRAINING_STARTS.drill4;
 
   it('settles the car at the pitch it has on the 8 % validation grade', async () => {
-    const onArea = await driveScenario({
-      scenario: guarded(start),
-      input: timeline([], AIDS_ON),
-      duration: 0,
-    });
-    const onGrade = runManoeuvre({ world: grade('packedSnow'), input: timeline([]), duration: 0 });
+    // Both braked at 0.5 for 2 s, so the body has settled on its springs before the comparison.
+    const brake = () => timeline([{ at: 0, set: { brake: 0.5 } }], AIDS_ON);
+    const onArea = await driveScenario({ scenario: guarded(start), input: brake(), duration: 2 });
+    const onGrade = runManoeuvre({ world: grade('packedSnow'), input: brake(), duration: 2 });
     expect(Math.abs(onArea.vehicle.state.pitch - onGrade.vehicle.state.pitch)).toBeLessThan(1e-3);
     expect(Math.abs(onArea.vehicle.state.pitch)).toBeGreaterThan(0.07);
   });
@@ -222,21 +224,46 @@ describe('training area: the hill behaves as the validation grade (V10, V12)', (
     expect(run.vehicle.state.velocity.x).toBeGreaterThan(1);
   });
 
-  it('holds still with the brake at 0.5 (V12)', async () => {
-    const positions: Vec3[] = [];
-    const run = await driveScenario({
-      scenario: guarded(start),
-      input: timeline([{ at: 0, set: { brake: 0.5 } }], AIDS_ON),
-      duration: 10,
-      onStep: (state) => {
-        if (state.step === 1) positions.push({ ...state.position });
-      },
-    });
-    const a = positions[0] as Vec3;
-    const b = run.vehicle.state.position;
-    expect(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)).toBeLessThan(0.01);
+  it('holds still with the brake at 0.5 for 60 s: drift under 1 cm, speed under 1 mm/s throughout (V12)', async () => {
+    // As V12 (tests/validation/standstill.test.ts): settled with the brake held, every 1 ms step.
+    const held = await holdOnHill(0.5, 60);
+    expect(held.endReason).toBeNull();
+    expect(held.steps).toBe(60_000);
+    expect(held.maxDisplacement).toBeLessThan(0.01);
+    expect(held.maxSpeed).toBeLessThan(0.001);
+  }, 120_000);
+
+  it('V12 companion: from the worker placement (brakes released at start), drifts under 1 cm', async () => {
+    // The worker settles the car with the brakes released (src/worker/placement.ts), so it creeps
+    // for the few milliseconds the brake pressure takes to build, then holds.
+    const held = await holdOnHill(undefined, 10);
+    expect(held.endReason).toBeNull();
+    expect(held.maxDisplacement).toBeLessThan(0.01);
   });
 });
+
+/** Drill 4's start, brake 0.5 held for `duration` s: largest drift, m, and speed, m/s. */
+async function holdOnHill(startBrake: number | undefined, duration: number) {
+  let first: Vec3 | undefined;
+  let maxDisplacement = 0;
+  let maxSpeed = 0;
+  const run = await driveScenario({
+    scenario: guarded(TRAINING_STARTS.drill4),
+    input: timeline([{ at: 0, set: { brake: 0.5 } }], AIDS_ON),
+    duration,
+    ...(startBrake === undefined ? {} : { startBrake }),
+    onStep: (state) => {
+      first ??= { ...state.position };
+      const p = state.position;
+      maxDisplacement = Math.max(
+        maxDisplacement,
+        Math.hypot(p.x - first.x, p.y - first.y, p.z - first.z),
+      );
+      maxSpeed = Math.max(maxSpeed, state.speed);
+    },
+  });
+  return { ...run, maxDisplacement, maxSpeed };
+}
 
 describe('training area: the curve behaves as the validation circle (V6 to V9)', () => {
   it('needs the same lateral acceleration and steering at drill 6 speed as the 100 m circle', async () => {
@@ -285,5 +312,31 @@ describe('training area: the curve behaves as the validation circle (V6 to V9)',
     expect(areaALat / GRAVITY).toBeGreaterThan(0.2);
     expect(Math.abs(areaALat / circleALat - 1)).toBeLessThan(0.02);
     expect(Math.abs(areaWheel / circleWheel - 1)).toBeLessThan(0.05);
+  });
+
+  it('saturates the front axle first at drill 5 start speed held on the first curve (V6, V7)', async () => {
+    // 75 km/h needs 0.44 g on the 100 m arc, above V6's 0.40 g ceiling on snow: with any
+    // calibration that passes V6, the front cannot hold the curve at that speed (V7: front first).
+    const start = TRAINING_STARTS.drill5;
+    const speed = start.speed;
+    expect(speed ** 2 / TRAINING_CURVE_RADIUS / GRAVITY).toBeGreaterThan(0.4);
+    const path = new RoadPath(geometry, 0);
+    let front: number | undefined;
+    let rear: number | undefined;
+    let t = 0;
+    await driveScenario({
+      scenario: trainingAreaScenario(start),
+      input: pathDriver({ path, base: timeline([], start.aids), speed: () => speed }),
+      duration: 20,
+      onStep: (state) => {
+        t += 0.001;
+        if (path.station < S.curve1Start || path.station > S.curve1ArcEnd) return;
+        if (front === undefined && state.frontFrictionUse >= 0.99) front = t;
+        if (rear === undefined && state.rearFrictionUse >= 0.99) rear = t;
+      },
+      until: () => path.station > S.curve1ArcEnd || front !== undefined,
+    });
+    expect(front).toBeDefined();
+    if (rear !== undefined) expect(front as number).toBeLessThan(rear);
   });
 });

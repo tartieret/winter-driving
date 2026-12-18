@@ -312,11 +312,12 @@ export const TRAINING_STARTS = {
     true,
   ),
   /**
-   * Drill 5: 70 km/h on the centreline, 60 m before the first curve: above what packed snow holds
-   * on a 100 m radius (V6: 0.30 to 0.40 g, 62 to 72 km/h), so the front slides if the driver keeps
-   * the speed.
+   * Drill 5: 75 km/h on the centreline, 60 m before the first curve. The 100 m arc needs 0.44 g at
+   * that speed, above V6's upper bound for packed snow (0.30 to 0.40 g, 62 to 71 km/h on 100 m), so
+   * the front slides if the driver keeps the speed, with any calibration that passes V6
+   * (tests/validation/trainingArea.test.ts checks the front axle saturates).
    */
-  drill5: startOn(TRAINING_STATIONS.curve1Start - 60, 0, 70, ALL_AIDS, false),
+  drill5: startOn(TRAINING_STATIONS.curve1Start - 60, 0, 75, ALL_AIDS, false),
   /** Drill 6: 55 km/h (about V8's 0.25 g on the curve), same place, ESC off. */
   drill6: startOn(
     TRAINING_STATIONS.curve1Start - 60,

@@ -11,7 +11,12 @@
 
 import { wrapAngle } from '../../../src/physics/frames';
 import type { DriverInput, Vec3, VehicleState } from '../../../src/physics/types';
-import { stepVehicle, VEHICLE_STEP, type Vehicle } from '../../../src/physics/vehicle';
+import {
+  settleVehicle,
+  stepVehicle,
+  VEHICLE_STEP,
+  type Vehicle,
+} from '../../../src/physics/vehicle';
 import { SEDAN } from '../../../src/physics/vehicles/sedan';
 import { sampleRoad, stationAt, type RoadGeometry } from '../../../src/scenarios/geometry';
 import type { Scenario } from '../../../src/scenarios/types';
@@ -86,6 +91,11 @@ export interface ScenarioDriveOptions {
   until?: (state: Readonly<VehicleState>) => boolean;
   /** Called after every step with the new state. */
   onStep?: (state: Readonly<VehicleState>) => void;
+  /**
+   * Brake pedal the car is settled with, 0..1, as `runManoeuvre`'s `startBrake` (spec 11 V12: the
+   * hold then starts from the first step). Default: the worker's placement, brakes released.
+   */
+  startBrake?: number;
 }
 
 export interface ScenarioDriveResult {
@@ -114,6 +124,9 @@ export async function driveScenario(options: ScenarioDriveOptions): Promise<Scen
       world.ground,
       createDriverAids(),
     );
+    if (options.startBrake !== undefined) {
+      settleVehicle(vehicle, world.ground, { brake: options.startBrake });
+    }
     world.collisions.reset(vehicle);
     const monitor = new ScenarioRunMonitor(scenario, {
       geometries: world.geometries,
