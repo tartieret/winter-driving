@@ -42,7 +42,8 @@
  *   `brakeReleased` or less) during the skid; a brake not in use was not applied.
  * - `steerTowardIntendedPath` (rear skids): the driver steered against the nose's swing (look and
  *   steer where you want to go), or held a counter-steer from before onset through a skid that
- *   recovered, without turning the wheel toward the swing during it, and the first steering move was not toward the swing.
+ *   recovered, without turning the wheel toward the swing during it, and the first steering move
+ *   was not toward the swing.
  *   Taking back a counter-steer as the car straightens (the slide no longer growing, the wheel
  *   still turned against the swing or straight) is not a move toward the swing (owner-review
  *   R44). Steering the wrong way first, then right, earns `correctedCredit`. A skid that recovered

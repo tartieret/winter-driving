@@ -594,6 +594,55 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
   });
 });
 
+describe('a slide that grows again after a correct reaction (R44)', () => {
+  /**
+   * `rearSkidLeft` to -8° at 1.5 s, easing to -5° by 1.8 s, then growing again to `regrow`° by
+   * 2.2 s (tail out right throughout: a skid to the left, direction +1).
+   */
+  const slideAt = (t: number, regrow: number): number => {
+    if (t < 1.5) return rearSkidLeft(t).slip ?? 0;
+    if (t < 1.8) return -(8 - ((t - 1.5) / 0.3) * 3) * DEG;
+    if (t < 2.2) return -(5 + ((t - 1.8) / 0.4) * (regrow - 5)) * DEG;
+    return -regrow * DEG;
+  };
+  /** Counter-steer at 1.5 s, steering into the swing at 2.0 s, counter-steer again at 2.3 s. */
+  const steerAt = (t: number): number => (t < 1.5 ? 0.1 : t < 2.0 ? -0.05 : t < 2.3 ? 0.3 : -0.2);
+  const run = (regrow: number) =>
+    ofKind(
+      events(2.6, (t) => ({ ...rearSkidLeft(t), slip: slideAt(t, regrow), steer: steerAt(t) })),
+      'reaction',
+    );
+
+  it('opens a new reaction window: the next move is judged, then the first correct one', () => {
+    const reactions = run(9);
+    expect(reactions.map((r) => [r.first, r.correct])).toEqual([
+      [true, true],
+      [false, false],
+      [false, true],
+    ]);
+    // Steering into the swing at 2.0 s, then counter-steering at 2.3 s; all one skid.
+    expect(reactions[1]?.step).toBe(2001);
+    expect(reactions[2]?.step).toBe(2301);
+    expect(new Set(reactions.map((r) => r.skid))).toEqual(new Set([0]));
+  });
+
+  it('does not reopen for growth within 1°, so the steering after it is not judged again', () => {
+    expect(run(5.9).map((r) => [r.first, r.correct])).toEqual([[true, true]]);
+  });
+
+  it('does not reopen for a slide that swings across: that is an overcorrection', () => {
+    // From -5° the tail swings out the other way, to +6° by 2.2 s (a fishtail, a new skid).
+    const found = events(2.6, (t) => ({
+      ...rearSkidLeft(t),
+      slip: slideAt(t, -6),
+      steer: steerAt(t),
+    }));
+    const first = ofKind(found, 'reaction').filter((r) => r.skid === 0);
+    expect(first.map((r) => [r.first, r.correct])).toEqual([[true, true]]);
+    expect(ofKind(found, 'overcorrection')).toHaveLength(1);
+  });
+});
+
 describe('pumping (spec 8.2)', () => {
   /**
    * Braking from 0.2 s with ABS active whenever the pedal is down; `pattern` gives the pedal as a

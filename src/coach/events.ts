@@ -50,8 +50,15 @@
  *   - After a wrong first reaction the detector keeps looking for the first correct one (spec
  *     8.4: "skid onset to first correct input"), with the baselines taken again the same way but
  *     with no time limit: the rest of the wrong motion is measured from where it stops or
- *     reverses (it would only be wrong again). A skid has at most two reaction events: the first
- *     (`first: true`) and, if that was wrong, the first correct one (`first: false`).
+ *     reverses (it would only be wrong again). A skid has at most two reaction events per window:
+ *     the first (`first: true` in the skid's first window) and, if that was wrong, the first
+ *     correct one (`first: false`).
+ *   - After a correct reaction in a rear skid, a slide that grows again on the same side by more
+ *     than `regrowthBodySlipAngle` past its lowest value since that reaction opens a new reaction
+ *     window (Manitoba Public Insurance, skid control: repeat until control returns; owner-review
+ *     R44): baselines are taken again with a fresh `reactionGrace`, and the window's first
+ *     reaction (`first: false`), right or wrong, is reported, then the first correct one if it was
+ *     wrong.
  * - **Recovery:** body slip angle back under `recoveryBodySlipAngle` and both axles under
  *   `recoveryFrictionUse`. Ends the skid.
  * - **Overcorrection:** a skid onset in the direction opposite to the previous skid, within
@@ -124,6 +131,11 @@ export interface CoachEventThresholds {
   reactionGrace: number;
   /** Speed under which no skid starts and no pumping counts, m/s. */
   minSpeed: number;
+  /**
+   * Growth of a rear skid's body slip angle, on the skid's side, past its lowest value since a
+   * correct reaction, that opens a new reaction window, rad (owner-review R44).
+   */
+  regrowthBodySlipAngle: number;
 }
 
 /**
@@ -165,6 +177,10 @@ export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   // 0.7 s (Green 2000); see owner-review R23.
   reactionGrace: 0.7,
   minSpeed: 3,
+  // A slide that grows again by about 1 degree after a correct reaction is not under control yet:
+  // the driver must react again (Manitoba Public Insurance, skid control: repeat until control
+  // returns; owner-review R44).
+  regrowthBodySlipAngle: degreesToRadians(1),
 };
 
 /** Which axle lost grip first. */
@@ -206,7 +222,8 @@ export interface ReactionEvent extends EventBase {
   reactionTime: number;
   /**
    * True for the first input change of the skid; false for the first correct change after a wrong
-   * first one (spec 8.4: "skid onset to first correct input").
+   * one (spec 8.4: "skid onset to first correct input"), and for the first change in a reaction
+   * window that a growing slide opened again (see the module doc).
    */
   first: boolean;
   /** Every channel past its threshold at this step, against its baseline (see the module doc). */
@@ -276,8 +293,9 @@ export type ReactionRule = (context: ReactionContext) => boolean;
  * - rear-wheel skid: steering toward the nose's swing is wrong; steering against it (toward
  *   where the car is going) is right. Taking back a counter-steer as the car straightens is not
  *   steering into the skid: a move toward the swing while the slip is no longer growing
- *   (`slipGrowing` false, over the last `SLIP_TREND_SNAPSHOTS` snapshots) that leaves the wheel still turned against the swing, or straight
- *   (`steer` on the far side of zero from the swing), is right (Manitoba Public Insurance, skid
+ *   (`slipGrowing` false, over the last `SLIP_TREND_SNAPSHOTS` snapshots) that leaves the wheel
+ *   still turned against the swing, or straight (`steer` on the far side of zero from the
+ *   swing), is right (Manitoba Public Insurance, skid
  *   control: as the vehicle straightens out, straighten the front wheels; owner-review R44). Zero
  *   is the straight-ahead wheel, so on a curve a driver who eases the curve's own steering while
  *   the nose swings out of the curve counts as straightening too;
@@ -359,8 +377,15 @@ interface ActiveSkid {
   graceEnd: number;
   /** A first reaction was reported. */
   reacted: boolean;
-  /** A correct reaction was reported: nothing more to look for. */
+  /** A correct reaction was reported: nothing more to look for unless the slide grows again. */
   done: boolean;
+  /**
+   * Lowest body slip angle on the skid's side since the last correct reaction, rad, >= 0 (a rear
+   * skid's regrowth check, see the module doc).
+   */
+  settledSlip: number;
+  /** A window opened again by a growing slide has not reported its first reaction yet. */
+  reopened: boolean;
   peakBodySlipAngle: number;
 }
 
@@ -485,6 +510,7 @@ export class CoachEventDetector {
         });
         return;
       }
+      if (active.done && active.type === 'rear') this.checkRegrowth(active, s, time);
       if (
         slip < t.recoveryBodySlipAngle &&
         s.frontFrictionUse < t.recoveryFrictionUse &&
@@ -511,6 +537,23 @@ export class CoachEventDetector {
         ? { previousSkid: r.index, sinceRecovery: time - r.time }
         : null;
     this.startSkid(s, onset.type, onset.direction, found, over);
+  }
+
+  /**
+   * After a correct reaction in a rear skid, opens a new reaction window when the slide grows
+   * again on the skid's side by more than `regrowthBodySlipAngle` (see the module doc).
+   */
+  private checkRegrowth(a: ActiveSkid, s: Readonly<VehicleState>, time: number): void {
+    // Body slip on the skid's side: tail out to the right (beta < 0) for a skid to the left.
+    const sideSlip = Math.max(0, -a.direction * s.bodySlipAngle);
+    if (sideSlip > a.settledSlip + this.t.regrowthBodySlipAngle) {
+      a.done = false;
+      a.reopened = true;
+      a.baselines = this.baselinesAt(time);
+      a.graceEnd = time + this.t.reactionGrace;
+      return;
+    }
+    a.settledSlip = Math.min(a.settledSlip, sideSlip);
   }
 
   /** The skid this snapshot starts, if any (rear first: the tail going is the larger danger). */
@@ -589,6 +632,8 @@ export class CoachEventDetector {
       graceEnd: time + this.t.reactionGrace,
       reacted: false,
       done: false,
+      settledSlip: 0,
+      reopened: false,
       peakBodySlipAngle: Math.abs(s.bodySlipAngle),
     };
     this.recovered = null;
@@ -635,15 +680,21 @@ export class CoachEventDetector {
       slipGrowing: slipStillGrowing(this.recentSlips),
     });
     const first = !a.reacted;
+    const opensWindow = a.reopened;
     a.reacted = true;
-    if (correct) a.done = true;
+    a.reopened = false;
+    if (correct) {
+      a.done = true;
+      const slip = this.recentSlips[this.recentSlips.length - 1] ?? 0;
+      a.settledSlip = Math.max(0, -a.direction * slip);
+    }
     // After a wrong move, look for the first correct one, from baselines taken again now. The
     // channel that just moved counts as moving, so the rest of a wrong ramp is not reported.
     else {
       a.baselines = this.baselinesAt(time);
       a.graceEnd = Infinity;
     }
-    if (!first && !correct) return;
+    if (!first && !correct && !opensWindow) return;
     found.push({
       kind: 'reaction',
       time,
