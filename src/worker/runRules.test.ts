@@ -155,12 +155,40 @@ describe('ScenarioRunMonitor: end conditions', () => {
 
   it('counts a line once while the car settles on it, again after it went back 1 m', () => {
     const m = monitorFor(straightScenario([]));
-    const stations = [49.999, 50.0005, 49.9995, 50.0005, 49.9995, 50.001, 48.9, 49.5, 50.2];
+    const stations = [49.999, 50.0005, 49.9995, 50.0005, 49.9995, 50.001, 49.5, 48.9, 49.5, 50.2];
     stations.forEach((station, k) => m.check(stateAt(k + 1, station, -1.75, 0.01)));
     expect(m.takeEvents()).toEqual([
       { kind: 'markerCrossed', time: 2 * VEHICLE_STEP, value: 0 },
-      { kind: 'markerCrossed', time: 9 * VEHICLE_STEP, value: 0 },
+      { kind: 'markerCrossed', time: 10 * VEHICLE_STEP, value: 0 },
     ]);
+  });
+
+  it('does not re-arm a line on a jump of the nearest road point', () => {
+    const m = monitorFor(straightScenario([]));
+    const stations = [49.99, 50.01, 48.5, 49.5, 50.2];
+    stations.forEach((station, k) => m.check(stateAt(k + 1, station, -1.75)));
+    expect(m.takeEvents()).toEqual([{ kind: 'markerCrossed', time: 2 * VEHICLE_STEP, value: 0 }]);
+  });
+
+  it('counts a marker exactly at the start station on the first step away from it', () => {
+    const scenario = straightScenario([
+      { kind: 'crossedLine', marker: 'line', outcome: 'completed' },
+    ]);
+    const m = new ScenarioRunMonitor(scenario, {
+      geometries: scenario.roads.map(buildRoadGeometry),
+      vehicle: SEDAN,
+      start: stateAt(0, 50, -1.75),
+    });
+    expect(m.check(stateAt(1, 50.01, -1.75))).toBe('crossedLine');
+  });
+
+  it('leftRoad: waits while the car is lost on a road, then searches the whole road', () => {
+    const m = monitorFor(straightScenario([{ kind: 'leftRoad', outcome: 'failed' }]));
+    expect(m.check(stateAt(1, 20, -1.75))).toBeNull();
+    // 30 m further in one step (not a real move): the local search loses the car, and the run
+    // goes on until the whole road is searched again, 20 steps after the first search.
+    for (let k = 2; k < 21; k++) expect(m.check(stateAt(k, 50, -10))).toBeNull();
+    expect(m.check(stateAt(21, 50, -10))).toBe('leftRoad');
   });
 
   it('reports marker crossings even when no end condition names the marker', () => {

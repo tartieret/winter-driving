@@ -1204,7 +1204,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     past a road's end. A wheel is its centre seen from above (the car's wheelbase, load share and
     tracks), placed in the road frame at the centre of gravity: off by under 12 cm on the tightest
     curve the format allows (10 m radius), about 1 cm on a 100 m curve. A car across the edge with
-    one wheel still on the paving is still on the road.
+    one wheel still on the paving is still on the road. Where the nearest road point jumps (the car
+    far from the road, inside a hairpin), the rule waits up to 20 ms for a search of the whole road
+    rather than end the run on a guess.
   - **Collision:** the body starts touching any object (a cone as well as a stopped car or a rail,
     R22): the run ends on that step.
   - **Run events** (posted, and recorded in the replay): each marker crossing, each object hit, and
@@ -1229,7 +1231,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   every rule only reads the state the physics produced (Product Rule 1), and runs in about 1 µs
   per step, well inside the 0.1 ms step budget.
 - **Where:** `src/worker/runRules.ts` (`ScenarioRunMonitor`, `TRACK_SEARCH_RADIUS`,
-  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`), `src/scenarios/run.ts` (`RUN_END_REASONS`,
+  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`, `FULL_SEARCH_INTERVAL`), `src/scenarios/run.ts` (`RUN_END_REASONS`,
   `RUN_EVENT`, `OUTCOME_WITHOUT_CONDITION`, `runResult`), `src/scenarios/drills.ts`,
   `src/worker/loop.ts`.
 - **To reverse:** set `OUTCOME_WITHOUT_CONDITION` to `'completed'` for the time limit; change a

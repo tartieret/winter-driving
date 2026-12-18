@@ -22,7 +22,8 @@
  * monitor follows the same trajectory as one without it, step for step).
  *
  * Where the car is: the centre of gravity is located on each road once per step (`stationAt`, with
- * last step's station as a hint, so the search stays local). The wheel contact points (the wheel
+ * last step's station as a hint, so the search stays local; a whole-road search at most every
+ * `FULL_SEARCH_INTERVAL` steps when the car is lost). The wheel contact points (the wheel
  * centres in plan, from the wheelbase, load share and tracks) are placed in that road frame by
  * their offset from the centre of gravity, a flat approximation that is off by d^2/(2R) laterally
  * (under 0.12 m for the 1.5 m from the centre of gravity to a wheel on the tightest 10 m radius,
@@ -38,6 +39,7 @@ import {
   stationAt,
   type CentrelineSample,
   type RoadGeometry,
+  type RoadLocation,
 } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
 import type { EndCondition, Marker, Scenario } from '../scenarios/types';
@@ -65,6 +67,12 @@ export const TRACK_SEARCH_RADIUS = 10;
  * centreline point moved elsewhere (the car is far from the road, near a circle's centre).
  */
 export const MAX_CROSSING_JUMP = 1;
+
+/**
+ * Fewest steps between two searches of a whole road while the car is lost on it (20 ms: 1.2 m at
+ * 60 m/s), so a long road is not scanned every step while the car is far from it.
+ */
+export const FULL_SEARCH_INTERVAL = 20;
 
 /**
  * How far back behind a marker the centre of gravity must go before crossing it again counts, m.
@@ -99,7 +107,7 @@ class RoadTrack {
   readonly sample: CentrelineSample;
   /**
    * Station of the point, extended past the ends: below 0 before the start, above the length past
-   * the end. NaN before the first `locate`.
+   * the end. NaN before the first `locate`, and while the car is lost (see `locate`).
    */
   station = Number.NaN;
   /** Offset from the centreline, m, + left. */
@@ -108,29 +116,45 @@ class RoadTrack {
   previousStation = Number.NaN;
   /** `offset` of the step before. */
   previousOffset = 0;
+  /** Calls to `locate` since the last search of the whole road. */
+  private sinceFullSearch = FULL_SEARCH_INTERVAL;
 
   constructor(geometry: RoadGeometry) {
     this.geometry = geometry;
     this.sample = sampleRoad(geometry, 0);
   }
 
+  /**
+   * Locates the point: near last step's station when the nearest centreline point is still there.
+   * Otherwise (the first call, or the car far enough from the road for the nearest point to jump)
+   * the whole road is searched, at most once every `FULL_SEARCH_INTERVAL` calls; in between the car
+   * is lost on this road (`station` NaN): no crossing, and `leftRoad` waits.
+   */
   locate(x: number, z: number): void {
     this.previousStation = this.station;
     this.previousOffset = this.offset;
+    this.sinceFullSearch += 1;
     const length = this.geometry.length;
     const point = { x, z };
-    const hint = Number.isFinite(this.station)
-      ? Math.min(Math.max(this.station, 0), length)
-      : undefined;
-    let location = stationAt(this.geometry, point, hint, TRACK_SEARCH_RADIUS);
-    // At the edge of the search window the nearest point may lie beyond it: search the whole road.
-    if (
-      hint !== undefined &&
-      Math.abs(location.station - hint) > TRACK_SEARCH_RADIUS - 1 &&
-      location.station > 0 &&
-      location.station < length
-    ) {
+    let location: RoadLocation | null = null;
+    if (Number.isFinite(this.station)) {
+      const hint = Math.min(Math.max(this.station, 0), length);
+      const local = stationAt(this.geometry, point, hint, TRACK_SEARCH_RADIUS);
+      // At the edge of the search window the nearest point may lie beyond it.
+      const atWindowEdge =
+        Math.abs(local.station - hint) > TRACK_SEARCH_RADIUS - 1 &&
+        local.station > 0 &&
+        local.station < length;
+      if (!atWindowEdge) location = local;
+    }
+    if (location === null && this.sinceFullSearch >= FULL_SEARCH_INTERVAL) {
       location = stationAt(this.geometry, point);
+      this.sinceFullSearch = 0;
+    }
+    if (location === null) {
+      this.station = Number.NaN;
+      this.offset = 0;
+      return;
     }
     const s = sampleRoad(this.geometry, location.station, this.sample);
     const dx = x - s.position.x;
@@ -163,6 +187,8 @@ export class ScenarioRunMonitor {
   private events: ReplayEvent[] = [];
   /** Objects the body started touching since the last check. */
   private hits = 0;
+  /** True until the first `check`: the step from the placed start state. */
+  private firstCheck = true;
 
   constructor(scenario: Readonly<Scenario>, context: RunRulesContext) {
     this.scenario = scenario;
@@ -212,6 +238,7 @@ export class ScenarioRunMonitor {
   /** The end reason (`RunEndReason`), or null while the run goes on. */
   check(state: Readonly<VehicleState>): string | null {
     const crossed = this.checksMarkers || this.checksRoad ? this.locate(state) : null;
+    this.firstCheck = false;
     const hits = this.hits;
     this.hits = 0;
     const conditions = this.scenario.run.endConditions;
@@ -261,13 +288,19 @@ export class ScenarioRunMonitor {
       track.locate(state.position.x, state.position.z);
       const from = track.previousStation;
       const to = track.station;
+      const fromStart = this.firstCheck;
+      // Only a continuous move along the road counts, forward to cross and back to re-arm.
+      if (!Number.isFinite(from) || !Number.isFinite(to) || Math.abs(to - from) > MAX_CROSSING_JUMP)
+        continue;
       for (const entry of track.markers) {
         if (to < entry.marker.station - MARKER_REARM_DISTANCE) entry.armed = true;
       }
-      if (!Number.isFinite(from) || to <= from || to - from > MAX_CROSSING_JUMP) continue;
+      if (to <= from) continue;
       for (const entry of track.markers) {
         const { marker, index } = entry;
-        if (!entry.armed || !(from < marker.station && marker.station <= to)) continue;
+        // A marker exactly at the start counts on the first step away from it.
+        const after = fromStart ? from <= marker.station : from < marker.station;
+        if (!entry.armed || !after || marker.station > to) continue;
         // Offset where the path meets the line, linear between the two steps.
         const f = (marker.station - from) / (to - from);
         const offset = track.previousOffset + (track.offset - track.previousOffset) * f;
@@ -285,6 +318,9 @@ export class ScenarioRunMonitor {
     const sinCar = Math.sin(state.heading);
     const cosCar = Math.cos(state.heading);
     for (const track of this.tracks) {
+      // Lost on this road for a few steps (see `RoadTrack.locate`): not known to be off it, so the
+      // run does not end on a guess; the next whole-road search settles it.
+      if (!Number.isFinite(track.station)) return true;
       const s = track.sample;
       const half = s.width / 2;
       const sinRoad = Math.sin(s.heading);
