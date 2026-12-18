@@ -2483,7 +2483,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     full screen at 1920x1080: the `/?perf` readout shows at least 59 fps and a mean main-thread
     time per frame under 12 ms on the straight at the start, on the bridge and in the shaded curve;
     the low-frame-rate and "running slow" warnings never show; in a 10 s DevTools performance
-    recording, no main-thread frame goes over 16.7 ms more than occasionally and the physics
+    recording, no main-thread frame goes over 12 ms more than occasionally and the physics
     worker's busy time is under 10 % of the recording (1 s of busy time per 10 s). The steps are in
     `docs/release-qa.md` (issue #53 entry).
   - **The `/?perf` readout:** the app's driving view shows, only with `perf` in the URL, the frame
@@ -2515,6 +2515,13 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   headers) in #56.
 - **Needed:** the owner creates the Netlify site and links it to this repository, with
   `release/web` as the production branch (W14; in progress on 2026-12-17).
+
+### B3. Frame rate on the reference laptop
+
+**Status:** Blocked, waits for the owner · **Date:** 2026-12-18 · **Issue:** #146
+
+- **Needed:** a laptop of the R50 class to run the release QA performance steps. The download
+  and physics budgets of #53 are measured and pass; 60 fps and 12 ms need a real GPU.
 
 ### B2. Release QA and closed beta
 
