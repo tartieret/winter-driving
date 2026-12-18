@@ -23,6 +23,12 @@
  * A run with no skid scores reaction time, overcorrection and the skid technique checks in full:
  * the driver prevented the skid, which is the first thing the official technique asks.
  *
+ * A drill may cap the total of a failed run (`ScoreOptions.failedTotalCap`), when its set-up lets a
+ * failed run collect most of the other components for free; `ScoreBreakdown.failedTotalCap` says
+ * when the cap lowered the total. No drill sets one yet: drill 3 tried it and dropped it, since
+ * every rule that spared a correct technique that fails narrowly also caught one (owner-review
+ * R40).
+ *
  * ## Technique checks (owner-review R2)
  *
  * Skid checks, per skid of the kind the check is about (full marks when there is none):
@@ -54,7 +60,9 @@
  * Action checks (zero when the driver never did the action the drill teaches):
  *
  * - `progressiveBraking`: share of the braking time with no wheel locked (slip ratio at or below
- *   -`wheelLockSlip`).
+ *   -`wheelLockSlip`) and, when the drill sets `thresholdBrakingUse` above 0 (threshold braking,
+ *   drill 3), the front axle's friction use at or over it: the brake uses most of the front tires'
+ *   grip without locking them.
  * - `gentleThrottle`: share of the time on the throttle with no wheel spinning (slip ratio at or
  *   above `wheelSpinSlip`) and TCS not acting: TCS acting means the pedal asked the tires for more
  *   than they had, so a floored pedal does not earn full marks because TCS hid the spin (issue
@@ -137,6 +145,12 @@ export interface ScoringCalibration {
   quickRecovery: number;
   /** A wheel with a slip ratio at or below minus this is locked. */
   wheelLockSlip: number;
+  /**
+   * Front axle friction use (`VehicleState.frontFrictionUse`) at or over which braking counts as
+   * at the threshold for `progressiveBraking`, 0..1. 0 (the default): any braking with no wheel
+   * locked counts. Drill 3 sets it (owner-review R40) to reward a pedal near the tires' peak.
+   */
+  thresholdBrakingUse: number;
   /** A wheel with a slip ratio at or above this is spinning (spec 11, V10: 0.3). */
   wheelSpinSlip: number;
   /** Brake pedal at or over which the brake is pressed firmly (press and hold). */
@@ -190,8 +204,9 @@ export const SCORING_CALIBRATION: Readonly<ScoringCalibration> = {
   reactionFull: 0.75,
   reactionZero: 2.5,
   quickRecovery: 0.75,
-  // Well past the peak of the slip curve on every surface (0.1 to 0.2): the wheel is sliding.
+  // Well past the peak of the slip curve on every surface (0.1 to about 0.3): the wheel is sliding.
   wheelLockSlip: 0.5,
+  thresholdBrakingUse: 0,
   wheelSpinSlip: 0.3,
   firmBrake: 0.8,
   // About 26° of steering wheel on the sedan (full lock ±525°).
@@ -245,8 +260,16 @@ export interface ScoreComponent {
 
 /** What the post-run screen shows (spec 8.4). */
 export interface ScoreBreakdown {
-  /** 0..100, the sum of the components' points, unrounded. */
+  /**
+   * 0..100, the sum of the components' points, unrounded; for a failed run, at most the drill's
+   * `failedTotalCap` when it gives one.
+   */
   total: number;
+  /**
+   * The cap that lowered this run's total, with the total before it, for the post-run screen to
+   * say so; null when no cap lowered the total.
+   */
+  failedTotalCap: { cap: number; uncappedTotal: number } | null;
   components: ScoreComponent[];
   techniqueChecks: TechniqueCheckResult[];
   /** Per skid: its kind and the time to the first correct input (null: none came). */
@@ -298,6 +321,12 @@ export interface ScoreOptions {
    * default.
    */
   obstacleZone?: Readonly<StationRange>;
+  /**
+   * Highest total a failed run can score, 0..100; none by default, and no drill sets one yet. For
+   * a drill where a failed run would otherwise outscore a completed one (proposed for drill 7,
+   * owner-review R40 and the drill 7 entry).
+   */
+  failedTotalCap?: number;
   /** Overrides of the default calibration. */
   calibration?: Partial<ScoringCalibration>;
   /** The coach events of the run; found from the record with `coach` when omitted. */
@@ -699,10 +728,12 @@ function shareGood(
 
 function progressiveBraking(run: Run): number | null {
   const { c, t } = run;
+  // Keep both tests together: a locked tire on packed snow (flat curve past the peak) still reads a
+  // friction use near 1, so the friction use alone would count a locked wheel as at the threshold.
   return shareGood(
     run,
     (s) => s.input.brake > t.brakeReleased && s.speed >= t.minSpeed,
-    (s) => anyWheel(s, (k) => k <= -c.wheelLockSlip),
+    (s) => anyWheel(s, (k) => k <= -c.wheelLockSlip) || s.frontFrictionUse < c.thresholdBrakingUse,
   );
 }
 
@@ -1093,8 +1124,15 @@ export function scoreRun(
     const fraction = clamp01(fractions[id]);
     return { id, weight: weights[id], fraction, points: fraction * weights[id] };
   });
+  const sum = components.reduce((total, x) => total + x.points, 0);
+  const cap = options.failedTotalCap;
+  if (cap !== undefined && !(cap >= 0 && cap <= 100)) {
+    throw new RangeError(`Failed run total cap ${cap}`);
+  }
+  const capped = outcome === 'failed' && cap !== undefined && sum > cap;
   return {
-    total: components.reduce((sum, x) => sum + x.points, 0),
+    total: capped ? cap : sum,
+    failedTotalCap: capped ? { cap, uncappedTotal: sum } : null,
     components,
     techniqueChecks: checks,
     skids: run.skids.map((s, i) => ({
