@@ -34,6 +34,7 @@ import {
 } from '../scenarios/geometry';
 import { buildTerrainMesh, valueNoise, type TerrainMesh } from '../scenarios/terrain';
 import type { Scenario } from '../scenarios/types';
+import { createScenarioObjects, type ScenarioObjects } from './objects';
 import { SCENE_COLOURS } from './scene';
 
 /**
@@ -204,12 +205,16 @@ export interface ScenarioWorld {
   group: Group;
   roads: RoadSurfaceMesh[];
   terrain: TerrainMesh;
+  /** The objects (cones, stopped cars, guard rails) and visible markers (./objects.ts). */
+  objects: ScenarioObjects;
   /** Lowest terrain or road height, m. */
   minY: number;
   dispose(): void;
 }
 
-/** Builds the road and terrain meshes of a scenario. The scenario must be validated. */
+/**
+ * Builds the road, terrain, object and marker meshes of a scenario. The scenario must be validated.
+ */
 export function createScenarioWorld(
   scenario: Scenario,
   options: RoadMeshOptions = {},
@@ -247,10 +252,14 @@ export function createScenarioWorld(
   group.add(terrainMesh);
   for (let k = 1; k < terrain.positions.length; k += 3)
     minY = Math.min(minY, terrain.positions[k] as number);
+  const objects = createScenarioObjects(scenario, geometries);
+  disposables.push(objects);
+  group.add(objects.group);
   return {
     group,
     roads,
     terrain,
+    objects,
     minY,
     dispose() {
       for (const d of disposables) d.dispose();

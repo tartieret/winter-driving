@@ -16,6 +16,15 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Training area (#36, R31).** On the default page, choose "Training area" and drive one lap
+  with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the dry
+  strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad (the
+  road texture is stretched across it, so the lane markings and wheel tracks look wide); that the
+  curves and the hill feel drivable at moderate speed; that a cone you hit disappears and comes
+  back after R; and that the loop's seam near the start is smooth. Why: the tests check the
+  geometry, the starts and that a scripted driver can lap it; they cannot judge what the area
+  looks like or whether a driver can find their way.
+
 - **Run score feels fair (#46, R30).** Once the drills and the post-run screen show the score,
   run each drill three ways with the keyboard and with a gamepad: calmly with the correct
   technique, with a panic reaction (brake hard, steer into the skid, saw at the wheel), and

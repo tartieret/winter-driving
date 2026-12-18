@@ -1281,6 +1281,57 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
   measure's function in `src/coach/score.ts`; the tests state the expected ranking.
 
+### R31. Training area: one closed loop, the drills' start positions, cones and how objects look
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #36 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Layout: one closed loop, 1.73 km, driven counter-clockwise.** Entry (20 m), the pad (200 m
+    long, 40 m wide), the lane-change lane (300 m, two 3.7 m lanes), a 180° curve (30 m clothoid,
+    100 m radius arc, 30 m clothoid, 12 m wide), the hill (80 m flat, 100 m at +8 %, 60 m flat top,
+    100 m at -8 %, 180 m flat, 10 m wide), and a second identical curve back to the start. Every
+    part connects to the next, so free drive never meets the end of a road, and the terrain
+    reaches 60 m past the edges as run-off.
+  - **Geometry matches the validation worlds** where the drills run: the arcs are a 100 m radius on
+    level ground (V6 to V9), the middle 80 m of the climb is exactly 8 % (V10, V12), the pad and
+    lane are level and straight. Widths, grades and banks blend over 20 m around each join, so the
+    drills start clear of the joins.
+  - **Dry strip:** the right quarter of the pad (10 m wide, 180 m long), dry asphalt; everything
+    else is packed snow (spec 6.2). Its sides fall on the road mesh's strip lines, so the dry
+    surface the car feels is exactly the strip drawn.
+  - **Start positions (data, `TRAINING_STARTS`):** drill 1 at 50 km/h on the dry strip and on the
+    snow lane beside it, 60 m before their stop lines (V3); drills 2 and 3 at 50 km/h in the right
+    lane, 70 m before the braking line, ABS on and off (V2, V4, V5); drill 4 at rest in the right
+    lane in the middle of the climb, aids on and switchable (V10); drill 5 at 70 km/h, 60 m before
+    the first curve (above the 62 to 72 km/h the snow holds on 100 m, V6); drills 6 and 7 at 55
+    km/h (about V8's 0.25 g), ESC off. Free drive starts at rest at the entry, aids switchable.
+    Each drill issue (#37 to #43) may change its own start, as data.
+  - **Cones and lines:** cones at the ends of the drill 1 stop lines; a cone gate at the lane's
+    braking line and a row of three cones closing the right lane 35 m after it (the drill 2 and 3
+    obstacle; V2's stop from 50 km/h takes 27 to 33 m, so braking alone barely stops short and
+    steering around is the way out); five cones on the inside edge of the first arc, every 45°, as
+    points to look toward. Painted lines at the stop lines, the braking line and the top of the
+    climb; the other lines (curve entry and exit, foot of the climb, lane clear) are invisible.
+  - **Objects are now drawn** (they were colliders only): orange cones, a grey stopped car,
+    galvanised rails, white painted lines, at the collider's pose and size. A cone the car hits
+    disappears until the run is reset (R22).
+  - **For drill authors (R29):** a line is crossed by a car sliding tail first too;
+    `markerRoadHeading` gives the road's heading at a line for a heading check.
+- **Alternatives:** four separate roads side by side (the spec format allows it, but the joins
+  overlap two road meshes and leave road ends with nothing past them); one wide pad holding the
+  circle, lane and grade (the 8 % grade cannot sit on a level pad); a stopped car as the drill 2
+  obstacle (left to #38: it ends the run the same way, but a cone row is what a skid-control course
+  uses).
+- **Why:** the drills reuse exactly the geometry their validation targets were checked on
+  (`tests/validation/trainingArea.test.ts` drives each part and compares it with the validation
+  worlds), and a connected loop makes the area usable for free practice too.
+- **Where:** `src/scenarios/trainingArea.ts`, `src/render/objects.ts`, `src/app/preview.ts` (the
+  "Training area" choice), tests in `src/scenarios/trainingArea.test.ts`,
+  `tests/validation/trainingArea.test.ts`, `src/render/objects.test.ts`.
+- **To reverse:** change the constants in `src/scenarios/trainingArea.ts`; the tests check the
+  radius, grade, starts and that the car can lap it.
+
 ## Blocked
 
 ### B1. Hosting for the public site

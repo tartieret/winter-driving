@@ -30,8 +30,9 @@ describe('road and terrain meshes', () => {
   it('builds the tiny scenario world without a DOM', () => {
     const world = createScenarioWorld(tinyScenario);
     const names = world.group.children.map((c) => c.name);
-    expect(names).toEqual(['road-main', 'terrain']);
-    for (const child of world.group.children) expect(child).toBeInstanceOf(Mesh);
+    expect(names).toEqual(['road-main', 'terrain', 'objects']);
+    for (const child of world.group.children.slice(0, 2)) expect(child).toBeInstanceOf(Mesh);
+    expect(world.objects.objects).toHaveLength(tinyScenario.objects.length);
     expect(Number.isFinite(world.minY)).toBe(true);
     world.dispose();
   });

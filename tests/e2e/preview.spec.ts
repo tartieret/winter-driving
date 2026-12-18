@@ -25,7 +25,7 @@ async function speedKmh(page: Page): Promise<number> {
   return Number(await page.locator('[data-testid="speed"]').textContent());
 }
 
-async function startAndAccelerate(page: Page): Promise<void> {
+async function startAndAccelerate(page: Page, place?: RegExp): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   const app = page.locator('#app');
@@ -36,6 +36,7 @@ async function startAndAccelerate(page: Page): Promise<void> {
   );
   await expect(page.getByRole('heading', { name: 'Winter Driving' })).toBeVisible();
   await expect(page.getByText('Unvalidated preview')).toBeVisible();
+  if (place) await page.getByRole('radio', { name: place }).check();
   const start = page.getByRole('button', { name: 'Start' });
   await expect(start).toBeEnabled({ timeout: 20_000 });
   await start.click();
@@ -62,6 +63,21 @@ test('the default page drives: Start, hold the throttle 2 s, the speed rises', a
   await page.keyboard.press('Escape');
   await expect(app).toHaveAttribute('data-preview', 'menu');
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the training area loads and drives (issue #36)', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = collectErrors(page);
+  await startAndAccelerate(page, /Training area/);
+  await expect.poll(() => speedKmh(page)).toBeGreaterThan(5);
+  await page.keyboard.up('ArrowUp');
+  // Esc and Start again reload the area; the test loop still loads after it.
+  await page.keyboard.press('Escape');
+  await page.getByRole('radio', { name: /Test loop/ }).check();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page.locator('#app')).toHaveAttribute('data-preview', 'driving');
+  await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 10_000 });
   expect(errors).toEqual([]);
 });
 
@@ -95,5 +111,16 @@ test.describe('screenshot', () => {
     await page.screenshot({ path: path ?? '' });
     await page.keyboard.up('ArrowLeft');
     await page.keyboard.up('ArrowUp');
+  });
+
+  test('of the training area (TRAINING_SCREENSHOT=path)', async ({ page }) => {
+    const path = process.env.TRAINING_SCREENSHOT;
+    test.skip(!path, 'set TRAINING_SCREENSHOT to take it');
+    test.setTimeout(60_000);
+    await startAndAccelerate(page, /Training area/);
+    await page.keyboard.up('ArrowUp');
+    await page.keyboard.press('c');
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path ?? '' });
   });
 });

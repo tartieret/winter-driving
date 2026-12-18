@@ -38,6 +38,9 @@ import {
   type MainToWorkerMessage,
   type WorkerToMainMessage,
 } from '../worker/protocol';
+import { RUN_EVENT } from '../scenarios/run';
+import { trainingAreaScenario } from '../scenarios/trainingArea';
+import type { Scenario } from '../scenarios/types';
 import { PreviewHud } from './previewHud';
 import {
   PREVIEW_SURFACE_LABELS,
@@ -47,6 +50,19 @@ import {
 } from './previewScenario';
 
 type PreviewPhase = 'menu' | 'driving' | 'ended' | 'error' | 'no-webgl';
+
+/** Where the preview drives: the test loop, or the training area of the drills (#36). */
+const PREVIEW_PLACES = ['loop', 'trainingArea'] as const;
+type PreviewPlace = (typeof PREVIEW_PLACES)[number];
+const PREVIEW_PLACE_LABELS: Readonly<Record<PreviewPlace, string>> = {
+  loop: 'Test loop',
+  trainingArea: 'Training area (packed snow, a dry strip on the pad)',
+};
+
+/** The scenario of a place and surface (the training area has its own surfaces). */
+function scenarioFor(place: PreviewPlace, surface: PreviewSurface): Scenario {
+  return place === 'trainingArea' ? trainingAreaScenario() : previewScenario(surface);
+}
 
 const KEY_LIST: readonly [string, string][] = [
   ['Up arrow or W', 'accelerate'],
@@ -75,6 +91,7 @@ function buildOverlay(): {
   start: HTMLButtonElement;
   status: HTMLElement;
   surface: () => PreviewSurface;
+  place: () => PreviewPlace;
 } {
   const root = el('section', 'preview-overlay');
   root.setAttribute('aria-labelledby', 'preview-title');
@@ -91,8 +108,22 @@ function buildOverlay(): {
     'This is a practice aid, not driving instruction or certification. A screen cannot reproduce the feel of a real slide: take a skid-control course.',
   );
 
+  const places = el('fieldset', 'preview-surfaces');
+  places.append(el('legend', undefined, 'Where'));
+  const placeRadios = PREVIEW_PLACES.map((place, i) => {
+    const label = el('label');
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'place';
+    radio.value = place;
+    radio.checked = i === 0;
+    label.append(radio, ` ${PREVIEW_PLACE_LABELS[place]}`);
+    places.append(label);
+    return radio;
+  });
+
   const fieldset = el('fieldset', 'preview-surfaces');
-  fieldset.append(el('legend', undefined, 'Road surface'));
+  fieldset.append(el('legend', undefined, 'Road surface (test loop)'));
   const radios = PREVIEW_SURFACES.map((surface, i) => {
     const label = el('label');
     const radio = el('input');
@@ -120,10 +151,12 @@ function buildOverlay(): {
     'ABS, traction control and stability control are on (lights on the HUD). Not in yet: drills, coaching, sound and reverse. A gamepad works if one is connected (left stick, triggers).',
   );
 
-  root.append(title, preview, disclaimer, fieldset, start, status, keys, notes);
+  root.append(title, preview, disclaimer, places, fieldset, start, status, keys, notes);
   const surface = (): PreviewSurface =>
     (radios.find((r) => r.checked)?.value as PreviewSurface | undefined) ?? 'packedSnow';
-  return { root, start, status, surface };
+  const place = (): PreviewPlace =>
+    (placeRadios.find((r) => r.checked)?.value as PreviewPlace | undefined) ?? 'loop';
+  return { root, start, status, surface, place };
 }
 
 export function startPreview(host: HTMLElement): void {
@@ -181,18 +214,18 @@ export function startPreview(host: HTMLElement): void {
   showCamera();
 
   let world: ScenarioWorld | null = null;
-  let worldSurface: PreviewSurface | null = null;
-  const showWorld = (surface: PreviewSurface): void => {
-    if (worldSurface === surface) return;
+  let worldScenarioId: string | null = null;
+  const showWorld = (scenario: Scenario): void => {
+    if (worldScenarioId === scenario.id) return;
     if (world) {
       winter.scene.remove(world.group);
       world.dispose();
     }
-    world = createScenarioWorld(previewScenario(surface));
+    world = createScenarioWorld(scenario);
     winter.scene.add(world.group);
     // The placeholder ground stays as a far snowfield, just under the lowest terrain.
     winter.ground.position.y = world.minY - 0.5;
-    worldSurface = surface;
+    worldScenarioId = scenario.id;
   };
 
   const resize = (): void => {
@@ -238,18 +271,15 @@ export function startPreview(host: HTMLElement): void {
     rig.snap();
     controller.reset();
     hud.setRunningSlow(false);
+    // Knocked-away cones come back with a new run (owner-review R22).
+    world?.objects.restore();
     return runId;
   };
 
   const startDriving = (): void => {
-    const surface = overlay.surface();
-    showWorld(surface);
-    send({
-      type: 'loadScenario',
-      v: PROTOCOL_VERSION,
-      scenario: previewScenario(surface),
-      runId: newRun(),
-    });
+    const scenario = scenarioFor(overlay.place(), overlay.surface());
+    showWorld(scenario);
+    send({ type: 'loadScenario', v: PROTOCOL_VERSION, scenario, runId: newRun() });
     // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header).
     send({ type: 'start', v: PROTOCOL_VERSION });
     paused = false;
@@ -317,11 +347,17 @@ export function startPreview(host: HTMLElement): void {
           'This drive reached the 10 minute recording limit. Press R to drive again.';
         setPhase('ended');
         return;
+      case 'runEvent':
+        // A cone the car hit leaves the world until the run is reset (owner-review R22).
+        if (message.runId === runId && message.kind === RUN_EVENT.collision) {
+          world?.objects.knockAway(message.value ?? -1);
+        }
+        return;
       case 'error':
         fail(`${message.code}: ${message.message}`);
         return;
       default:
-        // runEvent and replay: not used by the preview.
+        // replay: not used by the preview.
         return;
     }
   };
