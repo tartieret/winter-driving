@@ -16,6 +16,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
+  browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
+  the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the
+  disclaimer, drill 2 to the post-run screen with a score, the physics worker rate). Then open the
+  production build (`npm run build && npm run preview`) in desktop Firefox and Safari, run one
+  drill to the post-run screen, and check the browser console shows no error. Why: CI runs the
+  smoke tests on Chromium only; Firefox and WebKit, and real Safari, were not run by the change.
+
 - **Reference input traces (issue #51, R48).** On `/`, Drills, at 1280x800: run drills 1 to 7
   once each, press Replay, and check that the dashed reference lines (steering, throttle, brake)
   are readable under your own inputs and do not hide them, that the legend shows "reference

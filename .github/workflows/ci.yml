@@ -52,6 +52,12 @@ jobs:
         if: steps.pkg.outputs.present == 'true'
         run: npm ci
 
+      # Known vulnerabilities in what ships to the browser (the runtime dependencies), high or
+      # critical only, so a low advisory in a build tool does not block a merge (#55).
+      - name: Audit runtime dependencies
+        if: steps.pkg.outputs.present == 'true'
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Lint
         if: steps.pkg.outputs.present == 'true'
         run: npm run lint
@@ -67,3 +73,30 @@ jobs:
       - name: Build
         if: steps.pkg.outputs.present == 'true'
         run: npm run build
+
+  smoke:
+    # Browser smoke tests (issue #52, docs/spec.md section 12): the production build served by
+    # vite preview, on Chromium with software WebGL. The @smoke subset only: the timing and frame
+    # cost tests of the full e2e suite are for a quiet machine, not a shared runner.
+    name: Browser smoke tests (Chromium)
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Smoke tests
+        run: npm run test:smoke

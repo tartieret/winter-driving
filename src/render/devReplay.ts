@@ -103,7 +103,9 @@ export function startDevReplay(host: HTMLElement, search: string): void {
   const params = new URLSearchParams(search);
   const secondsParam = Number(params.get('seconds') ?? Number.NaN);
   const seconds =
-    Number.isFinite(secondsParam) && secondsParam > 1 ? secondsParam : DEV_REPLAY_SECONDS;
+    Number.isFinite(secondsParam) && secondsParam > 1
+      ? Math.min(secondsParam, 600)
+      : DEV_REPLAY_SECONDS;
   const draw = params.get('render') !== 'off';
 
   const view = document.createElement('div');
