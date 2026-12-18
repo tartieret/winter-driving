@@ -234,10 +234,12 @@ export interface ReactionContext {
   inputAtOnset: Readonly<DriverInput>;
   changes: readonly InputChange[];
   /**
-   * The steering at the reaction, normalised (+ left). When given, the default rule can tell
-   * taking back a counter-steer from steering into a rear skid (see `classifyReaction`).
+   * The steering at the reaction, normalised (+ left). With `slipGrowing`, the default rule can
+   * tell taking back a counter-steer from steering into a rear skid (see `classifyReaction`).
    */
   steer?: number;
+  /** Whether |body slip angle| grew between the last two snapshots (the slide still growing). */
+  slipGrowing?: boolean;
 }
 
 /** Decides whether a reaction is correct (a drill may give its own, spec 8.4). */
@@ -251,12 +253,13 @@ export type ReactionRule = (context: ReactionContext) => boolean;
  *
  * - throttle or brake pressed harder: wrong in either skid;
  * - rear-wheel skid: steering toward the nose's swing is wrong; steering against it (toward
- *   where the car is going) is right. Taking back a counter-steer is not steering into the skid:
- *   a move toward the swing that leaves the wheel still turned against it, or straight (`steer`
- *   on the far side of zero from the swing), is right (Manitoba Public Insurance, skid control:
- *   as the vehicle straightens out, straighten the front wheels; owner-review R44). Zero is the
- *   straight-ahead wheel, so on a curve a driver who eases the curve's own steering while the
- *   nose swings out of the curve counts as straightening too;
+ *   where the car is going) is right. Taking back a counter-steer as the car straightens is not
+ *   steering into the skid: a move toward the swing while the slip is no longer growing
+ *   (`slipGrowing` false) that leaves the wheel still turned against the swing, or straight
+ *   (`steer` on the far side of zero from the swing), is right (Manitoba Public Insurance, skid
+ *   control: as the vehicle straightens out, straighten the front wheels; owner-review R44). Zero
+ *   is the straight-ahead wheel, so on a curve a driver who eases the curve's own steering while
+ *   the nose swings out of the curve counts as straightening too;
  * - front-wheel skid: adding lock in the direction of the turn is wrong; unwinding is right.
  *
  * Easing off a pedal is always right.
@@ -272,6 +275,7 @@ export function classifyReaction(context: ReactionContext): boolean {
     // A rear skid's counter-steer being taken back, the wheel not turned toward the swing.
     const unwinding =
       context.type === 'rear' &&
+      context.slipGrowing === false &&
       context.steer !== undefined &&
       context.direction * context.steer <= 0;
     if (!unwinding) return false;
@@ -373,6 +377,8 @@ export class CoachEventDetector {
     brake: { time: -Infinity, sign: 0 },
   };
   private previousSlip: number | null = null;
+  /** Whether |body slip angle| grew between the last two snapshots. */
+  private slipGrowing = false;
   private speed = 0;
   private skids = 0;
   private active: ActiveSkid | null = null;
@@ -429,6 +435,8 @@ export class CoachEventDetector {
     this.speed = state.speed;
     if (state.aids.abs.active) this.lastAbsTime = this.step * this.physicsStep;
     if (this.step > 0) this.checkSkid(state, found);
+    this.slipGrowing =
+      this.previousSlip !== null && Math.abs(state.bodySlipAngle) > Math.abs(this.previousSlip);
     this.previousSlip = state.bodySlipAngle;
     return this.emit(found);
   }
@@ -603,6 +611,7 @@ export class CoachEventDetector {
       inputAtOnset: a.inputAtOnset,
       changes,
       steer: now.steer,
+      slipGrowing: this.slipGrowing,
     });
     const first = !a.reacted;
     a.reacted = true;

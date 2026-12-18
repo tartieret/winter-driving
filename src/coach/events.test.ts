@@ -547,15 +547,22 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
       },
       changes: [{ channel: 'steer' as const, delta: 0.05 }],
     };
-    // Nose swinging left: unwinding a right-hand counter-steer, the wheel still right or straight.
-    expect(classifyReaction({ ...base, type: 'rear', steer: -0.05 })).toBe(true);
-    expect(classifyReaction({ ...base, type: 'rear', steer: 0 })).toBe(true);
+    const easing = { slipGrowing: false };
+    // Nose swinging left, the slide no longer growing: unwinding a right-hand counter-steer, the
+    // wheel still right or straight.
+    expect(classifyReaction({ ...base, ...easing, type: 'rear', steer: -0.05 })).toBe(true);
+    expect(classifyReaction({ ...base, ...easing, type: 'rear', steer: 0 })).toBe(true);
     // Past straight, toward the swing: steering into the skid.
-    expect(classifyReaction({ ...base, type: 'rear', steer: 0.01 })).toBe(false);
-    // Without the steering, every move toward the swing is wrong, as before.
+    expect(classifyReaction({ ...base, ...easing, type: 'rear', steer: 0.01 })).toBe(false);
+    // Letting go of the counter-steer while the slide still grows: wrong.
+    expect(classifyReaction({ ...base, slipGrowing: true, type: 'rear', steer: -0.05 })).toBe(
+      false,
+    );
+    // Without the steering or the slide's trend, every move toward the swing is wrong, as before.
     expect(classifyReaction({ ...base, type: 'rear' })).toBe(false);
+    expect(classifyReaction({ ...base, type: 'rear', steer: -0.05 })).toBe(false);
     // A front skid: more lock toward the turn is wrong wherever the wheel is.
-    expect(classifyReaction({ ...base, type: 'front', steer: -0.05 })).toBe(false);
+    expect(classifyReaction({ ...base, ...easing, type: 'front', steer: -0.05 })).toBe(false);
   });
 
   it('finds a counter-steer held at onset and taken back as the car straightens correct', () => {
@@ -569,6 +576,13 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
     const reaction = ofKind(found, 'reaction')[0];
     expect(reaction?.changes).toEqual([{ channel: 'steer', delta: expect.closeTo(0.1, 4) }]);
     expect(reaction).toMatchObject({ first: true, correct: true });
+    // The same move while the slip still grows (until 1.5 s) lets go too early: wrong.
+    const early = events(2, (t) => {
+      const frame = rearSkidLeft(t);
+      if (t < 1.2) return frame;
+      return { ...frame, steer: t < 1.4 ? -0.15 : -0.05 };
+    });
+    expect(ofKind(early, 'reaction')[0]).toMatchObject({ first: true, correct: false });
   });
 });
 
