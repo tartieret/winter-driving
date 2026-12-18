@@ -44,6 +44,19 @@ the checks under `Unreleased`, then rename that heading to the release version.
   feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
   visible on every surface and camera.
 
+- **Drill 1, feel the grip (#37, R38).** On `/`, open Drills and start "Feel the grip", with the
+  keyboard and with a gamepad. Keep about 50 km/h, brake at the painted line beside the cones and
+  hold the brake to a stop; after the notice, do the same on the snow lane. Check that the stop
+  line and its cones are easy to find at 50 km/h, that the snow lane is clearly the one beside the
+  dry strip, that the 1.5 s pause between the parts is long enough to read the notice and see
+  where the car stopped, that the snow stop feels clearly longer, and that the end notice shows the dry and snow stopping
+  distances side by side. Do one run braking gently (half pedal) on both parts: the snow distance is
+  then less than double the dry one (on dry the pedal limits the stop, on snow the grip), so check
+  that the notice still reads sensibly. Try R during the pause and
+  after the end: the drill starts again on the dry strip. Why: the tests check the distances, the
+  scores and that a scripted keyboard driver completes the drill, not whether a driver can see
+  where to brake or feels the difference.
+
 - **Drill 4, gentle start on a hill (#40, R41).** On `/`, Drills, start "Gentle start on a hill"
   with a gamepad, then the keyboard. Pull away gently with TCS on, then switch TCS off and floor
   it, then floor it with TCS on. Check that a gentle trigger pulls away without the TCS light;

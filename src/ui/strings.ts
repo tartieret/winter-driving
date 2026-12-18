@@ -340,6 +340,31 @@ export const STRINGS = {
     },
   },
 
+  /**
+   * A drill run's notices in the app shell (src/app/session.ts; owner-review R38). Plain
+   * statements of what happens, not coaching.
+   */
+  drillRun: {
+    /** Shown while a drill of several parts moves on to its next part, by that part's id. */
+    nextPart: {
+      // Drill 1 (src/scenarios/drill1FeelTheGrip.ts): the same stop on packed snow.
+      snow: 'Now the same stop on packed snow, from the same speed.',
+    } as Readonly<Record<string, string>>,
+    /** For a next part with no line of its own. */
+    nextPartOther: 'Next part of the drill.',
+    /** A part's name in the end notice's stopping distances, by part id. */
+    partName: {
+      dry: 'dry',
+      snow: 'packed snow',
+    } as Readonly<Record<string, string>>,
+    /**
+     * The stopping distances of a drill's parts side by side, before the drill-end notice
+     * (`drive.drillEnded`); drill 1: "Stopping distance: dry 12 m, packed snow 27 m."
+     */
+    stoppingDistances: (stops: readonly { name: string; metres: number }[]): string =>
+      `Stopping distance: ${stops.map((s) => `${s.name} ${Math.round(s.metres)} m`).join(', ')}.`,
+  },
+
   cameras: {
     driver: 'Driver',
     chase: 'Chase',
