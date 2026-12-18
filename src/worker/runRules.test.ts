@@ -163,6 +163,17 @@ describe('ScenarioRunMonitor: end conditions', () => {
     ]);
   });
 
+  it('crossedLine: a line at the very end of the road, crossed off the paving', () => {
+    const scenario = straightScenario([
+      { kind: 'crossedLine', marker: 'line', outcome: 'completed' },
+    ]);
+    (scenario.markers[0] as { station: number }).station = 100;
+    const m = monitorFor(scenario);
+    // From the first search (step 1) the car drives on; the line is crossed between searches.
+    for (let k = 1; k <= 5; k++) expect(m.check(stateAt(k, 99.94 + 0.01 * k, -1.75))).toBeNull();
+    expect(m.check(stateAt(6, 100.01, -1.75))).toBe('crossedLine');
+  });
+
   it('does not re-arm a line on a jump of the nearest road point', () => {
     const m = monitorFor(straightScenario([]));
     const stations = [49.99, 50.01, 48.5, 49.5, 50.2];

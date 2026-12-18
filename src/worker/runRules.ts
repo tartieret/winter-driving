@@ -116,23 +116,31 @@ class RoadTrack {
   previousStation = Number.NaN;
   /** `offset` of the step before. */
   previousOffset = 0;
+  /**
+   * Whether `station` and `offset` are known to be against the nearest part of the road: on its
+   * paving, or from a search of the whole road (see `locate`).
+   */
+  settled = false;
   constructor(geometry: RoadGeometry) {
     this.geometry = geometry;
     this.sample = sampleRoad(geometry, 0);
   }
 
   /**
-   * Locates the point. Near last step's station first: that answer stands when the point is on the
-   * road's paving there. Otherwise (the first call, the nearest point beyond the search window, or
-   * the point off the paving, where another part of the road may be nearer: a switchback) the
-   * whole road is searched when `mayFullSearch`; when not, the car is lost on this road until the
-   * next search (`station` NaN): no crossing, and `leftRoad` waits.
+   * Locates the point. Near last step's station first: that answer is `settled` when the point is
+   * on the road's paving there. Otherwise (the first call, the nearest point beyond the search
+   * window, or the point off the paving, where another part of the road may be nearer: a
+   * switchback) the whole road is searched when `mayFullSearch`. When not, the local answer is
+   * kept for marker crossings but is not settled (`leftRoad` waits for the next search), and with
+   * no local answer the car is lost on this road (`station` NaN) until the next search.
    */
   locate(x: number, z: number, mayFullSearch: boolean): void {
     this.previousStation = this.station;
     this.previousOffset = this.offset;
+    this.settled = false;
     const length = this.geometry.length;
     const point = { x, z };
+    let placed = false;
     if (Number.isFinite(this.station)) {
       const hint = Math.min(Math.max(this.station, 0), length);
       const local = stationAt(this.geometry, point, hint, TRACK_SEARCH_RADIUS);
@@ -142,19 +150,21 @@ class RoadTrack {
         local.station < length;
       if (!atWindowEdge) {
         this.place(x, z, local.station);
-        const onPaving =
+        placed = true;
+        this.settled =
           this.station >= 0 &&
           this.station <= length &&
           Math.abs(this.offset) <= this.sample.width / 2;
-        if (onPaving) return;
+        if (this.settled) return;
       }
     }
     if (mayFullSearch) {
       this.place(x, z, stationAt(this.geometry, point).station);
-      return;
+      this.settled = true;
+    } else if (!placed) {
+      this.station = Number.NaN;
+      this.offset = 0;
     }
-    this.station = Number.NaN;
-    this.offset = 0;
   }
 
   /** Sets `station`, `offset` and `sample` from the nearest centreline station found. */
@@ -328,9 +338,9 @@ export class ScenarioRunMonitor {
     const sinCar = Math.sin(state.heading);
     const cosCar = Math.cos(state.heading);
     for (const track of this.tracks) {
-      // Lost on this road for a few steps (see `RoadTrack.locate`): not known to be off it, so the
-      // run does not end on a guess; the next whole-road search settles it.
-      if (!Number.isFinite(track.station)) return true;
+      // Not settled on this road (see `RoadTrack.locate`): not known to be off it, so the run does
+      // not end on a guess; the next whole-road search settles it.
+      if (!track.settled) return true;
       const s = track.sample;
       const half = s.width / 2;
       const sinRoad = Math.sin(s.heading);
