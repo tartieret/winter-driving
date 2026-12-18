@@ -30,6 +30,11 @@ export interface QualityPreset {
   carDetail: 'low' | 'full';
   /** A little snow lying on the car's roof and at the base of the windscreen. */
   carSnow: boolean;
+  /**
+   * Share of the roadside conifers drawn, 0..1 (./trees.ts): an even thinning of the same forest,
+   * so the trees drawn at low are a subset of those at medium.
+   */
+  treeDensity: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
@@ -41,6 +46,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     materialTier: 'basic',
     carDetail: 'low',
     carSnow: false,
+    treeDensity: 0.4,
   },
   medium: {
     shadows: true,
@@ -50,6 +56,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     materialTier: 'pbr',
     carDetail: 'full',
     carSnow: false,
+    treeDensity: 1,
   },
   high: {
     shadows: true,
@@ -59,6 +66,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     materialTier: 'pbr',
     carDetail: 'full',
     carSnow: true,
+    treeDensity: 1,
   },
 };
 
@@ -88,6 +96,7 @@ export interface RenderSettings {
   materialTier: MaterialTier;
   carDetail: 'low' | 'full';
   carSnow: boolean;
+  treeDensity: number;
 }
 
 /** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
@@ -114,5 +123,6 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     materialTier: preset.materialTier,
     carDetail: preset.carDetail,
     carSnow: preset.carSnow,
+    treeDensity: preset.treeDensity,
   };
 }

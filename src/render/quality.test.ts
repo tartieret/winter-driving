@@ -20,6 +20,7 @@ describe('quality presets', () => {
           'maxPixelRatio',
           'shadowMapSize',
           'shadows',
+          'treeDensity',
         ].sort(),
       );
     }
@@ -38,6 +39,15 @@ describe('quality presets', () => {
         QUALITY_PRESETS[id].carSnow,
       ]);
     }
+  });
+
+  it('draws fewer trees at low only (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.treeDensity).toBeGreaterThan(0);
+    expect(low.treeDensity).toBeLessThan(medium.treeDensity);
+    expect([medium.treeDensity, high.treeDensity]).toEqual([1, 1]);
+    for (const id of QUALITY_PRESET_IDS)
+      expect(renderSettingsFor(id, 1).treeDensity).toBe(QUALITY_PRESETS[id].treeDensity);
   });
 
   it('never lowers a setting from low to medium to high', () => {

@@ -75,7 +75,8 @@ export function startDevScene(host: HTMLElement, search: string): void {
   const scenario = params.get('scenario') === 'highway' ? mountainHighway : tinyScenario;
   host.dataset['scenario'] = scenario.id;
   const world = createScenarioWorld(scenario);
-  world.group.add(createScenarioTrees(scenario, world.terrain).group);
+  const trees = createScenarioTrees(scenario, world.terrain);
+  world.group.add(trees.group);
   winter.scene.add(world.group);
   // The placeholder ground stays as a far snowfield, just under the lowest terrain.
   winter.ground.position.y = world.minY - 0.5;
@@ -96,6 +97,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
   winter.scene.add(car.root, car.contactShadow);
 
   const settings = renderSettingsFor(preset, window.devicePixelRatio);
+  trees.setDensity(settings.treeDensity);
   applySceneSettings(winter, settings);
   applyRendererSettings(renderer, settings);
   car.setContactShadow(settings.contactShadow);

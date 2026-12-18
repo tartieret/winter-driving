@@ -2600,12 +2600,13 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 **PR:** (this PR)
 
 - **Decided:**
-  - **Quality presets** (spec 9) gain three explicit fields (`src/render/quality.ts`): the
+  - **Quality presets** (spec 9) gain four explicit fields (`src/render/quality.ts`): the
     material tier of the car and the roadside objects (`basic` at low: Lambert or a plain
     standard material, colour maps only; `pbr` at medium and high: standard and physical
     materials with generated maps), the car's mesh detail (fewer segments at low: about 5,500
-    triangles against 14,500), and a little snow on the car's roof and at the base of the
-    windscreen (high only). Shadows, draw distance and pixel ratio are unchanged.
+    triangles against 14,500), a little snow on the car's roof and at the base of the
+    windscreen (high only), and the share of the roadside trees drawn (40 % at low, evenly
+    thinned; all at medium and high). Shadows, draw distance and pixel ratio are unchanged.
   - **Car:** a generic modern sedan, no brand (W11), red paint with a clear coat at medium and
     high, dark tinted glass with body-coloured pillars, black trim (grille, intakes, wheel wells,
     mirror stalks), head lamps glowing as daytime running lights, tail lamps and a light bar that
@@ -2613,15 +2614,21 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     brake-light switch), 215/55 R17 tyres with a tread pattern, five double-spoke rims.
   - **Trees:** snow-laden conifers (three branch layers, snow on top, 7 to 17 m tall, varied tint)
     from 10 m beyond any road's paved edge out to the terrain's edge, thinner near the road and in
-    clusters, none in the creek under the bridge. Scenery only: no collider, no shadow.
+    clusters, none in the creek under the bridge. Scenery only: no collider, no shadow. Low draws
+    40 % of them, for margin on a weak laptop.
   - **Guard rails:** drawn as a galvanised W-beam (two ridges) on posts. Until now each rail's
     collider boxes were also drawn, as a grey wall that hid the beam and the posts; they are no
-    longer drawn (the collider is unchanged).
+    longer drawn (the collider is unchanged). The beam's face toward the road is the collider's
+    face, so a car stops against the steel it sees; behind the beam, the collider fills the space
+    the posts' blockouts would.
+  - **Start of a run:** after a new road loads or the quality preset changes, the run's clock
+    starts only once the new materials are compiled and drawn (`src/app/session.ts`). The screen
+    may hold still for a moment before the run starts, never while it goes.
   - **Cones:** orange with two white retroreflective collars on a black base plate.
   - **Bridge:** concrete with a mottled surface; the frozen creek has a soft sheen.
 - **Alternatives:** (1) a car model file (glTF) from an outside source (a download and a licence;
-  W11 chose code); (2) trees at every preset at a lower density on low (kept the same: they are
-  instanced and cheap, and the low preset's shorter draw distance already draws fewer); (3)
+  W11 chose code); (2) all trees at low too (they are instanced, but a weak laptop gains margin
+  from fewer), or a shorter tree draw distance at low (thinning keeps the forest's look); (3)
   tree shadows (the sun's shadow covers only the 24 m around the car, which no tree reaches);
   (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m).
 - **Why:** the owner asked for a clear step toward realism before the simulator is shared

@@ -3,7 +3,9 @@
  * drawn from the same pieces the Rapier world collides with (`objectShapes`,
  * src/worker/world/objects.ts), so the rail is where the car meets it. Each collider piece (at most
  * 2 m along the road, standing on the road's plane extended, R13) gets a beam along its top and a
- * post at its middle: posts about every 2 m, as on a real W-beam rail.
+ * post at its middle: posts about every 2 m, as on a real W-beam rail. The beam's face toward the
+ * road is the collider's face, so a car stops against the steel it sees; the beam is thinner than
+ * the collider, which stands behind it (as the post's blockout would).
  *
  * The guard rail's materials live in ./materials/guardRail.ts (spec 9: one module per object
  * type, #108). Look and feel: owner-review R32.
@@ -40,15 +42,20 @@ export function guardRailBoxes(
     const posts: BoxInstance[] = [];
     beamRuns.push(beams);
     postRuns.push(posts);
+    // The road lies to the rail's right when it stands left of the centreline (offset + left), and
+    // a piece's local +x is the road's right (heading ψ: right = (cos ψ, 0, -sin ψ), geometry.ts).
+    const towardRoad = object.offset >= 0 ? 1 : -1;
+    const shift = towardRoad * (GUARD_RAIL_SIZE.thickness / 2 - RAIL_BEAM.thickness / 2);
     for (const shape of objectShapes(object as GuardRailObject, geometry)) {
       if (shape.kind !== 'cuboid') continue;
       const up = rotateVec3(shape.rotation, { x: 0, y: 1, z: 0 });
+      const side = rotateVec3(shape.rotation, { x: 1, y: 0, z: 0 });
       const rise = GUARD_RAIL_SIZE.height / 2 - RAIL_BEAM.depth / 2;
       beams.push({
         centre: {
-          x: shape.position.x + up.x * rise,
-          y: shape.position.y + up.y * rise,
-          z: shape.position.z + up.z * rise,
+          x: shape.position.x + up.x * rise + side.x * shift,
+          y: shape.position.y + up.y * rise + side.y * shift,
+          z: shape.position.z + up.z * rise + side.z * shift,
         },
         size: { x: RAIL_BEAM.thickness, y: RAIL_BEAM.depth, z: 2 * shape.halfExtents.z },
         rotation: shape.rotation,

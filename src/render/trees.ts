@@ -11,7 +11,9 @@
  * carry snow, as per-vertex colours), instanced in square cells of `TREE_CELL` m so Three.js skips
  * the cells out of view. Each tree gets its own height, width, turn and tint. Trees cast no
  * shadow: the sun's shadow covers only the few metres around the car (src/render/scene.ts), which
- * trees never reach. Materials: ./materials/tree.ts.
+ * trees never reach. Materials: ./materials/tree.ts. `setDensity` draws an even share of them (the
+ * quality preset's `treeDensity`): each cell's trees are ordered by a fixed rank, and only the
+ * first instances are drawn, so a lower density is a subset and nothing is rebuilt.
  */
 
 import {
@@ -285,7 +287,7 @@ export function createTrees(
   scenario: Readonly<Scenario>,
   geometries: readonly RoadGeometry[],
   terrain: Readonly<TerrainMesh>,
-): { group: Group; count: number; dispose(): void } {
+): ScenarioTrees {
   const group = new Group();
   group.name = 'trees';
   const placements = treePlacements(scenario, geometries, terrain);
@@ -301,6 +303,7 @@ export function createTrees(
     if (!list) cells.set(key, (list = []));
     list.push(i);
   }
+  const meshes: { mesh: InstancedMesh; ranks: number[] }[] = [];
   const matrix = new Matrix4();
   const position = new Vector3();
   const rotation = new Quaternion();
@@ -309,7 +312,9 @@ export function createTrees(
   const tint = new Color();
   let cell = 0;
   for (const list of cells.values()) {
+    list.sort((a, b) => treeRank(a) - treeRank(b));
     const mesh = new InstancedMesh(geometry, material.pbr, list.length);
+    meshes.push({ mesh, ranks: list.map(treeRank) });
     useTieredMaterial(mesh, material);
     mesh.name = `trees-${cell++}`;
     list.forEach((tree, k) => {
@@ -339,6 +344,17 @@ export function createTrees(
   return {
     group,
     count,
+    setDensity(density: number): number {
+      let drawn = 0;
+      for (const { mesh, ranks } of meshes) {
+        let n = 0;
+        while (n < ranks.length && (ranks[n] as number) < density) n++;
+        mesh.count = n;
+        mesh.visible = n > 0;
+        drawn += n;
+      }
+      return drawn;
+    },
     dispose() {
       geometry.dispose();
       disposeTiered(material);
@@ -346,10 +362,28 @@ export function createTrees(
   };
 }
 
+/** A scenario's trees (`createTrees`). */
+export interface ScenarioTrees {
+  group: Group;
+  /** Trees placed. */
+  count: number;
+  /** Draws the share `density` (0..1) of the trees, evenly thinned; returns how many are drawn. */
+  setDensity(density: number): number;
+  dispose(): void;
+}
+
+/**
+ * A tree's fixed rank in [0, 1) for `setDensity`: the golden-ratio sequence over its index, so any
+ * share of the trees is spread evenly over the forest.
+ */
+export function treeRank(index: number): number {
+  return (index * 0.6180339887498949) % 1;
+}
+
 /** The trees of a scenario around its terrain mesh (`ScenarioWorld.terrain`, ./roadMesh.ts). */
 export function createScenarioTrees(
   scenario: Readonly<Scenario>,
   terrain: Readonly<TerrainMesh>,
-): { group: Group; count: number; dispose(): void } {
+): ScenarioTrees {
   return createTrees(scenario, scenario.roads.map(buildRoadGeometry), terrain);
 }

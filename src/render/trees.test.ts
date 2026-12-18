@@ -4,6 +4,7 @@ import { buildRoadGeometry, sampleRoad, stationAt } from '../scenarios/geometry'
 import { mountainHighway } from '../scenarios/highway';
 import { buildTerrainMesh } from '../scenarios/terrain';
 import { trainingAreaScenario } from '../scenarios/trainingArea';
+import { QUALITY_PRESETS } from './quality';
 import {
   coniferGeometry,
   createTrees,
@@ -99,6 +100,31 @@ describe('tree meshes', () => {
     // Cells, not one mesh per tree nor one for all.
     expect(trees.group.children.length).toBeGreaterThan(5);
     expect(trees.group.children.length).toBeLessThan(trees.count / 20);
+    trees.dispose();
+  });
+
+  it('thin evenly to the preset density, a subset of the full forest', () => {
+    const trees = createTrees(highway, highwayRoads, highwayTerrain);
+    const drawn = trees.setDensity(QUALITY_PRESETS.low.treeDensity);
+    expect(drawn / trees.count).toBeCloseTo(QUALITY_PRESETS.low.treeDensity, 1);
+    let total = 0;
+    for (const child of trees.group.children) {
+      const mesh = child as InstancedMesh;
+      total += mesh.visible ? mesh.count : 0;
+    }
+    expect(total).toBe(drawn);
+    // Every cell keeps about the same share: no part of the road loses all its trees.
+    const big = trees.group.children
+      .map((c) => c as InstancedMesh)
+      .filter((m) => m.instanceMatrix.count >= 50);
+    expect(big.length).toBeGreaterThan(0);
+    for (const m of big) {
+      expect(m.count / m.instanceMatrix.count).toBeGreaterThan(
+        QUALITY_PRESETS.low.treeDensity - 0.1,
+      );
+      expect(m.count / m.instanceMatrix.count).toBeLessThan(QUALITY_PRESETS.low.treeDensity + 0.1);
+    }
+    expect(trees.setDensity(1)).toBe(trees.count);
     trees.dispose();
   });
 });
