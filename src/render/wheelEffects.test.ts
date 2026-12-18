@@ -104,6 +104,17 @@ describe('wheel effects (#108)', () => {
     expect(effects.spray.count).toBe(0);
   });
 
+  it('leaves a gap, not a bridge, across a jump forward in time (a replay scrubbed ahead)', () => {
+    const effects = new WheelEffects(dims, centres, medium);
+    for (let k = 0; k <= 30; k++) effects.update(state(k / 60, 15));
+    const before = laid(effects);
+    effects.update(state(1.5, 15));
+    expect(laid(effects)).toBe(before);
+    effects.update(state(1.5 + 1 / 60, 15));
+    effects.update(state(1.5 + 2 / 60, 15));
+    expect(laid(effects)).toBe(before + 4);
+  });
+
   it('freezes while the state time stands still (a pause)', () => {
     const effects = new WheelEffects(dims, centres, medium);
     for (let k = 0; k <= 30; k++) effects.update(state(k / 60, 15, { slipRatio: 0.5 }));

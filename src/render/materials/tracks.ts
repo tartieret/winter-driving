@@ -29,7 +29,7 @@ import type { TieredMaterial } from './tier';
 /** Look of the pressed snow in a track (sRGB colour, roughness of the physically based material). */
 export const TRACK_LOOK = {
   /** Pressed snow: a cool grey a step darker than the packed snow road. */
-  colour: 0xc2ccd7,
+  colour: 0xb3bfcc,
   roughness: 0.38,
   /** Strength of the tread imprint's relief. */
   normalScale: 0.8,

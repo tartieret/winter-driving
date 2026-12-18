@@ -2810,7 +2810,8 @@ R40, R43 and R44
     it pushes aside, and the tread blocks smear into streaks. No tracks on dry asphalt or in the
     air. Tracks fade out over the last third of their length behind the car: 60 m at low, 150 m
     at medium, 300 m at high (`trackLength`, a new preset field), and are cleared when a run
-    restarts or a replay jumps. One draw call for all four wheels.
+    restarts or a replay goes back in time (a jump forward leaves a gap). One draw call for all
+    four wheels.
   - **Snow spray:** small soft white particles thrown from the wheels on packed snow, a little at
     speed and much more with slip (wheelspin, a locked wheel, a slide), tossed higher the faster
     the tyre slips, falling and fading within about a second. None at low, up to 240 at once at
@@ -2833,7 +2834,7 @@ R40, R43 and R44
   low too (a few hundred points are cheap, but low is kept for the weakest laptops); (4) moving
   the HUD panel instead of the mirror (the panel's place is shared by every view; the mirror is
   only in the driver view); (5) rebuilding the tracks from the recording after a replay scrub
-  (exact, but a larger change; the tracks start again from the scrubbed time instead).
+  (exact, but a larger change; the tracks start again from a point scrubbed back to).
 - **Why:** #108: what the wheels leave in the snow is what a driver sees of a skid in the mirror
   and in a replay, and it makes the road look driven on. Product Rule 1 holds: render only.
 - **Where:** `src/render/tireTracks.ts`, `src/render/snowSpray.ts`, `src/render/wheelEffects.ts`,

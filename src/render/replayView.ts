@@ -57,8 +57,6 @@ export class ReplayFramer {
       scene.objects.restore();
       for (const i of frame.hidden) scene.objects.knockAway(i);
     }
-    // A jump in the replay (a scrub, a part change) starts the tracks and the spray afresh.
-    if (frame.jumped) scene.car.effects.clear();
     scene.car.applyVehicleState(frame.state);
     scene.car.effects.update(frame.state);
     focusSunOn(scene.winter, frame.state.position);

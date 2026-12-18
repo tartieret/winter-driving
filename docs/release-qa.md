@@ -81,8 +81,8 @@ the checks under `Unreleased`, then rename that heading to the release version.
   float above the road, and do not show on the dry strip of drill 1. Drill 5 or 7, make the car
   slide: the sliding tyres' marks turn wider and smoother, and snow puffs from the wheels and
   falls within about a second, more the harder the tyres slip. Press R to restart: the tracks
-  are gone. Watch the replay and scrub it: the tracks start again from the scrubbed time
-  (expected). At low there is no spray and the tracks are shorter. (3) Driver camera at 1280x800
+  are gone. Watch the replay and scrub it: scrubbed back, the tracks start again from there;
+  scrubbed forward, they leave a gap (both expected); switching the camera keeps them. At low there is no spray and the tracks are shorter. (3) Driver camera at 1280x800
   and 1920x1080: the interior mirror sits under the grip and heading panel, not behind it, and
   right of the coaching text; step the field of view up to 90° with `]`: no gap shows between
   the dashboard, the pillars and the roof's edge, and no red paint shows under the dashboard.

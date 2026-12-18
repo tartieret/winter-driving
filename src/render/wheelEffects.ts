@@ -6,8 +6,8 @@
  * nothing here acts on the car.
  *
  * Time is the state's own (`VehicleState.time`): a paused run freezes the spray, a replay plays it
- * at the replay's pace, and a state earlier than the last one (a restart, a replay jump back)
- * clears the tracks and the spray. A gap of more than `EFFECTS_MAX_GAP_S`, or a contact point
+ * at the replay's pace, and a state earlier than the last one (a restart, a replay scrubbed back
+ * or started again, the next part of a drill) clears the tracks and the spray. A gap of more than `EFFECTS_MAX_GAP_S`, or a contact point
  * moving farther than the car could drive in the time (./tireTracks.ts, `maxTrackStep`), breaks
  * the tracks instead of joining them across the gap. A slow frame rate only makes the segments
  * longer.
@@ -46,8 +46,11 @@ export type WheelEffectsQuality = Pick<
   'trackLength' | 'sprayParticles' | 'materialTier'
 >;
 
-/** Gap in the state's time beyond which the tracks break rather than join, s. */
-export const EFFECTS_MAX_GAP_S = 2;
+/**
+ * Gap in the state's time beyond which the tracks break rather than join, s: a replay scrubbed
+ * forward, a stalled tab. Longer than a frame at any usable frame rate.
+ */
+export const EFFECTS_MAX_GAP_S = 0.5;
 
 /**
  * Snow thrown per wheel, particles: per metre of travel above `minSpeed` m/s, and per metre of

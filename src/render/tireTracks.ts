@@ -94,7 +94,7 @@ export function markWidth(tireWidth: number, slipAngle: number, smear: number): 
 /** Opacity of a track, 0..1: firmer under a heavier load, and stronger where the tyre slid. */
 export function markStrength(load: number, smear: number): number {
   const loadShare = Math.min(Math.max(load / NOMINAL_LOAD_N, 0), 2);
-  return Math.min(0.9, 0.5 + 0.15 * loadShare + 0.2 * smear);
+  return Math.min(0.9, 0.55 + 0.15 * loadShare + 0.2 * smear);
 }
 
 /** Segments each wheel keeps for tracks `length` m long. */
