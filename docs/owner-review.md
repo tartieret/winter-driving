@@ -2467,6 +2467,29 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   `DEFAULT_REPLAY_CAMERA`; the rows, colours and scale floors are at the top of
   `src/ui/telemetry.ts`; the texts are in `STRINGS.replay` and `STRINGS.telemetry`.
 
+### R49. Development views (`?scene`, `?worker`, `?replay`) stay in the production build
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #55 ·
+**PR:** (this PR)
+
+- **Decided:** the three development views stay reachable on the deployed site, by adding
+  `?scene`, `?worker` or `?replay` to its address. The security review (#55) noted them as a low
+  finding; it is accepted, not fixed. Each view only draws a test scene, a synthetic replay or the
+  physics worker's step rate from its own URL flags: it reads no stored data, sends nothing, and
+  shows nothing the default page does not already ship in its code.
+- **Alternatives:** (1) gate them behind `import.meta.env.DEV`, so a production build leaves them
+  out (the browser tests run against the production build through `vite preview`, and the release
+  QA opens `?worker` and `?scene` on a build, so both would lose them); (2) a separate test build
+  with the views and a release build without (two builds to keep in step, and the tests would no
+  longer check the build that ships).
+- **Why:** the tests and the manual checks should run on exactly what ships; the views are loaded
+  on demand, so the default page does not grow, and they open no new way in.
+- **Where:** `src/main.ts`, `tests/e2e/` (`smoke`, `highway`, `replay`, `worker`),
+  `playwright.config.ts` (`webServer` runs `vite preview` on a build), `docs/release-qa.md`,
+  `docs/reports/mvp-security.md` (L2).
+- **To reverse:** wrap the three `import()` calls of `src/main.ts` in `if (import.meta.env.DEV)`
+  and point Playwright's `webServer` at the dev server, or drop the tests that use the views.
+
 ## Blocked
 
 ### B1. Hosting for the public site
