@@ -1856,6 +1856,67 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
   `absStopScoreOptions`; the validation test states the expected ranking.
 
+### R41. Drill 4, gentle start on a hill: start, end of the run, scoring and TCS in the gentle-throttle check
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #40
+
+- **Decided:**
+  - **Set-up:** R31's drill 4 start, unchanged: at rest in first gear, in the right lane halfway
+    up the training area's 8 % climb (50 m from its top), packed snow, ABS, TCS and ESC on, and
+    the driver may switch them (to feel the wheels spin without TCS, and see the TCS light with
+    it). Nothing holds the car: with no pedal it rolls back down the grade, as a real car on a
+    launch clutch would. Nothing about the car changes during the run (Product Rule 1).
+  - **End of the run:** it completes when the car crosses the top of the climb, whatever the time
+    it took; it fails on a hit, when every wheel leaves the road, or at **60 s** (a car that never
+    gets there). A gentle start (throttle 0.3) takes about 11 s. The top cannot be crossed tail
+    first from below, so no heading check (R29).
+  - **Scoring:** one technique check, `gentleThrottle`, W12's weights and no other option. Per
+    W17 (R26) the score never reads the time or distance of the climb: the outcome is only
+    "reached the top", and prevention's safe speed over the climb is **50 km/h**, above what any
+    start from rest reaches in the 50 m to the top (about 39 km/h at full throttle) or rolling back
+    to the foot, so it gives every run its full marks and rewards neither a slow nor a fast climb.
+  - **TCS in `gentleThrottle` (issue #115, item 2; every drill using the check):** the check now
+    counts a snapshot as not gentle when a front or rear wheel spins (slip 0.3 or more, as before)
+    **or TCS is acting**. Before, a floored pedal with TCS on earned full marks, because TCS held
+    the slip near 0.15. TCS acting means the pedal asked the tires for more than they had; the
+    check reads that through the tires, not a pedal threshold of its own. Drill 1 (#37) uses the
+    same check.
+  - **Scored on the model** (`tests/validation/hillStartDrill.test.ts`, steady pedals from the
+    start): throttle 0.3 with TCS on or off, 100 of 100 (front slip 0.13, TCS idle, top in
+    11.4 s); full throttle with TCS off, 70.8 (slip to the tire model's bound, top in 10.0 s);
+    full throttle with TCS on, 70.7 (TCS acting 97 % of the run, top in 10.3 s). The floored runs
+    reach the top sooner and still score lower (W17). The spin starts between throttle 0.3 and
+    0.4 on this grade; TCS starts acting in the same range.
+  - **V10 on the drill:** the same runs reproduce spec 11's V10 on the training area's grade:
+    with the road wheels at 5° from 3 s and ESC off, 1.20°/m with the wheels spinning against
+    1.80°/m at 0.3 with TCS on and 1.76°/m at full throttle with TCS on (67 % and 69 %, V10 asks
+    under 85 %).
+  - **Owner question, keyboard drivers:** the keyboard's Shift cap (spec 7: 50 %) is above where
+    the wheels start to spin here (0.3 to 0.4), so a keyboard driver holding Shift and the
+    accelerator spins the wheels (TCS off) or makes TCS act all the way up (TCS on), and scores
+    about 70. Tapping the key instead costs the smoothness marks (each tap is a pedal cycle) and,
+    scripted with the keyboard's ramps, often does not climb at all within 60 s. A gamepad
+    trigger has no such limit. **Proposed:** lower the Shift cap to 30 % (a spec 7 change, all
+    drills), or let the smoothness measure ignore throttle cycles under the Shift cap. Not done
+    here: both change shared controls or scoring beyond this drill.
+- **Alternatives:** score prevention with a lower safe speed (it would reward a slower climb,
+  which W17 rules out); weigh prevention at 0 and move its points to technique (a W12 change for
+  one drill); start below the climb and ask for a stop on the grade first (the format has no
+  "stopped, then crossed a line" condition, as R39 found); score `gentleThrottle` with a pedal
+  threshold (a number with no source; the tires already say when the pedal is too much); start
+  with TCS off (issue #115 suggested it; the issue asks for TCS on and off, and the TCS light
+  is part of the brief).
+- **Why:** teach what the sources support (ICBC Learn to Drive Smart p. 122: "Accelerate gently.
+  Sudden starts can send a vehicle into a skid or cause the wheels to spin."): spinning wheels
+  steer poorly and can start a skid, TCS keeps them near their peak, and a gentle pedal needs
+  neither; without claiming that flooring it climbs slower (W17).
+- **Where:** `src/scenarios/drill4HillStart.ts` (`HILL_START_CALIBRATION`),
+  `src/scenarios/drills.ts` (`DRILL_SOURCES`), `src/coach/score.ts` (`gentleThrottle`); tests in
+  `src/scenarios/drill4HillStart.test.ts`, `src/coach/score.test.ts`,
+  `tests/validation/hillStartDrill.test.ts`, `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `HILL_START_CALIBRATION`; drop the `tcs.active` term in
+  `gentleThrottle` (the floored run with TCS on then scores 100 again).
+
 ### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #100

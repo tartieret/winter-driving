@@ -20,6 +20,7 @@ import type { ScoreOptions } from '../coach/score';
 import type { DrillTitleKey } from '../ui/strings';
 import { FEEL_THE_GRIP } from './drill1FeelTheGrip';
 import { absStopDrillSource } from './drill2AbsStop';
+import { hillStartDrillSource } from './drill4HillStart';
 import type { EndCondition, Scenario, ScoringHooks, StartState, StationRange } from './types';
 import { formatScenarioErrors, validateScenario } from './validate';
 
@@ -197,7 +198,11 @@ function drillParts(scenario: Scenario, parts: readonly DrillPart[] | undefined)
 }
 
 /** The drills of the MVP, in order. Drills 1 to 7 add themselves here (#36 to #43). */
-export const DRILL_SOURCES: readonly DrillSource[] = [FEEL_THE_GRIP, absStopDrillSource()];
+export const DRILL_SOURCES: readonly DrillSource[] = [
+  FEEL_THE_GRIP,
+  absStopDrillSource(),
+  hillStartDrillSource(),
+];
 
 /** The app's drill registry. */
 export const DRILLS: DrillRegistry = createDrillRegistry(DRILL_SOURCES);

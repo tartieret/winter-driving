@@ -57,6 +57,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
   scores and that a scripted keyboard driver completes the drill, not whether a driver can see
   where to brake or feels the difference.
 
+- **Drill 4, gentle start on a hill (#40, R41).** On `/`, Drills, start "Gentle start on a hill"
+  with a gamepad, then the keyboard. Pull away gently with TCS on, then switch TCS off and floor
+  it, then floor it with TCS on. Check that a gentle trigger pulls away without the TCS light;
+  that flooring it with TCS off spins the front wheels (sound, rumble, the car wanders and steers
+  poorly); that with TCS on the TCS light shows; that the car rolls back if no pedal is pressed
+  and that this is clear rather than surprising; and whether a keyboard driver can pull away
+  gently at all (Shift caps the pedal at 50 %, above where the wheels spin on this grade; R41
+  owner question). Also check that nothing in the drill suggests that flooring it climbs slower:
+  in the model a spinning tire on packed snow climbs a little faster (W17, R26). Why: the tests
+  script steady pedals; they cannot judge how the spin feels, whether a gamepad's trigger gives
+  enough resolution below 30 %, or how a keyboard driver copes.
+
 - **Drill 2, ABS emergency stop (#38, R39).** On `/`, Drills, start "ABS emergency stop" with the
   keyboard, then with a gamepad. Brake hard at the painted line and hold it: the ABS light, the
   pedal pulse (rumble) and the ABS sound should be clear, and steering into the left lane while
