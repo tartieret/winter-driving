@@ -133,7 +133,7 @@ export function startDevReplay(host: HTMLElement, search: string): void {
   winter.scene.add(world.group);
   winter.ground.position.y = world.minY - 0.5;
   const car = new SedanModel(dims);
-  winter.scene.add(car.root, car.contactShadow);
+  winter.scene.add(car.root, car.contactShadow, car.effects.group);
   applySceneSettings(winter, settings, renderer);
   applyRendererSettings(renderer, settings);
   const frameRenderer = new FrameRenderer(renderer, winter);

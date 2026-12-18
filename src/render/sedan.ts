@@ -33,6 +33,7 @@ import { applyMaterialTier, useTieredMaterial, type MaterialTier } from './mater
 import type { RenderSettings } from './quality';
 import { buildSedanGeometries, type SedanDetail, type SedanGeometries } from './sedanGeometry';
 import { sedanInteriorGeometry } from './sedanInterior';
+import { WheelEffects } from './wheelEffects';
 
 export { SEDAN_COLOURS } from './materials/car';
 
@@ -113,8 +114,11 @@ export type SedanPose = Pick<VehicleState, 'position' | 'orientation'> & {
   input?: Pick<DriverInput, 'brake'>;
 };
 
-/** The preset fields the model reads (`RenderSettings`). */
-export type SedanQuality = Pick<RenderSettings, 'materialTier' | 'carDetail' | 'carSnow'>;
+/** The preset fields the model reads (`RenderSettings`), its wheel effects' included. */
+export type SedanQuality = Pick<
+  RenderSettings,
+  'materialTier' | 'carDetail' | 'carSnow' | 'trackLength' | 'sprayParticles'
+>;
 
 /**
  * Wheel centre positions in the model's frame (forward -Z, left -X, up +Y, origin at the CG) at
@@ -149,6 +153,12 @@ export class SedanModel {
    * stays flat on the ground. Hidden until `setContactShadow(true)`.
    */
   readonly contactShadow: Mesh;
+  /**
+   * The tracks the wheels leave in snow and the snow they throw (./wheelEffects.ts). Add
+   * `effects.group` to the scene beside `root`, and call `effects.update` with the full vehicle
+   * state each frame (it needs the slip and contact the pose does not carry).
+   */
+  readonly effects: WheelEffects;
 
   private readonly restY: PerWheel<number>;
   private readonly staticCompression: PerWheel<number>;
@@ -181,6 +191,7 @@ export class SedanModel {
       return { mount, steer, spin };
     });
     this.wheels = rigs as unknown as PerWheel<WheelRig>;
+    this.effects = new WheelEffects(this.dimensions, centres);
     this.restY = centres.map((c) => c.y) as unknown as PerWheel<number>;
     this.staticCompression = [
       dims.staticCompressionFront,
@@ -204,6 +215,7 @@ export class SedanModel {
     applyMaterialTier(this.root, this.tier);
     this.snow = quality.carSnow;
     this.setSnowVisible();
+    this.effects.applyQuality(quality);
   }
 
   /** Triangles of the car's meshes at the current detail (snow included when shown). */
@@ -263,6 +275,7 @@ export class SedanModel {
   /** Frees the GPU resources of the model. */
   dispose(): void {
     this.disposeParts();
+    this.effects.dispose();
     for (const part of this.shadowParts) part.dispose();
     this.contactShadowTexture?.dispose();
   }

@@ -64,6 +64,12 @@ export interface QualityPreset {
    * lines and glints inside surfaces, which the hardware's multisampling of edges does not.
    */
   postAntialias: 'none' | 'smaa';
+  /**
+   * Length of the tire tracks the car leaves in snow before they fade out, m (./tireTracks.ts). One draw call for all four wheels whatever the length.
+   */
+  trackLength: number;
+  /** Most snow spray particles thrown by the wheels at once (./snowSpray.ts); 0 draws none. */
+  sprayParticles: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
@@ -85,6 +91,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     distantMountains: true,
     bloom: false,
     postAntialias: 'none',
+    trackLength: 60,
+    sprayParticles: 0,
   },
   medium: {
     shadows: true,
@@ -104,6 +112,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     distantMountains: true,
     bloom: false,
     postAntialias: 'none',
+    trackLength: 150,
+    sprayParticles: 240,
   },
   high: {
     shadows: true,
@@ -123,6 +133,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     distantMountains: true,
     bloom: true,
     postAntialias: 'smaa',
+    trackLength: 300,
+    sprayParticles: 640,
   },
 };
 
@@ -162,6 +174,8 @@ export interface RenderSettings {
   distantMountains: boolean;
   bloom: boolean;
   postAntialias: 'none' | 'smaa';
+  trackLength: number;
+  sprayParticles: number;
 }
 
 /** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
@@ -198,5 +212,7 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     distantMountains: preset.distantMountains,
     bloom: preset.bloom,
     postAntialias: preset.postAntialias,
+    trackLength: preset.trackLength,
+    sprayParticles: preset.sprayParticles,
   };
 }

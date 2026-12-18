@@ -30,6 +30,8 @@ describe('quality presets', () => {
           'distantMountains',
           'bloom',
           'postAntialias',
+          'trackLength',
+          'sprayParticles',
         ].sort(),
       );
     }
@@ -102,6 +104,23 @@ describe('quality presets', () => {
       // Sparkle lives in the physically based snow maps: never without them.
       expect(s.snowSparkle && !s.physicalMaterials).toBe(false);
       expect(s.environmentLighting).toBe(QUALITY_PRESETS[id].environmentLighting);
+    }
+  });
+
+  it('leaves tracks at every preset, longer at high, and throws snow spray from medium (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.trackLength).toBeGreaterThan(0);
+    expect(low.trackLength).toBeLessThan(medium.trackLength);
+    expect(medium.trackLength).toBeLessThan(high.trackLength);
+    expect(low.sprayParticles).toBe(0);
+    expect(medium.sprayParticles).toBeGreaterThan(0);
+    expect(medium.sprayParticles).toBeLessThan(high.sprayParticles);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      expect([s.trackLength, s.sprayParticles]).toEqual([
+        QUALITY_PRESETS[id].trackLength,
+        QUALITY_PRESETS[id].sprayParticles,
+      ]);
     }
   });
 

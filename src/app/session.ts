@@ -334,7 +334,7 @@ export class DriveSession {
     this.frameRenderer = new FrameRenderer(this.renderer, this.winter);
     const dims = GENERIC_SEDAN_DIMENSIONS;
     this.car = new SedanModel(dims);
-    this.winter.scene.add(this.car.root, this.car.contactShadow);
+    this.winter.scene.add(this.car.root, this.car.contactShadow, this.car.effects.group);
     this.rig = new CameraRig(this.winter.camera, dims, START_CAMERA);
 
     // Input: the merged keyboard, gamepad and mouse layer, with the driver's bindings. The aids
@@ -690,8 +690,9 @@ export class DriveSession {
     this.feedback.newRun();
     this.hud.setRunningSlow(false);
     this.hud.reset();
-    // Knocked-away cones come back with a new run (owner-review R22).
+    // Knocked-away cones come back with a new run (owner-review R22), and the tracks go.
     this.world?.objects.restore();
+    this.car.effects.clear();
     return this.runId;
   }
 
@@ -944,6 +945,7 @@ export class DriveSession {
     }
     if (state && this.world) {
       this.car.applyVehicleState(state);
+      this.car.effects.update(state);
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
       this.car.setDriverView(this.rig.mode === 'driver');

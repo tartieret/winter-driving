@@ -97,19 +97,26 @@ export function tileableNoise(
 }
 
 /**
- * Tangent-space normal map bytes (RGBA, OpenGL convention: +y up) from a tileable height field of
- * `size` x `size`. `slope` is the height difference, in texels, that one unit of the field makes:
- * larger gives stronger relief.
+ * Tangent-space normal map bytes (RGBA, OpenGL convention: +y up) from a height field of `width` x
+ * `rows` values (rows of `width`; `rows` defaults to `width`), wrapping at the edges (the maps
+ * repeat). `slope` is the height difference, in texels, that one unit of the field makes: larger
+ * gives stronger relief. A flat field gives (128, 128, 255), the "no change" normal. The one
+ * height-to-normal helper of the generated maps (ground, car, roadside, tracks).
  */
-export function normalMapFromHeight(height: Float32Array, size: number, slope: number): Uint8Array {
-  const data = new Uint8Array(4 * size * size);
-  for (let y = 0; y < size; y++) {
-    const up = ((y + size - 1) % size) * size;
-    const down = ((y + 1) % size) * size;
-    const row = y * size;
-    for (let x = 0; x < size; x++) {
-      const left = x === 0 ? size - 1 : x - 1;
-      const right = x === size - 1 ? 0 : x + 1;
+export function normalMapFromHeight(
+  height: Float32Array,
+  width: number,
+  slope: number,
+  rows = width,
+): Uint8Array {
+  const data = new Uint8Array(4 * width * rows);
+  for (let y = 0; y < rows; y++) {
+    const up = ((y + rows - 1) % rows) * width;
+    const down = ((y + 1) % rows) * width;
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const left = x === 0 ? width - 1 : x - 1;
+      const right = x === width - 1 ? 0 : x + 1;
       const nx = ((height[row + left] as number) - (height[row + right] as number)) * slope;
       // Row y grows with the texture's v (up in OpenGL texture space).
       const ny = ((height[up + x] as number) - (height[down + x] as number)) * slope;
