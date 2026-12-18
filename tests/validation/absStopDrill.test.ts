@@ -17,14 +17,16 @@
  *   scores it down").
  * - **The physics produces the stop** (W18; issue #111): across brake levels from firm to full and
  *   several steering amounts, ABS acts, the car stays steerable (its path bends toward the
- *   steering), and the stop length follows the brake level; nothing in the drill acts on the car.
- *   V2's figure (packed snow, ABS, 50 to 0 km/h in 27 to 33 m; Auto Bild 2024 winter tire test)
- *   bounds the full-brake straight stop.
+ *   steering), and once ABS acts the grip, not the pedal, sets the stop length; nothing in the drill acts on the car.
+ *   The full-brake straight stop, scaled from the speed at which braking began to 50 km/h by the
+ *   square of the speeds, falls in V2's range (packed snow, ABS, 50 to 0 km/h in 27 to 33 m; Auto
+ *   Bild 2024 winter tire test), the range the drill's reference is taken from.
  */
 
 import { describe, expect, it } from 'vitest';
 import { drillRunReport } from '../../src/coach/drillReport';
 import type { CoachEvent } from '../../src/coach/events';
+import type { FeedbackLine } from '../../src/coach/feedback';
 import { decodeReplay, quantiseInput, type ReplayRecord } from '../../src/coach/replay';
 import type { ScoreBreakdown } from '../../src/coach/score';
 import type { DriverInput, Vec3, VehicleState } from '../../src/physics/types';
@@ -120,6 +122,7 @@ interface DrillRun {
   result: RunResult;
   score: ScoreBreakdown;
   events: CoachEvent[];
+  feedback: FeedbackLine[];
   states: VehicleState[];
 }
 
@@ -169,8 +172,8 @@ async function runDrill(input: InputSource): Promise<DrillRun> {
   if (!built.ok) throw new Error(built.message);
   const decoded = decodeReplay(buffer);
   if (!decoded.ok) throw new Error(decoded.error.message);
-  const { result, score, events } = built.report;
-  return { record: decoded.record, result, score, events, states };
+  const { result, score, events, feedback } = built.report;
+  return { record: decoded.record, result, score, events, feedback, states };
 }
 
 function print(name: string, run: DrillRun): void {
@@ -184,6 +187,8 @@ function print(name: string, run: DrillRun): void {
 
 const check = (run: DrillRun, id: string) =>
   run.score.techniqueChecks.find((c) => c.id === id)?.score;
+const component = (run: DrillRun, id: string) =>
+  run.score.components.find((c) => c.id === id)?.fraction;
 
 /** Whether any wheel's ABS acted during the run. */
 const absActed = (run: DrillRun) => run.states.some((s) => s.aids.abs.active);
@@ -207,6 +212,10 @@ describe('drill 2, ABS emergency stop, scored on recorded runs of the model', ()
     expect(check(correct, 'pressAndHoldWithAbs')).toBeGreaterThan(0.95);
     expect(check(correct, 'noAbsPumping')).toBe(1);
     expect(check(correct, 'steerAroundObstacle')).toBe(1);
+    // Holding the brake through the front skid ABS braking with steering brings is the technique:
+    // full reaction-time marks, and no line asking to ease off.
+    expect(component(correct, 'reactionTime')).toBe(1);
+    expect(correct.feedback.map((l) => l.text).join(' ')).not.toMatch(/ease off/i);
     expect(correct.score.total).toBeGreaterThan(90);
 
     // Pumping is detected (spec 8.2) and scored down (issue #38), with or without steering.
@@ -224,20 +233,31 @@ describe('drill 2, ABS emergency stop, scored on recorded runs of the model', ()
   }, 120_000);
 
   it('the physics produces the stop across brake levels and steering amounts (W18)', async () => {
-    const stops: { brake: number; distance: number }[] = [];
+    const stops: { brake: number; distance: number; speed: number }[] = [];
     for (const brake of [0.8, 0.9, 1]) {
       const run = await runDrill(pedalsAtLine(hold(brake)));
       expect(absActed(run), `ABS at brake ${brake}`).toBe(true);
       const distance = run.score.stoppingDistance;
       expect(distance, `stop at brake ${brake}`).not.toBeNull();
-      stops.push({ brake, distance: distance as number });
+      stops.push({ brake, distance: distance as number, speed: run.score.stoppingStartSpeed ?? 0 });
     }
     // Once ABS holds the wheels near their peak slip, the grip sets the stop, not the pedal: from
-    // firm to full brake the stops agree within 1 m (ABS cycles differ). Full brake stops within
-    // V2's upper bound, from under 50 km/h (the car coasts to the line).
+    // firm to full brake the stops agree within 1 m (ABS cycles differ). The full-brake straight
+    // stop, scaled from the speed at which braking began (the car coasts to the line, so under
+    // 50 km/h) to 50 km/h by the square of the speeds, is within V2's 27 to 33 m: the drill's
+    // stop is V2's stop, and the drill's reference (33 m at 50 km/h, scaled the same way) holds.
     const distances = stops.map((s) => s.distance);
     expect(Math.max(...distances) - Math.min(...distances)).toBeLessThan(1);
-    expect((stops[2] as { distance: number }).distance).toBeLessThanOrEqual(33);
+    const full = stops[2] as { distance: number; speed: number };
+    const v2Speed = 50 / 3.6;
+    expect(full.speed).toBeGreaterThan(0.85 * v2Speed);
+    expect(full.speed).toBeLessThan(v2Speed);
+    const at50 = full.distance * (v2Speed / full.speed) ** 2;
+    process.stdout.write(
+      `drill 2, full brake: ${full.distance.toFixed(1)} m from ${(full.speed * 3.6).toFixed(1)} km/h, ${at50.toFixed(1)} m at 50 km/h\n`,
+    );
+    expect(at50).toBeGreaterThanOrEqual(27);
+    expect(at50).toBeLessThanOrEqual(33);
 
     // With ABS the car keeps steering while braking hard: the further the driver steers over, the
     // further left the car goes, from the same full brake (Canada Safety Council: ABS keeps

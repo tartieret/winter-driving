@@ -409,6 +409,19 @@ describe('skid technique checks', () => {
     expect(withoutAbs?.score).toBe(0.5);
   });
 
+  it('reaction time: skips a skid under an ABS stop only in a press-and-hold drill', () => {
+    // The driver keeps pressing and steering around (no correct input by easing off or unwinding).
+    const events = [onset(1, 0, 'front', 1), recovery(2.5, 0, 1, 3)];
+    const held = (abs: boolean) => synth(3, () => ({ brake: 1, steer: 0.3, abs }));
+    const absStop = drill(['pressAndHoldWithAbs', 'noAbsPumping']);
+    const reactionOf = (abs: boolean, d = absStop) =>
+      component(scoreRun(d, held(abs), 'completed', { events }), 'reactionTime');
+    expect(reactionOf(true)).toBe(1);
+    // Without ABS, or in another drill, the skid is judged and the missing correction costs marks.
+    expect(reactionOf(false)).toBe(0);
+    expect(reactionOf(true, drill(['easeOffInSkid']))).toBe(0);
+  });
+
   it('ease off: a curve skid with ABS on and the brake held still loses marks', () => {
     const curve = drill(['easeOffInSkid', 'noAddedLockInUndersteer']);
     const events = [onset(1, 0, 'front', 1), recovery(2, 0, 1, 3)];
@@ -668,5 +681,29 @@ describe('other components', () => {
     expect(component(long, 'outcome')).toBeCloseTo(0.5, 2);
     const failed = scoreRun(s, r, 'failed', { events: [], stoppingDistanceReference: 28 });
     expect(component(failed, 'outcome')).toBeCloseTo(0.5, 1);
+  });
+
+  it('outcome: a reference with its speed scales with the square of the braking speed', () => {
+    // Braking from 14 m/s: a 28 m reference for 7 m/s becomes 112 m, so 28 m is well inside it.
+    const r = synth(4, (t) => ({ brake: t < 1 ? 0 : 1, speed: t < 3 ? 14 : 0 }));
+    const faster = score(r, [], {
+      stoppingDistanceReference: 28,
+      stoppingDistanceReferenceSpeed: 7,
+    });
+    expect(faster?.stoppingStartSpeed).toBeCloseTo(14, 6);
+    expect(faster?.stoppingReference).toBeCloseTo(112, 6);
+    expect(component(faster, 'outcome')).toBe(1);
+    // A reference for 28 m/s becomes 7 m: 28 m is four times it, past the tolerance.
+    const slower = score(r, [], {
+      stoppingDistanceReference: 28,
+      stoppingDistanceReferenceSpeed: 28,
+    });
+    expect(slower?.stoppingReference).toBeCloseTo(7, 6);
+    expect(component(slower, 'outcome')).toBeCloseTo(0.5, 6);
+    // Without a speed the reference is the fixed distance.
+    expect(score(r, [], { stoppingDistanceReference: 28 })?.stoppingReference).toBe(28);
+    expect(() =>
+      score(r, [], { stoppingDistanceReference: 28, stoppingDistanceReferenceSpeed: 0 }),
+    ).toThrow(RangeError);
   });
 });

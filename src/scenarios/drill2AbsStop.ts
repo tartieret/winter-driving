@@ -29,10 +29,12 @@
  *
  * Scoring (R39): the three checks drill 2 teaches, `noAbsPumping` weighted double (issue #115,
  * item 5); `steerAroundObstacle` judged on the approach to the cones only, from the start to just past
- * them (`obstacleZone`, issue #115, item 3); a reference stopping distance of 33 m, V2's upper bound, for the outcome.
+ * them (`obstacleZone`, issue #115, item 3); a reference stopping distance of 33 m, V2's upper bound from 50 km/h, scaled to the speed at which braking began
+ * (by its square), for the outcome.
  */
 
 import type { ScoreOptions } from '../coach/score';
+import { kmhToMetresPerSecond } from '../physics/units';
 import type { DrillSource } from './drills';
 import {
   LANE_OBSTACLE_DISTANCE,
@@ -65,10 +67,14 @@ export const ABS_STOP_CALIBRATION = {
   /** How long the car must stay under `stoppedSpeed`, s. */
   stoppedHold: 0.5,
   /**
-   * Reference stopping distance, m, from the first brake application: V2's upper bound (packed
-   * snow, ABS, 50 to 0 km/h in 27 to 33 m; Auto Bild 2024 winter tire test).
+   * Reference stopping distance, m, from the stop's brake application: V2's upper bound (packed
+   * snow, ABS, 50 to 0 km/h in 27 to 33 m; Auto Bild 2024 winter tire test), for a stop from
+   * `stoppingReferenceSpeedKmh`. The scoring scales it with the square of the speed at which
+   * braking began (the car coasts to the line, so it brakes from about 46 km/h).
    */
   stoppingDistanceReference: 33,
+  /** Speed of V2's stop, km/h. */
+  stoppingReferenceSpeedKmh: 50,
   /** Weight of `noAbsPumping` against 1 for the other two checks (issue #115, item 5). */
   noAbsPumpingWeight: 2,
   /**
@@ -146,6 +152,7 @@ export function absStopScoreOptions(scenario: Readonly<Scenario>): ScoreOptions 
   return {
     techniqueWeights: { noAbsPumping: c.noAbsPumpingWeight },
     stoppingDistanceReference: c.stoppingDistanceReference,
+    stoppingDistanceReferenceSpeed: kmhToMetresPerSecond(c.stoppingReferenceSpeedKmh),
     obstacleZone: {
       road: brake.road,
       stationStart: scenario.start.station,

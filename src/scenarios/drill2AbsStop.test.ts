@@ -115,6 +115,7 @@ describe('drill 2, ABS emergency stop: the scenario', () => {
     const options = absStopScoreOptions(scenario);
     expect(options.techniqueWeights).toEqual({ noAbsPumping: 2 });
     expect(options.stoppingDistanceReference).toBe(33);
+    expect(options.stoppingDistanceReferenceSpeed).toBeCloseTo(50 / 3.6, 9);
     expect(options.obstacleZone).toEqual({
       road: scenario.start.road,
       stationStart: scenario.start.station,

@@ -15,10 +15,10 @@
  * | ----------------- | ------ | ---------------------------------------------------------------- |
  * | Correct technique | 30     | Mean of the drill's technique checks (`scenario.scoring.techniqueChecks`), see below |
  * | Prevention        | 25     | Highest speed in the drill's safe-speed zone against its safe speed |
- * | Reaction time     | 15     | Per skid, onset to first correct input; mean over the skids      |
+ * | Reaction time     | 15     | Per skid, onset to first correct input; mean over the skids (a skid under an ABS stop in a press-and-hold drill is not judged, as for `easeOffInSkid`) |
  * | Smoothness        | 15     | Steering reversals and pedal on-off cycles beyond an allowance   |
  * | Overcorrection    | 10     | Peak body slip angle of the worst secondary skid                 |
- * | Outcome           | 5      | Run completed (stayed on the road, stopped short of the obstacle), and stopping distance against the drill's reference when it gives one |
+ * | Outcome           | 5      | Run completed (stayed on the road, stopped short of the obstacle), and stopping distance against the drill's reference when it gives one, scaled to the speed at which braking began when the drill gives the reference's speed |
  *
  * A run with no skid scores reaction time, overcorrection and the skid technique checks in full:
  * the driver prevented the skid, which is the first thing the official technique asks.
@@ -224,8 +224,16 @@ export interface ScoreBreakdown {
   skids: SkidSummary[];
   /** Highest speed in the safe-speed zone, m/s, or null if the car never entered it. */
   zoneSpeed: number | null;
-  /** Stopping distance from the first firm brake application, m, or null if none or no stop. */
+  /** Stopping distance from the stop's brake application, m, or null if none or no stop. */
   stoppingDistance: number | null;
+  /** Speed when that brake application began, m/s, or null when there was no stop. */
+  stoppingStartSpeed: number | null;
+  /**
+   * The reference the stopping distance was scored against, m (scaled to `stoppingStartSpeed`
+   * when the drill gives `stoppingDistanceReferenceSpeed`), or null when the drill gives none or
+   * there was no stop.
+   */
+  stoppingReference: number | null;
   outcome: RunOutcome;
 }
 
@@ -248,6 +256,13 @@ export interface ScoreOptions {
   techniqueWeights?: Partial<Record<TechniqueCheckId, number>>;
   /** Reference stopping distance of the drill, m (> 0), for the outcome; none by default. */
   stoppingDistanceReference?: number;
+  /**
+   * Speed the reference stopping distance is for, m/s (> 0). When given, the reference scales
+   * with the square of the speed at which braking began over this speed (the stop of a constant
+   * deceleration), so a driver who brakes later, and faster, is not held to a slower car's stop.
+   * Without it the reference is a fixed distance.
+   */
+  stoppingDistanceReferenceSpeed?: number;
   /**
    * The approach to the drill's obstacle (drill 2): `steerAroundObstacle` only counts braking,
    * steering and hits while the centre of gravity is in this station range. The whole run by
@@ -765,7 +780,7 @@ function obstacleZoneTest(
  * none. Releases shorter than the coach's `pumpingWindow` (pumping) belong to the same stop; a
  * longer one starts a new stop at the next application.
  */
-function stoppingDistance(run: Run): number | null {
+function stoppingDistance(run: Run): { distance: number; startSpeed: number } | null {
   const { c, t, inputs } = run;
   const at = snapshotIndexer(run.record.snapshots);
   let start: VehicleState | null = null;
@@ -776,7 +791,10 @@ function stoppingDistance(run: Run): number | null {
     const s = at(k);
     if (s === null) continue;
     if (start !== null && s.step > start.step && s.speed < c.stopSpeed) {
-      return Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z);
+      return {
+        distance: Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z),
+        startSpeed: start.speed,
+      };
     }
     const brake = inputs.brake[k] ?? 0;
     if (brake <= t.brakeReleased) {
@@ -847,15 +865,23 @@ function smoothness(run: Run): number {
   return clamp01(1 - steerPenalty - pedalPenalty);
 }
 
+/**
+ * Reaction time, over the skids it judges: a skid under an ABS stop in a press-and-hold drill
+ * (`underAbsStop`) is not judged, since the correct input there is to keep pressing and steer
+ * around, not to unwind the steering or ease off (as for `easeOffInSkid`). Full marks when no
+ * skid is judged.
+ */
 function reactionTime(run: Run): { fraction: number; perSkid: (number | null)[] } {
   const { c } = run;
   const perSkid = run.skids.map((s) => {
     const r = firstCorrect(s);
     return r === undefined ? null : r.reactionTime;
   });
-  if (run.skids.length === 0) return { fraction: 1, perSkid };
+  const judged = run.skids.filter((skid) => !underAbsStop(run, skid)).length;
+  if (judged === 0) return { fraction: 1, perSkid };
   let sum = 0;
   run.skids.forEach((skid, i) => {
+    if (underAbsStop(run, skid)) return;
     const time = perSkid[i];
     if (time !== null && time !== undefined) {
       sum += ramp(time, c.reactionFull, c.reactionZero);
@@ -866,7 +892,7 @@ function reactionTime(run: Run): { fraction: number; perSkid: (number | null)[] 
     const quick = skid.recovered && (skid.endStep - skid.onset.step) * run.dt <= c.quickRecovery;
     if (quick && skid.reactions.length === 0) sum += 1;
   });
-  return { fraction: sum / run.skids.length, perSkid };
+  return { fraction: sum / judged, perSkid };
 }
 
 function overcorrection(run: Run): number {
@@ -929,11 +955,26 @@ export function scoreRun(
   const stop = stoppingDistance(run);
   const completed = outcome === 'completed' ? 1 : 0;
   const reference = options.stoppingDistanceReference;
+  const referenceSpeed = options.stoppingDistanceReferenceSpeed;
   let outcomeFraction = completed;
+  let stoppingReference: number | null = null;
   if (reference !== undefined) {
     if (!(reference > 0)) throw new RangeError(`Stopping distance reference ${reference}`);
-    const stopScore =
-      stop === null ? 0 : ramp(stop, reference, reference * (1 + c.stoppingTolerance));
+    if (referenceSpeed !== undefined && !(referenceSpeed > 0)) {
+      throw new RangeError(`Stopping distance reference speed ${referenceSpeed}`);
+    }
+    let stopScore = 0;
+    if (stop !== null) {
+      stoppingReference =
+        referenceSpeed === undefined
+          ? reference
+          : reference * (stop.startSpeed / referenceSpeed) ** 2;
+      stopScore = ramp(
+        stop.distance,
+        stoppingReference,
+        stoppingReference * (1 + c.stoppingTolerance),
+      );
+    }
     outcomeFraction = (completed + stopScore) / 2;
   }
 
@@ -961,7 +1002,9 @@ export function scoreRun(
       overcorrection: s.overcorrected,
     })),
     zoneSpeed: vZone,
-    stoppingDistance: stop,
+    stoppingDistance: stop?.distance ?? null,
+    stoppingStartSpeed: stop?.startSpeed ?? null,
+    stoppingReference,
     outcome,
   };
 }

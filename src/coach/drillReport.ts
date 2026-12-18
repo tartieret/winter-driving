@@ -1,8 +1,15 @@
 /**
- * The report of a finished drill run, for the post-run screen (#48): the run result (outcome, end
- * reason, markers and objects; src/scenarios/run.ts), the coach events (./events.ts), the score
- * with the drill's own options (./score.ts) and the feedback lines (./feedback.ts), all built from
- * the replay record the worker posts at the end of the run. A stored replay gives the same report.
+ * The report of a finished drill run, for the post-run screen (#48), shared by every drill:
+ * `{ result, events, score, feedback }`, the run result (outcome, end reason, markers and objects;
+ * src/scenarios/run.ts), the coach events (./events.ts), the score with the drill's own options
+ * (./score.ts) and the feedback lines (./feedback.ts).
+ *
+ * `drillRunReport` is the one function that builds it, from the replay record the worker posts at
+ * the end of the run (`ArrayBuffer`) or from a decoded or stored one (`ReplayRecord`): both give
+ * the same report. A drill passes its scoring options through its registry entry
+ * (`DrillSource.scoreOptions?: ScoreOptions`, src/scenarios/drills.ts; the defaults when absent),
+ * never through a separate path. A drill made of several parts builds its result from one report
+ * per part (each part's scenario and record through this function), not from its own scoring.
  *
  * Pure: reads the record and the drill's data only.
  */
