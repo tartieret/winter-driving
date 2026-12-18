@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { drillPrompt } from '../coach/feedback';
+import { DRILL_FAILED_TOTAL_CAP } from '../coach/score';
 import { COACH_MESSAGE_SOURCES } from '../coach/sources';
 import { PLANNED_DRILLS } from '../app/drills';
 import { STRINGS } from '../ui/strings';
@@ -33,8 +34,9 @@ describe('drill 4, gentle start on a hill: the scenario', () => {
     const entry = DRILLS.get(HILL_START_ID);
     expect(entry?.titleKey).toBe('hillStart');
     expect(entry?.scenario).toEqual(scenario);
-    // The scoring defaults: no stopping distance, obstacle or weights of its own.
-    expect(entry?.scoreOptions).toEqual({});
+    // The scoring defaults: no stopping distance, obstacle or weights of its own; the failed-run
+    // cap of every drill (owner-review R51).
+    expect(entry?.scoreOptions).toEqual({ failedTotalCap: DRILL_FAILED_TOTAL_CAP });
   });
 
   it('starts at rest in first gear in the right lane, halfway up the 8 % climb, TCS on and switchable', () => {

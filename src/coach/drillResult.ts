@@ -3,7 +3,8 @@
  * R38): one shared run report per part (`drillRunReport`, ./drillReport.ts) and the drill's score.
  * The parts run in order, the drill goes on only after a part completes, and it scores the mean of
  * its parts, a part not run counting 0, so a drill abandoned after a failed part never scores as if
- * it had been passed. A drill of one part scores as its one run.
+ * it had been passed. A failed drill scores at most the drill's `failedTotalCap`, as a failed run
+ * does (owner-review R51). A drill of one part scores as its one run.
  *
  * A thin wrapper: each part is reported exactly as a one-part drill's run is, with the drill's
  * scoring options and the part's own reference stopping distance (`DrillPart`). Pure: reads the
@@ -33,8 +34,16 @@ export interface DrillResult {
   finished: boolean;
   /** Completed when every part was run and completed, else failed. */
   outcome: RunOutcome;
-  /** 0..100: the mean of the parts' totals over all the drill's parts (a part not run is 0). */
+  /**
+   * 0..100: the mean of the parts' totals over all the drill's parts (a part not run is 0), capped
+   * at the drill's `failedTotalCap` when the drill failed (owner-review R51).
+   */
   total: number;
+  /**
+   * Set when the drill failed and its cap lowered the mean: the cap and what the drill would have
+   * scored without any cap (the mean of the parts' uncapped totals). Null otherwise.
+   */
+  failedTotalCap: { cap: number; uncappedTotal: number } | null;
 }
 
 export type DrillPartBuild = { ok: true; part: DrillPartResult } | { ok: false; message: string };
@@ -79,16 +88,31 @@ export function nextDrillPart(
 export function drillResult(drill: DrillEntry, done: readonly DrillPartResult[]): DrillResult {
   const parts = done.slice(0, drill.parts.length);
   const finished = parts.length === drill.parts.length;
-  const sum = parts.reduce((s, p) => s + p.report.score.total, 0);
+  const outcome: RunOutcome =
+    finished && parts.every((p) => p.report.result.outcome === 'completed')
+      ? 'completed'
+      : 'failed';
+  const mean = parts.reduce((s, p) => s + p.report.score.total, 0) / drill.parts.length;
+  // A part's cap alone does not hold the drill to it: a completed dry part at 95 and a failed snow
+  // part capped at 60 average 77.5. A failed drill is held to the same cap as a failed run.
+  const cap = drill.scoreOptions.failedTotalCap;
+  const capped = outcome === 'failed' && cap !== undefined && mean > cap;
   return {
     drillId: drill.id,
     parts: parts.map((p) => ({ ...p })),
     finished,
-    outcome:
-      finished && parts.every((p) => p.report.result.outcome === 'completed')
-        ? 'completed'
-        : 'failed',
-    total: sum / drill.parts.length,
+    outcome,
+    total: capped ? cap : mean,
+    failedTotalCap: capped
+      ? {
+          cap,
+          uncappedTotal:
+            parts.reduce(
+              (s, p) => s + (p.report.score.failedTotalCap?.uncappedTotal ?? p.report.score.total),
+              0,
+            ) / drill.parts.length,
+        }
+      : null,
   };
 }
 

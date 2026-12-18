@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLANNED_DRILLS } from '../app/drills';
 import { drillPrompt } from '../coach/feedback';
-import { validateWeights } from '../coach/score';
+import { DRILL_FAILED_TOTAL_CAP, validateWeights } from '../coach/score';
 import { COACH_MESSAGE_SOURCES } from '../coach/sources';
 import { STRINGS } from '../ui/strings';
 import {
@@ -39,7 +39,10 @@ describe('drill 7, overcorrection: the scenario', () => {
     const entry = DRILLS.get(OVERCORRECTION_ID);
     expect(entry?.titleKey).toBe('overcorrection');
     expect(entry?.scenario).toEqual(scenario);
-    expect(entry?.scoreOptions).toEqual(overcorrectionScoreOptions());
+    expect(entry?.scoreOptions).toEqual({
+      failedTotalCap: DRILL_FAILED_TOTAL_CAP,
+      ...overcorrectionScoreOptions(),
+    });
   });
 
   it('starts at 70 km/h in the right lane of the lane-change lane, ESC off and fixed', () => {

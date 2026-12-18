@@ -70,10 +70,8 @@ export const ABS_OFF_PEDAL_CYCLE_ALLOWANCE = 25;
  * Drill 3's scoring options for `scoreRun` (src/coach/score.ts): the default weights (W12), the
  * two technique checks weighted equally, and the threshold and pedal-cycle calibration. No
  * reference stopping distance: on packed snow a locked stop is about as short as a threshold stop,
- * and the drill teaches steering control, not distance. No cap on a failed run
- * (`ScoreOptions.failedTotalCap`): tried and dropped, since every rule that capped a light pedal
- * into the cones also caught a correct technique that failed narrowly (owner-review R40, an open
- * question for the owner).
+ * and the drill teaches steering control, not distance. A failed run is capped by the registry, as
+ * in every drill (`DRILL_FAILED_TOTAL_CAP`, owner-review R51, answering R40's question).
  */
 export const ABS_OFF_SCORE_OPTIONS: Readonly<ScoreOptions> = Object.freeze({
   calibration: Object.freeze({
