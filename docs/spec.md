@@ -313,6 +313,9 @@ the car straightens). See the Sources list of the concept. All strings sit in on
 - **Three.js with the WebGL renderer** (W2). WebGPU is not used in the MVP.
 - Low-poly style, snow-covered terrain, partly covered road markings, distance fog. Visual quality
   is secondary to frame-rate stability.
+- **Later: photorealistic graphics** (#108, owner request). The MVP keeps the light look, but its
+  rendering must not block the upgrade: materials are built in one module per object type, surfaces
+  keep their type from scenario data to the mesh, and cost stays behind the quality presets.
 - **Cameras:** driver (default, since the technique is "look where you want to go"), chase,
   top-down for replay. Field of view adjustable.
 - **Quality presets** (low, medium, high) change shadows, draw distance and pixel ratio only, never
