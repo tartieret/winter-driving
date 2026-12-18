@@ -66,14 +66,19 @@ export const MAX_KEYS_PER_ACTION = 8;
 
 /**
  * Keys that cannot drive: the app's own keys (R restart, C camera, Esc pause; `src/app/app.ts`),
- * Tab (moves the focus in the menus), and the modifiers the keyboard adapter leaves to the browser
- * (a key held with Ctrl, Alt or Meta never drives, so those keys themselves cannot).
+ * the keys that work the menus (Tab moves the focus, Enter and Space press the focused button or
+ * toggle a checkbox: bound, they would be taken from the menus), and the modifiers the keyboard
+ * adapter leaves to the browser (a key held with Ctrl, Alt or Meta never drives, so those keys
+ * themselves cannot). Stored bindings that use one of these fall back to the defaults.
  */
 export const RESERVED_KEY_CODES: ReadonlySet<string> = new Set([
   'KeyR',
   'KeyC',
   'Escape',
   'Tab',
+  'Enter',
+  'NumpadEnter',
+  'Space',
   'ControlLeft',
   'ControlRight',
   'AltLeft',
@@ -123,11 +128,16 @@ export type RebindResult =
       bindings: InputBindings;
       /** The action the key was taken from, if it was bound elsewhere (it got this slot's key). */
       movedFrom: KeyboardAction | null;
+      /**
+       * The key `movedFrom` got in place of the moved one (this slot's previous key), or null when
+       * the slot was empty and `movedFrom` simply lost the key (or nothing moved).
+       */
+      replacedBy: string | null;
     }
   | {
       ok: false;
       /**
-       * `reserved`: an app key, Tab or a modifier; `invalid`: not a storable key code;
+       * `reserved`: an app key, a menu key (Tab, Enter, Space) or a modifier; `invalid`: not a storable key code;
        * `onlyKey`: the key is the only one of `action`, which would be left with none.
        */
       reason: 'reserved' | 'invalid' | 'onlyKey';
@@ -154,7 +164,7 @@ export function rebindKey(
   if (!Number.isInteger(slot) || slot < 0 || slot > keys.length || slot >= MAX_KEYS_PER_ACTION)
     return { ok: false, reason: 'invalid', action: null };
   const previous = keys[slot] ?? null;
-  if (previous === code) return { ok: true, bindings: next, movedFrom: null };
+  if (previous === code) return { ok: true, bindings: next, movedFrom: null, replacedBy: null };
 
   const owner = KEYBOARD_ACTIONS.find((a) => k[a].includes(code)) ?? null;
   if (owner === action) {
@@ -163,7 +173,7 @@ export function rebindKey(
     if (previous === null) keys.splice(at, 1);
     else keys[at] = previous;
     keys[Math.min(slot, keys.length)] = code;
-    return { ok: true, bindings: next, movedFrom: null };
+    return { ok: true, bindings: next, movedFrom: null, replacedBy: null };
   }
   if (owner !== null) {
     const ownerKeys = k[owner];
@@ -173,5 +183,10 @@ export function rebindKey(
     else return { ok: false, reason: 'onlyKey', action: owner };
   }
   keys[slot] = code;
-  return { ok: true, bindings: next, movedFrom: owner };
+  return {
+    ok: true,
+    bindings: next,
+    movedFrom: owner,
+    replacedBy: owner === null ? null : previous,
+  };
 }

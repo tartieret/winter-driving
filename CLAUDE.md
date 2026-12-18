@@ -76,6 +76,8 @@ preinstalled Chromium of another Playwright version, set `PW_CHROMIUM_PATH` to i
 - `src/scenarios/`: drills and free-drive roads as data (geometry, surface patches, start state,
   success criteria).
 - `src/coach/`: telemetry, replay, scoring and coaching messages.
+- `src/feedback/`: sound (Web Audio, synthesised) and gamepad rumble, driven by the snapshots.
+  Reads physics state, never writes it.
 - `src/ui/`: the HTML overlay (HUD, menus, telemetry charts).
 - `tests/validation/`: physics validation tests against published figures (one per surface and
   manoeuvre), with the source of each expected range in a comment.

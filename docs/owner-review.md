@@ -1281,7 +1281,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R30. Run score: how each component is measured, and its calibration
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #46 ·
-**PR:** #116
+**PR:** #112
 
 - **Decided:** the score out of 100 keeps the W12 weights (technique 30, prevention 25, reaction
   time 15, smoothness 15, overcorrection 10, outcome 5) and measures each part from the replay
@@ -1514,6 +1514,62 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** each threshold is one constant in `src/ui/hudModel.ts`; the layout is the
   `.hud-*` rules in `src/ui/style.css`.
 
+### R34. Coaching text: wording, sources, and which feedback lines a run shows
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #47 ·
+**PR:** #118
+
+- **Decided:** every coaching message is in `STRINGS.coach` (`src/ui/strings.ts`), in the
+  sources' own words where they have them, each with the quote it follows in a comment:
+  - **Drill prompts** (a brief before the drill and a short cue while it runs, off in free drive)
+    for drills 1 to 7. Drill 1 asks for extra space and four seconds of following distance (ICBC
+    Learn to Drive Smart p. 122, Tune-up p. 29); drill 2 "press down hard ... and hold it down",
+    "do not pump" (ICBC p. 116, Canada Safety Council); drill 3 "not hard enough to lock the
+    wheels", "ease off the brakes and then re-apply them" (ICBC p. 116, p. 123, ABS off only);
+    drill 4 "accelerate gently" (ICBC p. 122); drill 5 "take your foot off the accelerator or the
+    brake", "look and steer in the direction you would like to go" (Manitoba Public Insurance);
+    drill 6 "ease off the accelerator", "don't brake" (ICBC p. 117), describing braking or speed
+    in the curve as the cause (W18), not a gentle lift, and saying stability control is off; drill 7 straighten the wheels as the car
+    straightens (Manitoba Public Insurance), with Transport Canada's description of ESC.
+  - **Post-run feedback** per coach event (front skid, rear skid, recovery, overcorrection,
+    pumping), per technique check and per score part, and a line when nothing is to fix. The
+    front-skid line names both causes the detector sees (a corner taken too fast, ICBC p. 118, or
+    braking hard while steering, which locked front wheels show in drill 3) and leaves "slow
+    down" to the prevention line. In a drill that scores `pressAndHoldWithAbs` (drill 2), where
+    braking hard while steering is the technique, the front skid line is `frontSkidAbsStop`
+    instead: press down hard and hold it down, ABS lets you brake and steer at the same time
+    (ICBC p. 116). In such a drill only, `easeOffInSkid` does not judge a skid that starts under
+    an ABS stop (ABS on, brake applied at onset), so "take your foot off the brake" never
+    contradicts press and hold; in any other drill (drill 5's understeer, say) a braked skid with
+    ABS on is still judged, and holding the brake loses marks.
+  - **End of session:** slow down, more following distance, no sudden movements, check
+    drivebc.ca (ICBC newsroom, 2025-11-26), links to ICBC's winter driving page and DriveBC.
+  - **Our own wording, not a source's** (each flagged in `src/coach/sources.ts`): "do not add
+    more steering" in a front-wheel skid (from the concept's drill table: no official source
+    found says it in those words); "as soon as you feel the car slide" (reaction time);
+    "braking hard while steering, uses up the grip" (front skid); "this simulator is a practice aid,
+    not driving instruction" and "take a skid-control course to feel a real slide" (end of session,
+    Product Rule 6).
+  - **Which lines a run shows** (`feedbackLines`, `src/coach/feedback.ts`): what happened (one
+    line per kind of skid), then what to work on, most points lost first (checks, overcorrection
+    and pumping from the events unless a check says the same, prevention only when the car
+    reached the safe-speed zone, reaction time, smoothness, a failed run or a long stop), then a
+    recovery without overcorrection as praise. A check or part must lose at least 0.5 of the 100
+    points to show (`MIN_LOST_POINTS`, calibration).
+- **Alternatives:** cite only ICBC (it has no wording for a front-wheel skid or for straightening
+  the wheels); show every check that lost any mark (a 0.99 check would crowd out the lesson);
+  write the prompts as a coach would say them (closer to the concept's short prompts, further from
+  the official wording the driver hears elsewhere).
+- **Why:** spec 8.5 and Product Rule 3 ask for the official technique with its source. The
+  wording was checked against each page on 2026-12-18 (`COACH_SOURCES`). A quoted dash is written
+  as a colon (no em dash in the repository).
+- **Where:** `src/ui/strings.ts` (`coach`), `src/coach/sources.ts`, `src/coach/feedback.ts`;
+  tests in `src/coach/sources.test.ts` (every string has a source and a source comment; no
+  message tells the driver to pump ABS, brake in a rear skid, add steering in understeer, steer
+  away from the path, or release a brake with ABS on) and `src/coach/feedback.test.ts`.
+- **To reverse:** change a string and its comment and entry in `src/coach/sources.ts`; the tests
+  catch a message without a source or against the technique.
+
 ### R35. Disclaimer, desktop-only notice and clear my data: wording, links and behaviour
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #32 ·
@@ -1559,10 +1615,59 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   `isTouchOnlyDevice` in `src/ui/device.ts`; dropping "Continue anyway" is one button in
   `buildDesktopOnly`.
 
+### R36. Sound and rumble: what each cue follows, how it sounds, and when it plays
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #34 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Synthesised, not recorded.** The engine, tire scrub and ABS sounds are made in the browser
+    (Web Audio oscillators and filtered noise from a fixed-seed generator): no sound file, nothing
+    added to the download, nothing from another origin.
+  - **Engine note:** the firing frequency of a four-cylinder four-stroke engine (rpm / 30: 27 Hz at
+    the 800 rpm idle, 217 Hz at the 6500 rpm limit), a sawtooth with a square an octave below,
+    through a low-pass that opens with the pitch. Level 0.3 with the throttle closed, plus 0.5 at
+    full throttle and up to 0.2 with rpm.
+  - **Tire scrub:** follows each tire's friction use as the HUD's grip meter shows it (a tire past
+    its friction peak counts as full): silent below 60 %, full at 95 % (the meter's red zone);
+    two tires at the limit make full level. It fades to silence below 5 m/s. Tone by surface: a
+    narrow band at 1100 Hz on asphalt (a squeal), a wide band at 420 Hz on snow (a hiss).
+  - **ABS chatter:** a short click (6 ms of high-passed noise) each time a regulated wheel's
+    modulator changes phase, at most two per snapshot, plus a low pump buzz (48 Hz) while any
+    wheel is regulated, louder with more wheels.
+  - **Mix** at full cue level, as a share of the master volume: engine 0.22, scrub 0.5, ABS buzz
+    0.2, ABS click 0.45.
+  - **Rumble** (`dual-rumble` through `vibrationActuator`, on the pad the input reads): strong motor
+    0.45 while the ABS regulates, 0.8 while a wheel is in its pressure release (as the pedal
+    kicks back), weak motor 0.3 with it; wheelspin of a driven wheel runs the weak motor from slip
+    ratio 0.1 (nothing) to 0.4 (0.7). Sent every 50 ms as a 120 ms effect while it lasts, stopped
+    at once when the cue ends.
+  - **When:** audio starts with the first Start, Restart or Resume (a click or key press), never in
+    the menus before that; sound and rumble stop in every menu, paused, during the free-drive reset
+    hold and after a run ends. The audio context is suspended in the menus and paused, where a
+    click or key press brings it back, but not during the reset hold or after a run ends on the
+    road, since the next run may start from a timer and Safari resumes audio only in a gesture.
+  - **Settings:** a "Sound and rumble" section with Mute (off by default), Volume (R14's 0.8 by
+    default, 5 % steps) and Gamepad rumble (on by default), stored with the other settings.
+- **Alternatives:** recorded samples (more realistic, but larger downloads and a licence to track);
+  scrub from slip speed instead of friction use (closer to the acoustics, but spec 9 names friction
+  use, and this matches what the grip meter shows); a sound on every ABS phase including the end of
+  regulation; rumble off by default; a mute key while driving (left for the bindings work, #27).
+- **Why:** synthesis keeps the download budget (spec 10) and the no-other-origin rule (W9) with no
+  asset to license. Tying scrub to the grip meter makes the ear and the HUD agree, so a driver
+  learns one signal. Clicks on phase changes make the ABS cycling audible without claiming more
+  timing detail than 60 Hz snapshots carry. The levels put the engine under the cues that matter
+  for the drills (scrub and ABS).
+- **Where:** `src/feedback/cues.ts` (mappings and their constants), `src/feedback/audio.ts` (voices
+  and mix), `src/feedback/rumble.ts`, `src/app/session.ts` (when), `src/ui/menus.ts` and
+  `STRINGS.sound` (settings), `src/ui/storage.ts` (`audioMuted`, `rumble`).
+- **To reverse:** each level, threshold and tone is a named constant in `src/feedback/cues.ts` or
+  `MIX` in `src/feedback/audio.ts`; the defaults are in `defaultSettings`.
+
 ### R37. Mouse steering and the controls screen: mapping, take-over rules and key remapping
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #27 ·
-**PR:** see the issue
+**PR:** #122
 
 - **Decided:**
   - **Mouse steering is off by default** and switched on in Settings, Controls ("Steer with the
@@ -1583,14 +1688,18 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     gamepad move takes it back; a pedal key does not. While the page is not focused the mouse does
     not steer (as the gamepad is held at neutral).
   - **The mark:** a thin strip along the bottom of the view, above the camera label, with a yellow
-    tick at the centre and a short tick at each full-lock position; shown only on the road with
+    tick at the centre and a short near-black, white-outlined tick at each full-lock position (so
+    it reads on snow and on asphalt); shown only on the road with
     mouse steering on. Touch pointers never steer.
   - **Key remapping:** each driving action (accelerate, brake, steer left, steer right, half pedal)
     shows two key buttons; select one, press the new key (Esc cancels). A key used by another
-    action swaps places with it, so every action keeps a key and no key drives two actions. R, C,
-    Esc, Tab, Ctrl, Alt, Meta and the context menu key cannot be bound. "Reset to defaults"
-    restores the spec 7 keys and turns mouse steering off. Stored bindings that bind a key twice or
-    an app key are ignored (the defaults are used). The free drive key list shows the driver's keys.
+    action swaps places with it, so every action keeps a key and no key drives two actions, and the
+    status names the key the other action got ("S moved here from Brake, which now uses W."). R,
+    C, Esc, Tab, Enter, keypad Enter, Space, Ctrl, Alt, Meta and the context menu key cannot be
+    bound: Tab, Enter and Space work the menus. A bound key pressed while a menu control (button,
+    link, checkbox) has the focus is left to the menus, as keys typed in a field are. "Reset to
+    defaults" restores the spec 7 keys and turns mouse steering off. Stored bindings that bind a
+    key twice, an app key or a menu key are ignored (the defaults are used). The free drive key list shows the driver's keys.
   - **Gamepad controls are not remappable yet:** the screen lists them. A pad without the standard
     mapping stays unsupported.
 - **Alternatives:** pointer lock with a virtual position (no visible cursor; needs a click to lock

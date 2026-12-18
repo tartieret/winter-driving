@@ -4,7 +4,7 @@ import { DEFAULT_BINDINGS, type InputBindings } from './bindings';
 import { InputController } from './controller';
 import type { GamepadLike } from './gamepad';
 import { readGamepad } from './gamepad';
-import { KeyboardTracker, isEditableTarget } from './keyboard';
+import { KeyboardTracker, isControlTarget, isEditableTarget } from './keyboard';
 import { INPUT_TUNING } from './tuning';
 
 /** A key event for a plain EventTarget (no DOM in the Node test environment). */
@@ -80,6 +80,27 @@ describe('KeyboardTracker', () => {
     expect(isEditableTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isEditableTarget({ tagName: 'CANVAS' })).toBe(false);
     expect(isEditableTarget(null)).toBe(false);
+  });
+
+  it('leaves keys pressed on a focused menu control to the menus', () => {
+    class FakeButton extends EventTarget {
+      tagName = 'BUTTON';
+    }
+    const button = new FakeButton();
+    const kb = new KeyboardTracker(button, DEFAULT_BINDINGS);
+    const e = keyEvent('keydown', 'ArrowDown');
+    button.dispatchEvent(e);
+    expect(e.prevented).toBe(false);
+    expect(kb.frame().brake).toBe(false);
+    expect(isControlTarget({ tagName: 'a' })).toBe(true);
+    expect(isControlTarget({ tagName: 'SUMMARY' })).toBe(true);
+    const withRole = (role: string | null) => ({ tagName: 'DIV', getAttribute: () => role });
+    expect(isControlTarget(withRole('checkbox'))).toBe(true);
+    expect(isControlTarget(withRole('button'))).toBe(true);
+    expect(isControlTarget(withRole(null))).toBe(false);
+    expect(isControlTarget({ tagName: 'CANVAS' })).toBe(false);
+    expect(isControlTarget({ tagName: 'BODY' })).toBe(false);
+    expect(isControlTarget(null)).toBe(false);
   });
 
   it('leaves browser shortcuts (Ctrl, Meta, Alt held) to the browser', () => {

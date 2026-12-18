@@ -88,6 +88,10 @@ export interface Settings {
   mouseSteering: boolean;
   /** Master audio volume, 0 (silent) to 1 (full). */
   audioVolume: number;
+  /** Sound muted (the volume is kept for when it is switched back on). */
+  audioMuted: boolean;
+  /** Gamepad rumble on (where the browser and the pad support it). */
+  rumble: boolean;
   /** Whether the driver has acknowledged the first-launch disclaimer (spec 13). */
   disclaimerAcknowledged: boolean;
   /** Unit of the speed readouts (`src/ui/units.ts`); the physics stays in m/s. */
@@ -105,6 +109,8 @@ export function defaultSettings(): Settings {
     bindings: cloneBindings(DEFAULT_BINDINGS),
     mouseSteering: false,
     audioVolume: DEFAULT_AUDIO_VOLUME,
+    audioMuted: false,
+    rumble: true,
     disclaimerAcknowledged: false,
     speedUnit: DEFAULT_SPEED_UNIT,
   };
@@ -265,6 +271,8 @@ export function parseSettings(value: unknown): Settings {
   if (bindings) settings.bindings = bindings;
   if (typeof value.mouseSteering === 'boolean') settings.mouseSteering = value.mouseSteering;
   if (isUnitInterval(value.audioVolume)) settings.audioVolume = value.audioVolume;
+  if (typeof value.audioMuted === 'boolean') settings.audioMuted = value.audioMuted;
+  if (typeof value.rumble === 'boolean') settings.rumble = value.rumble;
   if (typeof value.disclaimerAcknowledged === 'boolean')
     settings.disclaimerAcknowledged = value.disclaimerAcknowledged;
   const speedUnit = parseSpeedUnit(value.speedUnit);
@@ -281,6 +289,8 @@ function isValidSettings(s: Settings): boolean {
     parseBindings(s.bindings) !== undefined &&
     typeof s.mouseSteering === 'boolean' &&
     isUnitInterval(s.audioVolume) &&
+    typeof s.audioMuted === 'boolean' &&
+    typeof s.rumble === 'boolean' &&
     typeof s.disclaimerAcknowledged === 'boolean' &&
     parseSpeedUnit(s.speedUnit) === s.speedUnit
   );

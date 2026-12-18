@@ -152,6 +152,11 @@ body.scene-mode #app {
   align-items: center;
 }
 
+.menu-sliders .menu-check {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .menu-help {
   flex-basis: 100%;
   margin: 0.25rem 0 0;
@@ -615,8 +620,8 @@ body.scene-mode #app {
   bottom: 3rem;
   height: 1.5rem;
   /* Dark on snow, with a light edge on a dark road. */
-  border-bottom: 1px solid rgb(20 30 40 / 55%);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 35%);
+  border-bottom: 2px solid rgb(15 22 30 / 80%);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 45%);
   pointer-events: none;
 }
 
@@ -640,7 +645,13 @@ body.scene-mode #app {
 }
 
 .mouse-mark .mouse-mark-lock {
-  height: 0.75rem;
+  /* Full lock: near-black with a white outline, so the ticks read on bright snow and dark asphalt. */
+  height: 1rem;
+  width: 4px;
+  background: rgb(10 15 20 / 92%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 85%),
+    0 0 3px 1px rgb(0 0 0 / 35%);
 }
 
 .scene-view.mouse-steering {

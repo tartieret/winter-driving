@@ -6,8 +6,8 @@
  * - **drills**: drills 1 to 7, each playable once in the drill registry (`src/scenarios/drills.ts`,
  *   listed through `./drills.ts`), else "coming soon";
  * - **freeDrive**: road choice (`./freeDrive.ts`), Start, the key list;
- * - **settings**: quality preset, field of view per camera, speed unit, stored through
- *   `src/ui/storage.ts` and applied at once;
+ * - **settings**: quality preset, field of view per camera, speed unit, sound and rumble (issue
+ *   #34), stored through `src/ui/storage.ts` and applied at once;
  * - **controls** (from settings): mouse steering and the key bindings (issue #27, owner review
  *   R37), stored and applied the same way;
  * - **driving** (and **ended**, after the recording limit): the road, the HUD;
@@ -116,6 +116,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
         fieldOfViewDeg: { ...settings.fieldOfViewDeg, [camera]: deg },
       }),
     speedUnit: (speedUnit) => updateSettings({ ...settings, speedUnit }),
+    sound: (change) => updateSettings({ ...settings, ...change }),
     clearData: clearMyData,
   });
   const controlsScreen = buildControls({

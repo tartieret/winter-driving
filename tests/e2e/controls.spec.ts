@@ -54,13 +54,18 @@ test('a remapped key survives a reload, and reset brings the defaults back', asy
   await page.keyboard.press('KeyR');
   await expect(page.getByText(/R cannot drive/)).toBeVisible();
   await expect(slot).toHaveText('W');
+  // So are the keys that work the menus (Space and Enter press the focused button).
+  await slot.click();
+  await page.keyboard.press('Space');
+  await expect(page.getByText(/Space cannot drive/)).toBeVisible();
+  await expect(slot).toHaveText('W');
 
   // A key of another action swaps with this one.
   await slot.click();
   await page.keyboard.press('KeyS');
   await expect(slot).toHaveText('S');
   await expect(page.locator('[data-action="brake"][data-slot="1"]')).toHaveText('W');
-  await expect(page.getByText('S moved here from Brake.')).toBeVisible();
+  await expect(page.getByText('S moved here from Brake, which now uses W.')).toBeVisible();
 
   // Stored, and read back after a reload.
   const stored = await page.evaluate((key) => window.localStorage.getItem(key), SETTINGS_KEY);

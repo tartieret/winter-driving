@@ -86,6 +86,8 @@ const custom: Settings = {
   },
   mouseSteering: true,
   audioVolume: 0.3,
+  audioMuted: true,
+  rumble: false,
   disclaimerAcknowledged: true,
   speedUnit: 'mph',
 };
@@ -97,6 +99,8 @@ describe('settings', () => {
     expect(storage.loadSettings()).toMatchObject({
       quality: 'medium',
       audioVolume: DEFAULT_AUDIO_VOLUME,
+      audioMuted: false,
+      rumble: true,
       disclaimerAcknowledged: false,
       bindings: DEFAULT_BINDINGS,
     });
@@ -174,6 +178,8 @@ describe('settings', () => {
     ['quality', { quality: 7 }],
     ['volume below 0', { audioVolume: -0.1 }],
     ['volume not finite', { audioVolume: null }],
+    ['mute not boolean', { audioMuted: 1 }],
+    ['rumble not boolean', { rumble: 'on' }],
     ['disclaimer not boolean', { disclaimerAcknowledged: 'yes' }],
     ['speed unit unknown', { speedUnit: 'knots' }],
     ['field of view out of range', { fieldOfViewDeg: { driver: 500 } }],
@@ -213,6 +219,33 @@ describe('settings', () => {
         bindings: {
           ...custom.bindings,
           keyboard: { ...custom.bindings.keyboard, brake: ['KeyR'] },
+        },
+      },
+    ],
+    [
+      'binding a menu key (Space presses the focused button)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['ArrowDown', 'Space'] },
+        },
+      },
+    ],
+    [
+      'binding a menu key (Enter presses the focused button)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['ArrowDown', 'Enter'] },
+        },
+      },
+    ],
+    [
+      'binding a menu key (the keypad Enter)',
+      {
+        bindings: {
+          ...custom.bindings,
+          keyboard: { ...custom.bindings.keyboard, brake: ['ArrowDown', 'NumpadEnter'] },
         },
       },
     ],

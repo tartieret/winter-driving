@@ -297,6 +297,8 @@ export interface SettingsHandlers {
   quality: (quality: QualityPresetId) => void;
   fieldOfView: (camera: CameraMode, deg: number) => void;
   speedUnit: (unit: SpeedUnit) => void;
+  /** Sound and rumble: the changed fields. */
+  sound: (change: Partial<SoundSettings>) => void;
   /** "Clear my data", once confirmed. Resolves when done; the buttons stay disabled meanwhile. */
   clearData: () => Promise<void>;
 }
@@ -363,6 +365,7 @@ export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
     return radio;
   });
 
+  const sound = buildSoundSettings(handlers.sound);
   const controls = button(STRINGS.bindings.open);
   controls.dataset['open'] = 'controls';
 
@@ -370,7 +373,7 @@ export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
   note.setAttribute('role', 'status');
   const data = buildMyData(handlers.clearData);
   const back = button(STRINGS.common.back, 'menu-button menu-back');
-  root.append(quality, fov, units, controls, note, data.root, back);
+  root.append(quality, fov, units, sound.root, controls, note, data.root, back);
 
   const show = (settings: Settings): void => {
     for (const radio of qualityRadios) radio.checked = radio.value === settings.quality;
@@ -379,6 +382,7 @@ export function buildSettings(handlers: SettingsHandlers): SettingsScreen {
       describe();
     }
     for (const radio of unitRadios) radio.checked = radio.value === settings.speedUnit;
+    sound.show(settings);
   };
   const setNote = (text: string | null): void => {
     note.textContent = text ?? '';
@@ -498,7 +502,11 @@ export function buildControls(
       status.textContent =
         result.movedFrom === null
           ? STRINGS.bindings.saved(name, STRINGS.bindings.actions[action])
-          : STRINGS.bindings.moved(name, STRINGS.bindings.actions[result.movedFrom]);
+          : STRINGS.bindings.moved(
+              name,
+              STRINGS.bindings.actions[result.movedFrom],
+              result.replacedBy === null ? null : STRINGS.bindings.keyName(result.replacedBy),
+            );
     } else if (result.reason === 'reserved') status.textContent = STRINGS.bindings.reserved(name);
     else if (result.reason === 'onlyKey' && result.action !== null)
       status.textContent = STRINGS.bindings.onlyKey(name, STRINGS.bindings.actions[result.action]);
@@ -578,6 +586,62 @@ export function buildControls(
 }
 
 /** "Clear my data" (spec 13), with a confirmation step so one click cannot wipe everything. */
+/** The settings that the sound and rumble section changes. */
+export type SoundSettings = Pick<Settings, 'audioVolume' | 'audioMuted' | 'rumble'>;
+
+/** Step of the volume slider, percent. */
+export const VOLUME_STEP_PCT = 5;
+
+/** Sound and rumble (issue #34): mute, master volume, gamepad rumble. */
+function buildSoundSettings(change: (c: Partial<SoundSettings>) => void): {
+  root: HTMLElement;
+  show: (settings: SoundSettings) => void;
+} {
+  const root = el('fieldset', 'menu-sliders menu-sound');
+  root.append(el('legend', undefined, STRINGS.sound.title));
+  const checkbox = (name: string, text: string): HTMLInputElement => {
+    const label = el('label', 'menu-check');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.name = name;
+    label.append(input, el('span', undefined, text));
+    root.append(label);
+    return input;
+  };
+
+  const mute = checkbox('audio-muted', STRINGS.sound.mute);
+  const volumeLabel = el('label');
+  const volumeText = el('span');
+  const volume = el('input');
+  volume.type = 'range';
+  volume.name = 'audio-volume';
+  volume.min = '0';
+  volume.max = '100';
+  volume.step = String(VOLUME_STEP_PCT);
+  volumeLabel.append(volumeText, volume);
+  root.append(volumeLabel, el('p', 'menu-help', STRINGS.sound.help));
+  const rumble = checkbox('rumble', STRINGS.sound.rumble);
+  root.append(el('p', 'menu-help', STRINGS.sound.rumbleHelp));
+
+  const describe = (): void => {
+    volumeText.textContent = STRINGS.sound.volume(Number(volume.value));
+  };
+  mute.addEventListener('change', () => change({ audioMuted: mute.checked }));
+  volume.addEventListener('input', () => {
+    describe();
+    change({ audioVolume: Number(volume.value) / 100 });
+  });
+  rumble.addEventListener('change', () => change({ rumble: rumble.checked }));
+
+  const show = (settings: SoundSettings): void => {
+    mute.checked = settings.audioMuted;
+    volume.value = String(Math.round(settings.audioVolume * 100));
+    describe();
+    rumble.checked = settings.rumble;
+  };
+  return { root, show };
+}
+
 function buildMyData(clearData: () => Promise<void>): {
   root: HTMLElement;
   reset: () => void;

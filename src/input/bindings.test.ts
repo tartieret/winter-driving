@@ -28,7 +28,7 @@ describe('rebindKey', () => {
   it('binds a free key to a slot, without changing the input', () => {
     const before = cloneBindings(DEFAULT_BINDINGS);
     const r = rebindKey(DEFAULT_BINDINGS, 'throttle', 1, 'KeyI');
-    expect(r).toMatchObject({ ok: true, movedFrom: null });
+    expect(r).toMatchObject({ ok: true, movedFrom: null, replacedBy: null });
     if (!r.ok) return;
     expect(r.bindings.keyboard.throttle).toEqual(['ArrowUp', 'KeyI']);
     expect(boundKeyCodes(r.bindings).has('KeyW')).toBe(false);
@@ -38,7 +38,7 @@ describe('rebindKey', () => {
 
   it('swaps a key bound to another action with the slot it goes to', () => {
     const r = rebindKey(DEFAULT_BINDINGS, 'throttle', 1, 'KeyS');
-    expect(r).toMatchObject({ ok: true, movedFrom: 'brake' });
+    expect(r).toMatchObject({ ok: true, movedFrom: 'brake', replacedBy: 'KeyW' });
     if (!r.ok) return;
     expect(r.bindings.keyboard.throttle).toEqual(['ArrowUp', 'KeyS']);
     expect(r.bindings.keyboard.brake).toEqual(['ArrowDown', 'KeyW']);
@@ -61,7 +61,8 @@ describe('rebindKey', () => {
       keyboard: { ...one.bindings.keyboard, halfPedal: ['ShiftLeft'] },
     };
     const added = rebindKey(single, 'halfPedal', 1, 'KeyW');
-    expect(added).toMatchObject({ ok: true, movedFrom: 'throttle' });
+    // The empty slot had no key to give: throttle only loses W.
+    expect(added).toMatchObject({ ok: true, movedFrom: 'throttle', replacedBy: null });
     if (!added.ok) return;
     expect(added.bindings.keyboard.halfPedal).toEqual(['ShiftLeft', 'KeyW']);
     expect(added.bindings.keyboard.throttle).toEqual(['ArrowUp']);
@@ -80,8 +81,9 @@ describe('rebindKey', () => {
     });
   });
 
-  it("refuses the app's keys, Tab, modifiers and codes that cannot be stored", () => {
-    for (const code of ['KeyR', 'KeyC', 'Escape', 'Tab', 'ControlLeft', 'AltRight', 'MetaLeft'])
+  it("refuses the app's keys, the menu keys, modifiers and codes that cannot be stored", () => {
+    const reserved = ['KeyR', 'KeyC', 'Escape', 'Tab', 'Enter', 'NumpadEnter', 'Space'];
+    for (const code of [...reserved, 'ControlLeft', 'AltRight', 'MetaLeft'])
       expect(rebindKey(DEFAULT_BINDINGS, 'brake', 0, code)).toMatchObject({
         ok: false,
         reason: 'reserved',
