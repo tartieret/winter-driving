@@ -996,6 +996,62 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   `src/app/preview.ts` to apply inputs on arrival; for the benchmark, change the factor in
   `physicsBudget.test.ts`.
 
+### R26. V10: a spinning front tire on packed snow still pulls; restate "lower acceleration" as lost steering
+
+**Status:** Proposed, pending owner review (changes a spec target: the owner's call) ·
+**Date:** 2026-12-18 · **Issue:** #24 · **PR:** see the issue
+
+- **Found:** V10's second half (full throttle with TCS off accelerates less than gentle throttle
+  0.3) does not hold: on the 8 % snow grade the car gains 1.045 m/s² at full throttle with TCS
+  off, 0.967 m/s² with TCS on and 0.776 m/s² at gentle throttle (8 s runs,
+  `tests/validation/hillStart.test.ts`, at 1 ms). The snow tire's curve (MathWorks snow shape,
+  spec 4.3) keeps about 91 % of its peak at full spin.
+- **Evidence:** measured slip curves of winter tires on packed snow are flat or still rising past
+  the peak, not falling:
+  - Shoop, "Three Approaches to Winter Traction Testing", CRREL Report 93-9, 1993
+    ([PDF](https://apps.dtic.mil/sti/pdfs/ADA276484.pdf)): on medium-packed snow the snow tire
+    "shows no initial peak and maintained a high traction coefficient (even increasing slightly)"
+    at high slip (figure 3); the snow test sections gave "gently decreasing" and "relatively flat"
+    curves (figures 5d, 5e).
+  - Svendenius, TFRT-7617, Lund University, 2007, VTI measurements in Arjeplog (already cited in
+    spec 11, [PDF](https://lup.lub.lu.se/search/files/4590032/8627412.pdf)), section 2.3: for
+    winter and studded tires on snow, "no particular force peak".
+  - By contrast, the friction drop at high slip is documented on ice, from frictional melting
+    (Jimenez and Sandu, Tire Science and Technology 48(1), 2020,
+    [PDF](https://par.nsf.gov/servlets/purl/10216180)): a Phase 2 surface, not packed snow.
+- **Proposed:**
+  - **Keep the snow curve** (no calibration): bending its post-peak shape down to pass V10 would
+    contradict the measurements above (Product Rule 1). The `it.fails` test stays, with these
+    sources, and turns red if a calibration ever makes it pass.
+  - **Restate V10's second half** (W17): "full throttle with TCS off: front slip over 0.3, and the
+    same steering turns the car less than with gentle throttle or with TCS on". Measured with the
+    road wheels at 5° from 3 s, ESC off: 16.0° of heading change with the wheels spinning, against
+    21.3° at gentle throttle and 22.3° at full throttle with TCS on. The test asserts under 85 %
+    of both. Basis: combined slip and the friction ellipse (spec 4.2; Pacejka, chapter 4): a tire
+    spending its grip on drive has little left to steer with. ICBC names the same risk:
+    "Accelerate gently. Sudden starts can send a vehicle into a skid or cause the wheels to spin."
+    (Learn to Drive Smart, chapter 8,
+    [PDF](https://icbc.com/assets/en/78p0sfcDF4A7jbd0zXgpB3/drivers8.pdf)).
+  - **Drill 4 (#40) must not teach that flooring it climbs slower or no faster than a gentle
+    start.** On packed snow the model, like the measurements, climbs a little faster with the
+    wheels spinning. The drill teaches what the sources support: spinning wheels steer poorly and
+    can start a skid, so accelerate gently, and TCS keeps the wheels near their peak.
+- **Alternatives:**
+  - **Calibrate the snow curve's post-peak drop** (E or C, spec 4.3) so V10 passes: no source
+    supports a falling curve on packed snow, and it would also lower the locked-wheel force,
+    lengthening the ABS-off stops on snow and moving the TCS and lift-off runs, with no
+    measurement asking for it.
+  - **Model snow polishing** (friction falling with spin time as the tire melts and polishes the
+    snow into ice): a real effect, but a time- and temperature-dependent one with no source for
+    its rate; a Phase 2 question with the ice surface.
+  - **Drop V10's second half** and keep only the slip condition: loses the teaching point.
+- **Why:** correct physics over spectacle (Product Rule 1) and teach the official technique
+  (Product Rule 3), with the measurement deciding the target, not the target the curve.
+- **Where:** `tests/validation/hillStart.test.ts`, W17, `docs/spec.md` section 11 (V10 row, to
+  change once the owner agrees).
+- **To reverse:** keep spec 11's V10 as written and accept the `it.fails`, or calibrate the snow
+  curve as in the first alternative (`src/physics/surfaces.ts`).
+
 ## Blocked
 
 ### B1. Hosting for the public site

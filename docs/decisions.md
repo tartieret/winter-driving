@@ -256,3 +256,26 @@ R25)
 - **To reverse:** change `INPUT_LATENCY_MS`, or drop `timeOriginMs` from `init` to apply inputs on
   arrival; V13 then fails at 30 fps.
 
+
+## W17. V10's second half: a spinning tire on packed snow loses steering, not climb
+
+**Date:** 2026-12-18 · **Status:** Proposed in PR (#24), pending owner review
+(`docs/owner-review.md`, R26)
+
+- **Proposed:** spec 11's V10 reads "full throttle with TCS off: front slip over 0.3 and lower
+  acceleration than gentle throttle". Measured slip curves of winter tires on packed snow are flat
+  or still rising past the peak (Shoop, CRREL Report 93-9, 1993, figures 3, 5d, 5e; Svendenius,
+  TFRT-7617, 2007, section 2.3), so a spinning tire still pulls about as hard as one at its peak,
+  and full throttle climbs at least as fast. The second half becomes: "front slip over 0.3, and the
+  same steering (road wheels at 5° from 3 s, ESC off) turns the car by under 85 % of what it does
+  at gentle throttle with TCS on and at full throttle with TCS on". Basis: combined slip and the
+  friction ellipse (spec 4.2), and ICBC's warning that sudden starts spin the wheels and can start
+  a skid (Learn to Drive Smart, chapter 8).
+- **Drill 4 (#40):** teaches gentle throttle because spinning wheels steer poorly and can start a
+  skid, and TCS keeps the wheels near their peak; it does not claim that flooring it climbs slower.
+- **Alternatives:** a falling snow curve calibrated to the old wording (no source); modelling snow
+  polishing under a spinning tire (no source for its rate, Phase 2 with ice); dropping the second
+  half.
+- **Why:** correct physics over spectacle (Product Rule 1); the measurement sets the target.
+- **Where:** `tests/validation/hillStart.test.ts` (the old wording stays as an `it.fails` with its
+  sources), `docs/spec.md` section 11 (V10 row, once the owner agrees).
