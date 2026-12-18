@@ -11,6 +11,7 @@ import {
   CoachEventDetector,
   bicycleYawRate,
   classifyReaction,
+  slipStillGrowing,
   detectEvents,
   type CoachEvent,
   type CoachEventOptions,
@@ -533,6 +534,112 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
     expect(classifyReaction({ ...base, changes: [{ channel: 'brake', delta: -0.5 }] })).toBe(true);
     expect(classifyReaction({ ...base, changes: [{ channel: 'steer', delta: 0.1 }] })).toBe(false);
     expect(classifyReaction({ ...base, changes: [{ channel: 'brake', delta: 0.5 }] })).toBe(false);
+  });
+
+  it('calls taking back a counter-steer in a rear skid right, not steering into it (R44)', () => {
+    const base = {
+      direction: 1 as const,
+      inputAtOnset: {
+        steer: -0.1,
+        throttle: 0,
+        brake: 0,
+        handbrake: false,
+        aids: { abs: true, tcs: true, esc: false },
+      },
+      changes: [{ channel: 'steer' as const, delta: 0.05 }],
+    };
+    const easing = { slipGrowing: false };
+    // Nose swinging left, the slide no longer growing: unwinding a right-hand counter-steer, the
+    // wheel still right or straight.
+    expect(classifyReaction({ ...base, ...easing, type: 'rear', steer: -0.05 })).toBe(true);
+    expect(classifyReaction({ ...base, ...easing, type: 'rear', steer: 0 })).toBe(true);
+    // Past straight, toward the swing: steering into the skid.
+    expect(classifyReaction({ ...base, ...easing, type: 'rear', steer: 0.01 })).toBe(false);
+    // Letting go of the counter-steer while the slide still grows: wrong.
+    expect(classifyReaction({ ...base, slipGrowing: true, type: 'rear', steer: -0.05 })).toBe(
+      false,
+    );
+    // Without the steering or the slide's trend, every move toward the swing is wrong, as before.
+    expect(classifyReaction({ ...base, type: 'rear' })).toBe(false);
+    expect(classifyReaction({ ...base, type: 'rear', steer: -0.05 })).toBe(false);
+    // A front skid: more lock toward the turn is wrong wherever the wheel is.
+    expect(classifyReaction({ ...base, ...easing, type: 'front', steer: -0.05 })).toBe(false);
+  });
+
+  it('judges the slide growing over about 50 ms, so a one-sample plateau is not easing', () => {
+    const d = DEG;
+    expect(slipStillGrowing([-4 * d, -5 * d, -5.1 * d, -5.1 * d])).toBe(true);
+    expect(slipStillGrowing([-6 * d, -5.5 * d, -5 * d, -4.5 * d])).toBe(false);
+    expect(slipStillGrowing([-4 * d])).toBe(false);
+  });
+
+  it('finds a counter-steer held at onset and taken back as the car straightens correct', () => {
+    // The driver counter-steers before the slip reaches 4°, then straightens the wheel as the
+    // slip goes: the first change after onset is toward the swing, the wheel still turned right.
+    const found = events(2, (t) => {
+      const frame = rearSkidLeft(t);
+      if (t < 1.2) return frame;
+      return { ...frame, steer: t < 1.6 ? -0.15 : -0.05 };
+    });
+    const reaction = ofKind(found, 'reaction')[0];
+    expect(reaction?.changes).toEqual([{ channel: 'steer', delta: expect.closeTo(0.1, 4) }]);
+    expect(reaction).toMatchObject({ first: true, correct: true });
+    // The same move while the slip still grows (until 1.5 s) lets go too early: wrong.
+    const early = events(2, (t) => {
+      const frame = rearSkidLeft(t);
+      if (t < 1.2) return frame;
+      return { ...frame, steer: t < 1.4 ? -0.15 : -0.05 };
+    });
+    expect(ofKind(early, 'reaction')[0]).toMatchObject({ first: true, correct: false });
+  });
+});
+
+describe('a slide that grows again after a correct reaction (R44)', () => {
+  /**
+   * `rearSkidLeft` to -8° at 1.5 s, easing to -5° by 1.8 s, then growing again to `regrow`° by
+   * 2.2 s (tail out right throughout: a skid to the left, direction +1).
+   */
+  const slideAt = (t: number, regrow: number): number => {
+    if (t < 1.5) return rearSkidLeft(t).slip ?? 0;
+    if (t < 1.8) return -(8 - ((t - 1.5) / 0.3) * 3) * DEG;
+    if (t < 2.2) return -(5 + ((t - 1.8) / 0.4) * (regrow - 5)) * DEG;
+    return -regrow * DEG;
+  };
+  /** Counter-steer at 1.5 s, steering into the swing at 2.0 s, counter-steer again at 2.3 s. */
+  const steerAt = (t: number): number => (t < 1.5 ? 0.1 : t < 2.0 ? -0.05 : t < 2.3 ? 0.3 : -0.2);
+  const run = (regrow: number) =>
+    ofKind(
+      events(2.6, (t) => ({ ...rearSkidLeft(t), slip: slideAt(t, regrow), steer: steerAt(t) })),
+      'reaction',
+    );
+
+  it('opens a new reaction window: the next move is judged, then the first correct one', () => {
+    const reactions = run(9);
+    expect(reactions.map((r) => [r.first, r.correct])).toEqual([
+      [true, true],
+      [false, false],
+      [false, true],
+    ]);
+    // Steering into the swing at 2.0 s, then counter-steering at 2.3 s; all one skid.
+    expect(reactions[1]?.step).toBe(2001);
+    expect(reactions[2]?.step).toBe(2301);
+    expect(new Set(reactions.map((r) => r.skid))).toEqual(new Set([0]));
+  });
+
+  it('does not reopen for growth within 1°, so the steering after it is not judged again', () => {
+    expect(run(5.9).map((r) => [r.first, r.correct])).toEqual([[true, true]]);
+  });
+
+  it('does not reopen for a slide that swings across: that is an overcorrection', () => {
+    // From -5° the tail swings out the other way, to +6° by 2.2 s (a fishtail, a new skid).
+    const found = events(2.6, (t) => ({
+      ...rearSkidLeft(t),
+      slip: slideAt(t, -6),
+      steer: steerAt(t),
+    }));
+    const first = ofKind(found, 'reaction').filter((r) => r.skid === 0);
+    expect(first.map((r) => [r.first, r.correct])).toEqual([[true, true]]);
+    expect(ofKind(found, 'overcorrection')).toHaveLength(1);
   });
 });
 

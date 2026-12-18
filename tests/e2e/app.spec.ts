@@ -156,6 +156,15 @@ test('the drill list shows drills 1 to 7, those not landed yet coming soon', asy
     /coming-soon/,
   );
   await expect(page.getByText('Gentle start on a hill')).toBeVisible();
+  // Drill 6 is playable (#42).
+  await expect(page.locator('.drill-item[data-drill="drill-6-lift-off"]')).not.toHaveClass(
+    /coming-soon/,
+  );
+  // Drill 7 is playable (#43).
+  await expect(page.locator('.drill-item[data-drill="drill-7-overcorrection"]')).not.toHaveClass(
+    /coming-soon/,
+  );
+  await expect(page.getByText('Overcorrection')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
   expect(errors).toEqual([]);
@@ -264,6 +273,92 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThanOrEqual(0);
+  expect(score).toBeLessThanOrEqual(100);
+  expect(errors).toEqual([]);
+});
+
+test('a drill shows its brief at the start, then its cue at the marker line', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  await page.locator('.drill-item[data-drill="drill-2-abs-stop"]').getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  const prompt = page.getByTestId('drill-prompt');
+  // Drill 2: the brief first, then at the braking line (about 2.2 s at 50 km/h) its cue, in place
+  // of the brief.
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toHaveAttribute('data-kind', 'brief');
+  await expect(prompt).toContainText('An obstacle appears: stop.');
+  await expect(prompt).toHaveAttribute('data-kind', 'cue', { timeout: 15_000 });
+  await expect(prompt).toHaveText('Press hard and hold. Do not pump.');
+  // Over a menu the prompt hides.
+  await page.keyboard.press('Escape');
+  await expect(prompt).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('drill 6: braking to a stop before the curve ends the run failed, with a score', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-6-lift-off"]');
+  await item.getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // The drill's brief shows over the road as the run starts.
+  await expect(page.getByTestId('drill-prompt')).toContainText('Stability control is off');
+  // At 62 km/h, 60 m before the curve: brake straight away and hold it. The car stops on the
+  // straight (about 2.5 s with ABS on packed snow), and a car that stops does not complete the
+  // drill, which is about driving through the curve.
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(50);
+  await page.keyboard.down('ArrowDown');
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await page.keyboard.up('ArrowDown');
+  await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
+  const score = Number(await app.getAttribute('data-run-score'));
+  expect(score).toBeGreaterThan(0);
+  expect(score).toBeLessThanOrEqual(100);
+  expect(errors).toEqual([]);
+});
+
+test('drill 7: change lanes at 70 km/h, the run ends with a score', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-7-overcorrection"]');
+  await item.getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // At 70 km/h in the right lane, 75 m (about 3.9 s) before the cones that close it: a short tap
+  // left, then a short tap right to straighten (the keyboard's range at this speed is about half
+  // of full lock, so holding a key turns far more than a lane change needs). Whether the car
+  // clears the cones, slides or runs wide depends on the frame timing of the taps; the run ends
+  // either way (finish line, a hit, or the time limit) with a score.
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(60);
+  await page.waitForTimeout(800);
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(350);
+  await page.keyboard.up('ArrowLeft');
+  await page.waitForTimeout(900);
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(250);
+  await page.keyboard.up('ArrowRight');
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 40_000 });
+  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
+  await expect(app).toHaveAttribute('data-run-outcome', /^(completed|failed)$/, {
+    timeout: 10_000,
+  });
+  const score = Number(await app.getAttribute('data-run-score'));
+  process.stdout.write(
+    `drill 7 in the app: ${await app.getAttribute('data-run-outcome')}, score ${score}\n`,
+  );
+  expect(score).toBeGreaterThan(0);
   expect(score).toBeLessThanOrEqual(100);
   expect(errors).toEqual([]);
 });

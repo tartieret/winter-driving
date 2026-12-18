@@ -29,6 +29,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
   drivers; whether the slide is readable on screen, the end on the bank is fair, and the cure
   feels like the cure, with a keyboard's ramped steering, needs a person.
 
+- **Drill 7, overcorrection (issue #43, PR #135, R44).** With the keyboard, then a gamepad, run drill 7 a few
+  times: change lanes around the cones at 70 km/h, briskly enough that the rear slides, catch it,
+  and straighten the wheels as the car straightens; then hold the counter-steer on purpose. Check
+  that the first slide is catchable and feels like a slide (not a spin from nowhere), that holding
+  the counter-steer swings the tail the other way, that the cue shows at the painted line, and
+  that the finish line 100 m past the cones is visible; let the car run wide once and check that
+  the run ends, failed, as a wheel reaches the snowbank. With the keyboard, check whether taps are
+  enough for a lane change at this speed (the keyboard's range is about half of full lock at
+  70 km/h, so a held key turns far more than a lane change needs). Why: the tests drive scripted
+  steering through the model; they cannot judge the feel, or whether a keyboard driver can do the
+  lane change without spinning.
+
 - **Input sampled independently of the frame rate (#100, R45).** On the reference laptop, in
   Chrome, Firefox and Safari, drive free drive on packed snow with the keyboard, then a gamepad,
   then mouse steering, at the high quality preset and again at the low one (or with Chrome's
@@ -56,6 +68,28 @@ the checks under `Unreleased`, then rename that heading to the release version.
   mapping, the take-over rules and that bindings are stored; they cannot judge how mouse steering
   feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
   visible on every surface and camera.
+
+- **Drill 6, lift-off in a curve (#42, R43).** On `/`, Drills, start "Lift-off in a curve
+  (oversteer)", with the keyboard and with a gamepad. Read the brief at the start, keep about
+  62 km/h into the curve and brake when the "For this drill only: brake now." cue shows; when the
+  rear slides, come off the brake and steer where you want to go. Check that the brief can be read
+  before the curve at 62 km/h (it shows over the road as the run starts); that the HUD speed makes
+  it easy to keep the speed with the keyboard; that braking
+  at the cue makes the rear slide often enough to practise (try a light, a firm and a sudden
+  pedal); that the slide can be caught with the keyboard's steering ramp and speed-sensitive
+  range as well as with a stick; that the "do not brake" cue comes after the brake cue, readable,
+  and not so late that the car has already spun; and that a spin ends the run quickly. Why: the
+  tests check with a scripted driver that braking at the cue makes the rear slide across pedal
+  levels and that the technique scores higher; they cannot judge whether a person keeps the
+  speed, reads the cues in time or can catch the slide with each device.
+
+- **Drill prompts on the road, every drill (#42, R43).** Start drills 2, 5 and 6 and watch the
+  line in the upper middle of the view: the drill's brief at the start, then each cue as the car
+  reaches its line, one at a time, gone after a few seconds and when the run ends; nothing in free
+  drive or over a menu. Check that it is readable on a bright snow scene, does not cover the HUD or
+  the road ahead in the chase and bumper cameras, and that the brief is not too long to read while
+  the car rolls. Why: the tests check which text shows and when; they cannot judge legibility,
+  placement or reading time.
 
 - **Drill 1, feel the grip (#37, R38).** On `/`, open Drills and start "Feel the grip", with the
   keyboard and with a gamepad. Keep about 50 km/h, brake at the painted line beside the cones and
