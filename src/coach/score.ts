@@ -204,7 +204,7 @@ export const SCORING_CALIBRATION: Readonly<ScoringCalibration> = {
   reactionFull: 0.75,
   reactionZero: 2.5,
   quickRecovery: 0.75,
-  // Well past the peak of the slip curve on every surface (0.1 to 0.2): the wheel is sliding.
+  // Well past the peak of the slip curve on every surface (0.1 to about 0.3): the wheel is sliding.
   wheelLockSlip: 0.5,
   thresholdBrakingUse: 0,
   wheelSpinSlip: 0.3,

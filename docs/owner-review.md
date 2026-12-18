@@ -1894,9 +1894,10 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     about 0.95 the coach finds a front skid (no grip left to turn, the friction ellipse), and a
     driver who keeps the pedal steady and the steering held, which is the technique, gets no
     reaction-time points and the "Your correction came late" line. On the model: pedals 0.26 to
-    0.28 with a nudge of steering score 98 to 100; 0.30 with a nudge, and 0.26 to 0.28 with 90° of
+    0.28 with a nudge of steering score 98 to 100; 0.30 with a nudge, and 0.28 with 90° of
     steering wheel held to the stop, score 82 to 85 (the front skid fires; steered for 0.7 s and
-    straightened, 98 to 100); 0.30 with 90° held locks the fronts under
+    straightened, 98 to 100); 0.26 with 90° held to the stop reaches the left snowbank and fails
+    at 79.4, just under a light pedal into the cones; 0.30 with 90° held locks the fronts under
     combined slip and scores 68; a light 0.2 pedal scores 0 on the check (about 70 % of the grip,
     and it hits the cones); a locked pedal (0.35 and up) scores under 0.05.
   - **No cap on a failed run (tried and dropped).** Without a skid event a run collects
