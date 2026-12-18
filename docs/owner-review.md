@@ -767,6 +767,59 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the constants there; `tcs.test.ts` and `hillStart.test.ts` check each
   behaviour.
 
+### R21. ESC: intended yaw rate, friction estimate, dead bands and which wheel it brakes
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #17
+
+- **Decided:**
+  - **What ESC reads.** The yaw rate sensor, the accelerometers, the steering angle, the wheel speed
+    sensors, its own brake pressures and the car's forward and lateral speed (the outputs of a
+    production speed and body slip estimator), plus a nominal model of the car (wheelbase, track,
+    rolling radius). It never reads the surface or its friction.
+  - **Intended yaw rate:** the linear bicycle model of spec 4.5 with the car's own understeer
+    gradient K, which comes out at 0 for the sedan (R15), capped at μ̂·g/Vx with ESC's estimate μ̂.
+  - **Friction estimate μ̂:** the measured acceleration in the road plane over g (both
+    accelerometers, filtered with 0.05 s) is a floor: μ̂ rises to it at once. While the car shows it
+    is at its limit (yaw rate off the linear model by more than the dead band, or ABS or TCS acting),
+    μ̂ falls toward the measured value with a 0.3 s time constant; otherwise it climbs back toward 1.0
+    with 3 s. Bounds 0.1 to 1.0, start 1.0. On the snow lift-off run it comes down to about 0.34.
+  - **Dead bands.** Yaw rate: 0.05 rad/s (about 2.9°/s) plus 15 % of the intended yaw rate. The
+    linear model is neutral but the assembled car understeers a little (R15), and steady cornering
+    below the limit (dry at 0.5 and 0.7 g, snow at 0.25 g) must never wake ESC. Body slip: 6°
+    (spec 4.5), on an estimate lagged by 0.1 s to stand in for a production estimator's delay (it
+    does not model that estimator's drift on low friction).
+  - **Control.** Above 18 km/h, forward only. The yaw error beyond its band gives 4 of brake
+    pressure per rad/s; the body slip beyond 6° gives 0.2 per degree; the two add up as one yaw
+    moment demand. If it slows the car's rotation (or the body slip rule drives it), ESC brakes the
+    front wheel on that side, the outer front; if it adds rotation, the rear wheel on that side, the
+    inner rear, and cuts engine torque by the same share. Requests under 0.02 are dropped. With ABS
+    off, ESC lowers its own request on a wheel whose slip passes 0.15 (from the wheel speed
+    sensor), at 5 per second, so it does not lock the wheel it brakes.
+- **Measured:** sine with dwell on dry asphalt at 80 km/h (CMVSS 126 / FMVSS No. 126 steering,
+  90° to 270° at the steering wheel): with ESC off the car spins (yaw rate one second after the
+  steering still 88 to 106 % of its peak); with ESC on it is 0 % at +1 s and +1.75 s (the standard
+  asks at most 35 % and 20 %) and the car moves 3.2 to 3.5 m sideways at 1.07 s (at least 1.83 m).
+  Lift-off with brake 0.3 on snow on the 100 m circle at 0.25 g (spec 11 V8's manoeuvre): ESC
+  brakes the outer front wheel only, for about 0.27 s, and the body slip peaks at 3.9° instead of
+  4.4°.
+- **Still open:** spec 11 V9 (body slip under 3° with ESC on) is not met in that run, and V8 (over
+  5° with ESC off) is not either: the car does not oversteer enough on a lift-off (1.7° with the
+  lift alone). That is a tire and load calibration question for the validation issue (#22); ESC's
+  gains can be revisited once the car oversteers as V8 asks. ESC acts on the pedal's demand only by
+  raising it on one wheel: it never lowers the pedal pressure on another wheel (the ceiling the
+  aids hook allows), which a production ESC may do while the driver brakes.
+- **Alternatives:** a friction estimate held at the peak with a slow decay (spec 4.5's "recent peak
+  use"; it leaves the target capped low after a slide on a road that grips again, and triggers
+  oversteer interventions there); no dead band beyond a fixed one (intervenes in brisk normal
+  cornering); braking both wheels of a side (more yaw moment, less like Transport Canada's
+  description).
+- **Why:** each rule is the textbook ESC that Transport Canada describes; the values are the
+  smallest that keep ESC out of normal driving and pass the sine with dwell on dry.
+- **Where:** `src/physics/aids/esc.ts` (the `ESC_*` constants), slot in
+  `src/physics/aids/driverAids.ts` (`createDriverAids`).
+- **To reverse:** change the constants there; `src/physics/aids/esc.test.ts` and
+  `tests/validation/stabilityControl.test.ts` check each behaviour.
+
 ## Blocked
 
 ### B1. Hosting for the public site

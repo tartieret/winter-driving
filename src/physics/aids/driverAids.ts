@@ -28,6 +28,7 @@
 import type { AidsState } from '../types';
 import type { VehicleParams } from '../vehicles/params';
 import { Abs, NO_SLIP_LIMIT } from './abs';
+import { Esc } from './esc';
 import {
   clearAbsActivity,
   clearEscActivity,
@@ -95,7 +96,7 @@ export const NO_BRAKE_AID: BrakeAid = {
   update(): void {},
 };
 
-/** The aids `createDriverAids` puts in the TCS and ESC slots (defaults: the car's TCS; ESC empty until #17). */
+/** The aids `createDriverAids` puts in the TCS and ESC slots (defaults: the car's TCS and ESC). */
 export interface BrakeAidSlots {
   tcs?: BrakeAid;
   esc?: BrakeAid;
@@ -193,7 +194,7 @@ function runSlot(
 }
 
 /**
- * The driver aids of a car: ABS, TCS (./tcs), and ESC once #17 fills its slot. Pass it to
+ * The driver aids of a car: ABS, TCS (./tcs), and ESC (./esc). Pass it to
  * `createVehicle` (../vehicle).
  *
  * @param params the car (the ABS converts wheel spin with its rolling radius)
@@ -205,6 +206,6 @@ export function createDriverAids(
 ): CompositeDriverAids {
   return new CompositeDriverAids(params, {
     tcs: slots.tcs ?? createTcs(params),
-    esc: slots.esc ?? NO_BRAKE_AID,
+    esc: slots.esc ?? new Esc(params),
   });
 }

@@ -16,6 +16,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Electronic stability control (#17).** In the drivable preview (`/`) on packed snow and on the
+  dry road, with a keyboard and, if available, a gamepad: corner briskly at a steady speed and
+  check that ESC never brakes (no tug, no loss of speed you did not ask for). Then swerve hard left
+  and right at 60 to 80 km/h, as for a lane change: the car should come back straight instead of
+  spinning, and the braking should feel like the car's, not like a hand on the steering wheel.
+  Why: the tests check the sine with dwell and a lift-off run; whether ESC feels like a production
+  system and never surprises a driver in normal driving needs a person.
+
 - **Drivable preview (#91).** On a laptop in Chrome, Firefox and Safari, open `/`
   (on a build: `npm run build && npm run preview`), press Start on packed snow, then on a dry road.
   Drive a full lap with the keyboard and, if available, a gamepad: the car should accelerate,
