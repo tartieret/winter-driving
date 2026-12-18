@@ -10,6 +10,10 @@ const executablePath = env.PW_CHROMIUM_PATH;
 // Software WebGL (SwiftShader through ANGLE), so the /?scene test renders on machines and CI runners
 // without a GPU instead of falling back to the no-WebGL message.
 const webglArgs = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// Firefox and WebKit run the @smoke tests only, and only when asked (PW_EXTRA_BROWSERS=1, set by
+// `npm run test:smoke:all`; install them first with
+// `npx playwright install firefox webkit`). CI and the default run use Chromium alone.
+const extraBrowsers = env.PW_EXTRA_BROWSERS === '1';
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -29,6 +33,12 @@ export default defineConfig({
         launchOptions: { args: webglArgs, ...(executablePath ? { executablePath } : {}) },
       },
     },
+    ...(extraBrowsers
+      ? [
+          { name: 'firefox', grep: /@smoke/, use: { ...devices['Desktop Firefox'] } },
+          { name: 'webkit', grep: /@smoke/, use: { ...devices['Desktop Safari'] } },
+        ]
+      : []),
   ],
   webServer: {
     command: `npm run build && npx vite preview --port ${port} --strictPort --host 127.0.0.1`,

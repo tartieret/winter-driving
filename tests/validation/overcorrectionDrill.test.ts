@@ -44,7 +44,7 @@ import {
   OVERCORRECTION_FINISH_MARKER,
   OVERCORRECTION_ID,
 } from '../../src/scenarios/drill7Overcorrection';
-import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
+import { DRILLS, SINGLE_PART_ID, type DrillEntry } from '../../src/scenarios/drills';
 import { buildRoadGeometry, sampleRoad, stationAt } from '../../src/scenarios/geometry';
 import type { RunResult } from '../../src/scenarios/run';
 import {
@@ -56,6 +56,12 @@ import type { Scenario } from '../../src/scenarios/types';
 import { encodeInto, isSnapshotStep, ReplayRecorder } from '../../src/worker/recorder';
 import { STATE_SLOT_COUNT } from '../../src/worker/stateCodec';
 import { driveScenario, steerForSteeringWheelDeg, type InputSource } from './harness';
+import {
+  steerRateLimited,
+  WRITE_REFERENCE_TRACES,
+  writeReferenceTrace,
+} from './harness/referenceTrace';
+import { runRecordedDrill } from './harness/drillRun';
 
 const drill = DRILLS.get(OVERCORRECTION_ID) as DrillEntry;
 const scenario = drill.scenario;
@@ -325,5 +331,23 @@ describe('drill 7, overcorrection, scored on recorded runs of the model', () => 
     expect(onsets(gentle)).toEqual([]);
     expect(gentle.result.outcome).toBe('completed');
     expect(gentle.states.every((s) => s.input.brake === 0 && s.input.throttle === 0)).toBe(true);
+  }, 120_000);
+});
+
+/**
+ * The drill's reference input trace (issue #51), from the correct driver (the first lane change, straightened as the car straightens): written to
+ * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
+ * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
+ */
+describe.runIf(WRITE_REFERENCE_TRACES)('drill 7, reference trace', () => {
+  it('writes the correct technique', async () => {
+    // Steering rate limited as a person's hands are (REFERENCE_STEER_RATE): the scripted driver
+    // switches from its planned sine to path-following in one step when the car starts to slide.
+    const run = await runRecordedDrill(
+      drill,
+      steerRateLimited(laneChangeDriver(SWERVES[0] as LaneChange, 'straighten')),
+    );
+    expect(run.result.outcome).toBe('completed');
+    writeReferenceTrace(drill.id, SINGLE_PART_ID, run.record);
   }, 120_000);
 });

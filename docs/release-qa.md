@@ -16,6 +16,73 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
+  browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
+  the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the
+  disclaimer, drill 2 to the post-run screen with a score, the physics worker rate). Then open the
+  production build (`npm run build && npm run preview`) in desktop Firefox and Safari, run one
+  drill to the post-run screen, and check the browser console shows no error. Why: CI runs the
+  smoke tests on Chromium only; Firefox and WebKit, and real Safari, were not run by the change.
+
+- **Reference input traces (issue #51, R48).** On `/`, Drills, at 1280x800: run drills 1 to 7
+  once each, press Replay, and check that the dashed reference lines (steering, throttle, brake)
+  are readable under your own inputs and do not hide them, that the legend shows "reference
+  (scripted)", and that each reference looks like the technique the drill teaches (drill 2: brake
+  down and held, the wheel still as the car stops; drill 5: off the throttle as the front slides;
+  drill 6: off the brake as the rear slides). End a run early (off the road) and check that the
+  reference stops at the run's end. Why: the tests
+  check that each trace scores well when driven again; whether it helps a driver compare needs a
+  person.
+
+- **Frame rate, main-thread time and physics budget on the reference laptop (issue #53, R50).**
+  On the reference laptop of R50 (Core i5-1135G7, Iris Xe, 8 GB dual-channel, 1920x1080 at 60 Hz,
+  on mains power, Windows power mode "Best performance", current Chrome, no other tab or app
+  open). Record the exact model, the Windows display scaling and Chrome's version.
+  1. Open the release build at `/?perf` (or locally: `npm run build && npm run preview`, then
+     `http://localhost:4173/?perf`). Press F11 for full screen. In Settings, check that the quality
+     preset is Medium (the default).
+  2. Free drive, Mountain highway, Start. Drive in the right lane at about 80 km/h for the whole
+     road. The readout at the top of the view shows the frame rate, the mean and 95th percentile
+     main-thread time per frame, the render call's share, and the draw calls and triangles. Write
+     down all of them after 10 s on the straight at the start, on the bridge, and in the shaded
+     curve after it (let each settle for about 5 s).
+  3. Pass: at least 59 fps and a mean under 12 ms at all three places, and the low-frame-rate and
+     "running slow" warnings never show. If it fails, note the draw calls and triangles and try
+     the Low preset (Settings) to see whether the GPU or the main thread is the limit (a frame rate
+     that rises on Low while the main-thread time stays well under 12 ms points at the GPU).
+  4. Main-thread work outside the frame callback (input timer, worker messages, HUD layout and
+     paint, garbage collection): with DevTools open (F12, then the Performance panel; DevTools makes
+     the page a little slower), record 10 s of driving on the bridge. In the Main track, check that
+     the work of each frame (the tasks between two frame markers) stays under 12 ms apart from rare
+     spikes, and note the longest.
+  5. Physics real-time ratio: in the same recording, open the physics worker's track (a worker
+     thread named after `physics.worker`), select the 10 s and read "Scripting" in the Summary tab: under 1 s (10 % of a core,
+     spec 10). Then open `/?worker&seconds=30`: it must report 1000 steps per second (within 1 %),
+     never running slow.
+  6. Repeat steps 1 to 3 in Firefox (the readout works the same; Firefox's timer is coarser, so
+     trust the mean more than the 95th percentile). Put the figures in
+     `docs/reports/mvp.md` (Performance).
+  Why: tests run headless with software WebGL (SwiftShader) on a cloud machine with no GPU, at
+  about 5 to 10 fps; the frame rate and the cost of the draw calls on a laptop GPU can only be
+  measured on the laptop.
+
+- **Replay viewer and telemetry strip (issue #49, PR #141, R47).** On `/`, Drills, at 1280x800 and
+  1920x1080, in Chrome and Firefox on a laptop with integrated graphics: run drills 1, 2, 5, 6 and
+  7 (once well, once badly), press Replay (or P) on the post-run screen. Check that the replay
+  shows the run as you drove it (where the car slid, where it stopped, cones hit disappearing at
+  the hit), that 0.25x and 0.5x are smooth, that the chase and top-down cameras keep the car in
+  sight above the panel, that dragging across the strip and the scrubber is smooth, also on
+  `/?replay` (a synthetic 90 s recording; at least 30 fps: drag for a few seconds and watch for
+  stutter), and that the strip is readable at 1280x800, also the slip and yaw rows of a short
+  drill with small slip: the skid marker lines up with the slip angles growing and the yaw rate
+  leaving its dashed target (in drill 5, the understeer drill, the actual yaw rate stays under the
+  target through the plough, while the dotted ESC target drops onto it), a reaction marker with
+  the steering or pedal change, and each marker colour can be told apart in the legend. In drill
+  1, switch between the dry and packed snow parts. Keyboard only: Tab through the controls, Space,
+  the arrows (held: the replay keeps stepping), C and Esc. Why: headless tests draw WebGL in
+  software at about 10 fps, so the frame rate with the 3D view, and whether the strip helps a
+  driver see what went wrong, need a person on real hardware.
+
 - **Post-run screen (issue #48, PR #137, R46).** On `/`, Drills, at 1280x800 and 1920x1080 (and
   a laptop at 1366x768), run drills 1, 2, 5, 6 and 7 with the keyboard, once well and once badly (drill 5: no
   steering, off the bank). Check that the screen comes up right after each run, that the outcome,

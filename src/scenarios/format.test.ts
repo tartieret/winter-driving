@@ -84,7 +84,6 @@ function scoring(
     safeSpeed: safeSpeedKmh * KMH,
     safeSpeedZone: { road, stationStart: from, stationEnd: to },
     techniqueChecks: checks,
-    referenceTraceId: null,
   };
 }
 

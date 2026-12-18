@@ -26,7 +26,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
-import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
+import { DRILLS, SINGLE_PART_ID, type DrillEntry } from '../../src/scenarios/drills';
 import {
   UNDERSTEER_CALIBRATION,
   UNDERSTEER_FINISH_MARKER,
@@ -44,6 +44,7 @@ import {
   timeline,
   type RecordedDrillRun,
 } from './harness';
+import { WRITE_REFERENCE_TRACES, writeReferenceTrace } from './harness/referenceTrace';
 
 const drill = DRILLS.get(UNDERSTEER_ID) as DrillEntry;
 const scenario = drill.scenario;
@@ -296,5 +297,18 @@ describe('drill 5, too fast into a curve, scored on recorded runs of the model',
     const station = stationAt(geometry, (coast.states.at(-1) as VehicleState).position).station;
     expect(station).toBeGreaterThan(TRAINING_STATIONS.curve1Start);
     expect(station).toBeLessThan(TRAINING_STATIONS.curve1ArcEnd);
+  }, 120_000);
+});
+
+/**
+ * The drill's reference input trace (issue #51), from the correct driver (lift off, add no lock): written to
+ * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
+ * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
+ */
+describe.runIf(WRITE_REFERENCE_TRACES)('drill 5, reference trace', () => {
+  it('writes the correct technique', async () => {
+    const run = await runRecordedDrill(drill, driver(CORRECT));
+    expect(run.result.outcome).toBe('completed');
+    writeReferenceTrace(drill.id, SINGLE_PART_ID, run.record);
   }, 120_000);
 });

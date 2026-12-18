@@ -290,7 +290,9 @@ Thresholds are calibration values.
 - The telemetry strip shows speed, steering, throttle, brake, front and rear slip angle, yaw rate
   against target, and aid activity, with markers at the events of 8.2.
 - Drills overlay a reference input trace, recorded once by the developers and stored with the
-  drill.
+  drill, one per drill part (`DrillPart.referenceTrace`). In the MVP the traces come from the
+  test suite's scripted correct-technique drivers; a skid-course driver re-records them in the
+  beta (R48).
 - The last replay of each drill and the best score are kept in IndexedDB; settings and scores in
   `localStorage`.
 

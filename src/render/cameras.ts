@@ -236,3 +236,26 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 }
+
+/**
+ * Frames `camera` for the part of a `width` × `height` px canvas above a panel `coveredPx` tall
+ * along its bottom (the replay viewer, src/ui/replayViewer.ts): the picture is drawn as if the
+ * canvas ended at the panel's top edge, so the car the cameras centre stays in sight, and it goes
+ * on under the panel. `coveredPx` of 0 (or less) restores the whole canvas.
+ */
+export function frameAbovePanel(
+  camera: PerspectiveCamera,
+  width: number,
+  height: number,
+  coveredPx: number,
+): void {
+  const visible = Math.round(height - Math.max(0, coveredPx));
+  if (coveredPx <= 0 || visible < height * 0.25) {
+    camera.clearViewOffset();
+    camera.aspect = width / height;
+  } else {
+    camera.aspect = width / visible;
+    camera.setViewOffset(width, visible, 0, 0, width, height);
+  }
+  camera.updateProjectionMatrix();
+}

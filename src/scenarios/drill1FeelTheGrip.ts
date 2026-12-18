@@ -66,7 +66,6 @@ export function feelTheGripScenario(): Scenario {
       // left out: the car starts at speed, so a driver who never touches the throttle would score
       // 0 on it (an action check), and TCS hides a floored pedal (issue #115, item 2).
       techniqueChecks: ['progressiveBraking'],
-      referenceTraceId: null,
     },
   };
 }

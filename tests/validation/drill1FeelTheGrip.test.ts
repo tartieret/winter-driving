@@ -37,6 +37,7 @@ import {
   stoppingDistance,
   timeline,
 } from './harness';
+import { WRITE_REFERENCE_TRACES, writeReferenceTrace } from './harness/referenceTrace';
 
 const drill = createDrillRegistry([FEEL_THE_GRIP]).get(FEEL_THE_GRIP_ID) as DrillEntry;
 
@@ -241,4 +242,23 @@ describe('drill 1, feel the grip (issue #37)', () => {
     }
     process.stdout.write(`drill 1 across inputs:\n  ${rows.join('\n  ')}\n`);
   }, 300_000);
+});
+
+/**
+ * The drill's reference input trace (issue #51), from the correct driver of each part (`correct()`: hold the speed, brake hard at the line and hold): written to
+ * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
+ * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
+ */
+describe.runIf(WRITE_REFERENCE_TRACES)('drill 1, reference trace', () => {
+  it('writes the correct technique of each part', async () => {
+    for (const part of drill.parts) {
+      const { messages } = await runThroughLoop({
+        scenario: { ...drill.scenario, start: part.start },
+        seconds: 35,
+        fps: 60,
+        driver: correct(),
+      });
+      writeReferenceTrace(drill.id, part.id, replayRecordOf(messages));
+    }
+  }, 120_000);
 });

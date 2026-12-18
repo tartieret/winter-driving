@@ -9,9 +9,10 @@
  * first camera, `station=120` where along the road the drive starts, `scenario=highway` the
  * mountain highway (#44) instead of the tiny example. The app shell replaces this view.
  *
- * Frame cost: `#app` carries `data-frame-ms` (mean main-thread time of the frame callback, ms) and
- * `data-fps` (frames per second), over the last `FRAME_WINDOW` frames, for the Playwright check
- * that records them (tests/e2e/highway.spec.ts).
+ * Frame cost (./frameStats.ts): a readout at the top of the view, and on `#app` the data attributes
+ * `data-fps`, `data-frame-ms` (mean main-thread time of the frame callback, ms), `data-frame-p95-ms`
+ * and `data-render-ms` (the `renderer.render` call's share), over the last `FRAME_STATS_WINDOW`
+ * frames, for the Playwright check that records them (tests/e2e/highway.spec.ts).
  */
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { mountainHighway } from '../scenarios/highway';
@@ -26,6 +27,7 @@ import {
   parseCameraMode,
 } from './cameras';
 import { roadDriveState } from './devStream';
+import { FrameStats, formatFrameStats, writeFrameStats } from './frameStats';
 import { SnapshotBuffer, SNAPSHOT_INTERVAL_S } from './interpolation';
 import { DEFAULT_QUALITY_PRESET, parseQualityPreset, renderSettingsFor } from './quality';
 import {
@@ -40,9 +42,6 @@ import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
 /** Field of view change per key press, degrees. */
 const FOV_STEP_DEG = 5;
-
-/** Frames the frame-cost figures average over. */
-const FRAME_WINDOW = 120;
 
 export function startDevScene(host: HTMLElement, search: string): void {
   const params = new URLSearchParams(search);
@@ -106,7 +105,9 @@ export function startDevScene(host: HTMLElement, search: string): void {
 
   const label = document.createElement('p');
   label.className = 'scene-label';
-  view.append(label);
+  const readout = document.createElement('p');
+  readout.className = 'perf-readout';
+  view.append(label, readout);
   const showCamera = (): void => {
     host.dataset['camera'] = rig.mode;
     label.textContent = `${CAMERA_LABELS[rig.mode]} camera, field of view ${rig.fov}°. C: change camera, [ and ]: field of view.`;
@@ -154,30 +155,34 @@ export function startDevScene(host: HTMLElement, search: string): void {
   window.setInterval(post, SNAPSHOT_INTERVAL_S * 1000);
 
   let lastS: number | undefined;
-  const costs: number[] = [];
-  const intervals: number[] = [];
-  const record = (list: number[], value: number): number => {
-    list.push(value);
-    if (list.length > FRAME_WINDOW) list.shift();
-    return list.reduce((a, b) => a + b, 0) / list.length;
-  };
+  const stats = new FrameStats();
+  let frames = 0;
   const frame = (timeMs: number): void => {
     const began = performance.now();
     const nowS = timeMs / 1000;
-    if (lastS !== undefined) {
-      const interval = record(intervals, nowS - lastS);
-      host.dataset['fps'] = (1 / interval).toFixed(1);
-    }
     const dtS = lastS === undefined ? 0 : nowS - lastS;
+    const intervalS = lastS === undefined ? undefined : dtS;
     lastS = nowS;
     const state = buffer.sample(nowS);
     if (state) {
       car.applyVehicleState(state);
       focusSunOn(winter, state.position);
       rig.update(state, dtS);
+      const renderBegan = performance.now();
       renderer.render(winter.scene, winter.camera);
+      const ended = performance.now();
+      stats.record(intervalS, ended - began, ended - renderBegan);
       host.dataset['scene'] = 'ready';
-      host.dataset['frameMs'] = record(costs, performance.now() - began).toFixed(2);
+      const summary = stats.summary();
+      // The figures change every frame; a readout refreshed twice a second stays legible.
+      if (summary && frames++ % 30 === 0) {
+        const draw = {
+          calls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+        };
+        writeFrameStats(host, summary, draw);
+        readout.textContent = formatFrameStats(summary, draw);
+      }
     }
     requestAnimationFrame(frame);
   };

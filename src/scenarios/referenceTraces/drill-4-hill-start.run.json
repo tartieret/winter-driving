@@ -1,0 +1,7 @@
+{
+  "note": "Scripted correct-technique driver of the validation tests (not a person), synthetic analog input, run through the vehicle model at the 1 ms production step; to be re-recorded by a skid-course driver in the beta (#57).",
+  "samples": [
+    { "time": 0, "steer": 0, "throttle": 0.3, "brake": 0 },
+    { "time": 11.382, "steer": 0, "throttle": 0.3, "brake": 0 }
+  ]
+}

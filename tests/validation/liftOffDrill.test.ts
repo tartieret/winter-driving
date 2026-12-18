@@ -40,7 +40,7 @@ import {
   LIFT_OFF_ID,
   LIFT_OFF_RECOVER_MARKER,
 } from '../../src/scenarios/drill6LiftOff';
-import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
+import { DRILLS, SINGLE_PART_ID, type DrillEntry } from '../../src/scenarios/drills';
 import { buildRoadGeometry } from '../../src/scenarios/geometry';
 import type { RunResult } from '../../src/scenarios/run';
 import type { Marker } from '../../src/scenarios/types';
@@ -48,6 +48,8 @@ import { encodeInto, isSnapshotStep, ReplayRecorder } from '../../src/worker/rec
 import { STATE_SLOT_COUNT } from '../../src/worker/stateCodec';
 import { SEDAN } from '../../src/physics/vehicles/sedan';
 import { driveScenario, pathDriver, RoadPath, type InputSource, type PathError } from './harness';
+import { WRITE_REFERENCE_TRACES, writeReferenceTrace } from './harness/referenceTrace';
+import { runRecordedDrill } from './harness/drillRun';
 
 const drill = DRILLS.get(LIFT_OFF_ID) as DrillEntry;
 const scenario = drill.scenario;
@@ -409,4 +411,18 @@ describe('drill 6, lift-off in a curve: the score teaches the technique (ICBC p.
     expect(markerPromptText(recover.prompt as string)).toMatch(/do not brake/i);
     expect(recover.station).toBeGreaterThan(brake.station);
   });
+});
+
+/**
+ * The drill's reference input trace (issue #51), from the correct driver (brake 0.5 at the cue, then off the brake and steer where you want to go): written to
+ * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
+ * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
+ */
+describe.runIf(WRITE_REFERENCE_TRACES)('drill 6, reference trace', () => {
+  it('writes the correct technique', async () => {
+    const style: Style = { brake: 0.5, ramp: 0.25, cueDelay: 0.6, reaction: 0.6, then: 'correct' };
+    const run = await runRecordedDrill(drill, driver(style));
+    expect(run.result.outcome).toBe('completed');
+    writeReferenceTrace(drill.id, SINGLE_PART_ID, run.record);
+  }, 120_000);
 });
