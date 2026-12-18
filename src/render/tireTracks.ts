@@ -358,7 +358,7 @@ export class TireTracks {
       w.start.distance = distance;
       w.hasEdge = true;
     }
-    w.along += step * (1 - 0.9 * smear);
+    w.along += step * (1 - smear);
     const e = w.end;
     this.setEdge(e, sample.x, sample.y, sample.z, sample, leftX, leftY, leftZ, half);
     e.u = u;
