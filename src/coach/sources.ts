@@ -131,6 +131,7 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
     topics: ['frontSkid'],
     ownWording: '"braking hard while steering, uses up the grip"',
   },
+  'events.frontSkidAbsStop': { cites: [LTDS('p. 116')], topics: ['frontSkid', 'abs'] },
   'events.rearSkid': { cites: [LTDS('p. 123'), MPI], topics: ['rearSkid'] },
   'events.recovered': { cites: [LTDS('p. 117')], topics: [] },
   'events.overcorrection': { cites: [MPI], topics: ['rearSkid'] },

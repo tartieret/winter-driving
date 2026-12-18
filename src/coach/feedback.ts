@@ -9,7 +9,9 @@
  *
  * ## Which lines, in which order
  *
- * 1. **What happened** (`info`): one line per kind of skid the coach found, in the order found.
+ * 1. **What happened** (`info`): one line per kind of skid the coach found, in the order found. In
+ *    a drill that scores `pressAndHoldWithAbs` (drill 2) the front skid line is
+ *    `frontSkidAbsStop`, which repeats press and hold instead of naming braking while steering.
  * 2. **What to work on** (`fix`), most points lost first:
  *    - each technique check of the drill that lost at least `minLostPoints` of the run's 100: its
  *      instruction (`STRINGS.coach.checks`). Worded as what to do, so it reads right when the
@@ -113,9 +115,13 @@ export function feedbackLines(
     if (!lines.some((l) => l.key === key)) lines.push({ key, tone, text: textOf(key) });
   };
 
+  // In a drill that teaches press and hold with ABS (drill 2), braking hard while steering is the
+  // technique: its front skid gets a line that does not blame it.
+  const absStopDrill =
+    breakdown?.techniqueChecks.some((ch) => ch.id === 'pressAndHoldWithAbs') ?? false;
+  const frontSkidKey: FeedbackKey = absStopDrill ? 'events.frontSkidAbsStop' : 'events.frontSkid';
   for (const e of events) {
-    if (e.kind === 'skidOnset')
-      add(e.type === 'front' ? 'events.frontSkid' : 'events.rearSkid', 'info');
+    if (e.kind === 'skidOnset') add(e.type === 'front' ? frontSkidKey : 'events.rearSkid', 'info');
   }
 
   const fixes: Candidate[] = [];

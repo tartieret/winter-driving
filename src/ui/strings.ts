@@ -375,13 +375,21 @@ export const STRINGS = {
 
     /** Post-run feedback on what the coach saw (spec 8.2 events), `feedbackLines`. */
     events: {
-      // Fires on a curve taken too fast and on steered locked or ABS-pulsing front wheels (drills 2
-      // and 3), so it names both causes and leaves "slow down" to the prevention line.
+      // Fires on a curve taken too fast and on steered locked front wheels (drill 3), so it names
+      // both causes and leaves "slow down" to the prevention line. Drill 2 (press and hold with
+      // ABS) gets `frontSkidAbsStop` instead.
       // icbcLtds8 p. 118: skids happen when drivers "go around a corner too fast".
       // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
       // "braking hard while steering uses up the grip" is our wording (R34).
       frontSkid:
         'The front tires slid, and the car went straighter than you steered: they had no grip left to turn. Going around a corner too fast, or braking hard while steering, uses up the grip.',
+      // The front skid of a drill that teaches press and hold with ABS (drill 2): braking hard
+      // while steering is what the drill asks for, so the line does not blame it.
+      // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come to
+      // a complete stop." "ABS which allows you to brake and steer at the same time". "Look and
+      // steer in the direction you want to go."
+      frontSkidAbsStop:
+        'The front tires slid during the stop, and the car went straighter than you steered. With ABS, press down hard on the brake pedal and hold it down: ABS lets you brake and steer at the same time, so look and steer in the direction you want to go.',
       // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
       // mpiSkid: "Driving too fast often results in skidding, regardless of weather conditions."
       rearSkid:

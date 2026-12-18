@@ -194,19 +194,38 @@ describe('feedback lines', () => {
     expect(keys(longStop)).toEqual(['components.stoppingDistance']);
   });
 
-  it('does not blame curve speed for a front skid in a braking run (drills 2 and 3)', () => {
-    // A steered locked or ABS-pulsing front wheel trips the front-skid detector with no curve and
-    // no safe-speed loss: the line must name braking while steering, not tell the driver to slow
-    // down for curves.
+  it('does not blame curve speed for a front skid in a braking run without ABS (drill 3)', () => {
+    // A steered locked front wheel trips the front-skid detector with no curve and no safe-speed
+    // loss: the line must name braking while steering, not tell the driver to slow down for curves.
     const lines = feedbackLines(
       [onset(0, 'front'), recovery(0)],
-      breakdown({}, { pressAndHoldWithAbs: 1, steerAroundObstacle: 1, noAbsPumping: 1 }),
+      breakdown({}, { progressiveBraking: 1, releaseLockedBrakesToSteer: 1 }),
     );
     expect(keys(lines)).toContain('events.frontSkid');
     expect(keys(lines)).not.toContain('components.prevention');
     const front = lines.find((l) => l.key === 'events.frontSkid')?.text;
     expect(front).not.toMatch(/slow down|curve was taken too fast/i);
-    expect(STRINGS.coach.events.frontSkid).toMatch(/braking hard while steering/i);
+    expect(front).toMatch(/braking hard while steering/i);
+  });
+
+  it('gives the ABS stop drill (2) a front-skid line that does not blame braking and steering', () => {
+    const lines = feedbackLines(
+      [onset(0, 'front'), recovery(0)],
+      breakdown({}, { pressAndHoldWithAbs: 1, steerAroundObstacle: 1, noAbsPumping: 1 }),
+    );
+    expect(keys(lines)).toContain('events.frontSkidAbsStop');
+    expect(keys(lines)).not.toContain('events.frontSkid');
+    const front = lines.find((l) => l.key === 'events.frontSkidAbsStop')?.text ?? '';
+    expect(front).not.toMatch(/braking hard while steering|uses up the grip|slow down/i);
+    expect(front).toMatch(/hold it down/i);
+    expect(front).toMatch(/brake and steer at the same time/i);
+  });
+
+  it('keeps the plain front-skid line in free drive and in a curve drill', () => {
+    const events = [onset(0, 'front')];
+    expect(keys(feedbackLines(events, null))).toContain('events.frontSkid');
+    const curve = feedbackLines(events, breakdown({}, { noAddedLockInUndersteer: 1 }));
+    expect(keys(curve)).toContain('events.frontSkid');
   });
 
   it('gives every line the text of its key', () => {
