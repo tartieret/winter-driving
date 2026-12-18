@@ -417,6 +417,64 @@ describe('PhysicsLoop: runs and replays', () => {
     expect(h.messages('snapshot').every((m) => m.runId === 2)).toBe(true);
   });
 
+  it('reset with a start state starts the new run there, and records that start', async () => {
+    const h = await loaded(scenarioWith((s) => (s.run.timeLimit = 0.5)));
+    await h.send('start');
+    h.run(200);
+    h.take();
+    const start = { ...tinyScenario.start, station: 80, offset: 1.75, relativeHeading: Math.PI };
+    await h.send('reset', { runId: 2, start });
+    expect(h.loop.phase).toBe('waiting');
+    const snap = h.messages('snapshot')[0] as { state: ArrayBuffer; runId: number };
+    expect(snap.runId).toBe(2);
+    const state = decodeVehicleState(snap.state);
+    const world = await createRapierWorld(tinyScenario);
+    const expected = vehicleStartOnRoad(start, world.geometries, SEDAN.cgHeight);
+    world.free();
+    expect(state.position.x).toBeCloseTo(expected.position.x, 6);
+    expect(state.position.z).toBeCloseTo(expected.position.z, 6);
+    expect(state.heading).toBeCloseTo(expected.heading, 6);
+    await h.send('start');
+    h.run(1000);
+    expect(replayOf(h).header.start).toEqual(start);
+    // A plain reset goes back to the scenario's own start.
+    h.take();
+    await h.send('reset', { runId: 3 });
+    const back = decodeVehicleState((h.messages('snapshot')[0] as { state: ArrayBuffer }).state);
+    expect(back.position.z).not.toBeCloseTo(expected.position.z, 0);
+  });
+
+  it('refuses a reset start state that fails validation and leaves the car where it is', async () => {
+    const h = await loaded();
+    h.take();
+    await h.send('reset', { runId: 2, start: { ...tinyScenario.start, station: 1e6 } });
+    expect(h.messages('error').map((m) => m.code)).toEqual(['invalidScenario']);
+    expect(h.messages('snapshot')).toEqual([]);
+    expect(h.loop.phase).toBe('waiting');
+  });
+
+  it("with recordLimit 'continue', stops recording at the cap and drives on", async () => {
+    const h = harness({ maxRecordedSteps: 300 });
+    await h.send('init');
+    await h.send('loadScenario', {
+      scenario: rateCheckScenario(),
+      runId: 1,
+      recordLimit: 'continue',
+    });
+    await h.send('start');
+    h.run(1000);
+    expect(h.loop.phase).toBe('running');
+    expect(h.messages('runEnd')).toEqual([]);
+    expect(h.messages('replay')).toEqual([]);
+    expect(h.messages('snapshot').at(-1)?.step).toBeGreaterThan(900);
+    // A reset starts a new run that records again (and continues past the cap again).
+    await h.send('reset', { runId: 2 });
+    await h.send('start');
+    h.run(500);
+    expect(h.loop.phase).toBe('running');
+    expect(h.messages('error')).toEqual([]);
+  });
+
   it('applies the scenario aid switches when the drill fixes them, the driver’s otherwise', async () => {
     const off = { abs: false, tcs: false, esc: false };
     for (const mayChange of [false, true]) {
@@ -491,7 +549,7 @@ describe('PhysicsLoop: input timing (W16)', () => {
     expect(steerAt(record, 44)).toBe(0);
     expect(steerAt(record, 45)).toBeCloseTo(0.5, 4);
     expect(h.loop.lateInputCount).toBe(0);
-    expect(h.messages('runEvent')).toEqual([]);
+    expect(h.messages('runEvent').map((e) => e.kind)).toEqual(['runStart']);
   });
 
   it('converts the main thread clock with the two time origins', async () => {
@@ -558,13 +616,13 @@ describe('PhysicsLoop: input timing (W16)', () => {
     expect(steerAt(record, 19)).toBe(0);
     expect(steerAt(record, 20)).toBeCloseTo(0.5, 4);
     expect(h.loop.lateInputCount).toBe(1);
-    const events = h.messages('runEvent');
+    const events = h.messages('runEvent').filter((e) => e.kind !== 'runStart');
     expect(events.length).toBe(1);
     expect(events[0]).toMatchObject({ runId: 1, kind: 'lateInputs', value: 1 });
     expect(events[0]?.time).toBeCloseTo(0.2, 9);
     expect(record.events).toEqual([{ kind: 'lateInputs', time: events[0]?.time, value: 1 }]);
     const types = h.posted.map((p) => p.message.type);
-    expect(types.indexOf('runEvent')).toBeLessThan(types.indexOf('runEnd'));
+    expect(types.lastIndexOf('runEvent')).toBeLessThan(types.indexOf('runEnd'));
   });
 
   it('keeps the mapping when the clock drops time to catch up', async () => {
@@ -614,4 +672,151 @@ describe('PhysicsLoop: input timing (W16)', () => {
     expect(steerAt(record, 19)).toBe(0);
     expect(steerAt(record, 20)).toBeCloseTo(0.5, 4);
   });
+});
+
+describe('PhysicsLoop: device input, smoothed per step (owner review R45)', () => {
+  const START = 50_000;
+  const NO_KEYS = {
+    steerLeft: false,
+    steerRight: false,
+    throttle: false,
+    brake: false,
+    halfPedal: false,
+  };
+  const AIDS = { abs: true, tcs: true, esc: true };
+  const keys = (fields: Partial<typeof NO_KEYS> = {}) => ({ ...NO_KEYS, ...fields });
+  const devices = (fields: Record<string, unknown> = {}) => ({
+    gamepad: null,
+    mouse: null,
+    pageActive: true,
+    ...fields,
+  });
+  /** The input the step from state `j` to `j + 1` applied, from the replay. */
+  const appliedAt = (record: ReplayRecord, j: number): DriverInput =>
+    inputAtStep(record.inputs, j + 1) as DriverInput;
+
+  async function timed(change: (s: Scenario) => void = () => undefined) {
+    const h = harness({ timeOrigin: 0, inputLatencyMs: 8 });
+    await h.send('init', { timeOriginMs: 0 });
+    await h.send('loadScenario', {
+      scenario: scenarioWith((s) => {
+        s.run.timeLimit = 0.3;
+        change(s);
+      }),
+      runId: 1,
+    });
+    await h.send('deviceInput', {
+      sampledAtMs: START,
+      keys: keys(),
+      devices: devices(),
+      aids: AIDS,
+    });
+    await h.send('start');
+    return h;
+  }
+
+  it('applies a key press at its time plus the latency and ramps it per physics step', async () => {
+    const h = await timed();
+    h.run(10);
+    // Pressed at 5 ms, posted at 10 ms: due at 13 ms. The pedal reaches full in 0.5 s (2 per s).
+    await h.send('deviceInput', {
+      sampledAtMs: START + 5,
+      keys: keys({ throttle: true }),
+      aids: AIDS,
+    });
+    h.run(400);
+    const record = replayOf(h);
+    expect(appliedAt(record, 12).throttle).toBe(0);
+    expect(appliedAt(record, 13).throttle).toBeCloseTo(0.002, 4);
+    expect(appliedAt(record, 112).throttle).toBeCloseTo(0.2, 4);
+    expect(h.loop.lateInputCount).toBe(0);
+  });
+
+  it('keeps the keys when a gamepad sample arrives after them', async () => {
+    const h = await timed();
+    h.run(2);
+    await h.send('deviceInput', {
+      sampledAtMs: START + 1,
+      keys: keys({ brake: true }),
+      aids: AIDS,
+    });
+    // A timer sample taken just after: it carries no keys, so the brake stays held.
+    await h.send('deviceInput', { sampledAtMs: START + 2, devices: devices(), aids: AIDS });
+    h.run(400);
+    const record = replayOf(h);
+    expect(appliedAt(record, 9).brake).toBeCloseTo(0.002, 4);
+    expect(appliedAt(record, 59).brake).toBeCloseTo(0.102, 4);
+  });
+
+  it('narrows the keyboard steering range with the simulated speed', async () => {
+    const h = await timed((s) => (s.start.speed = 100 / 3.6));
+    h.run(10);
+    await h.send('deviceInput', {
+      sampledAtMs: START,
+      keys: keys({ steerLeft: true }),
+      aids: AIDS,
+    });
+    h.run(100);
+    const shown = h.messages('snapshot').at(-1)?.inputDisplay;
+    expect(shown?.source).toBe('keyboard');
+    // Close to 100 km/h: close to a quarter of full lock.
+    expect(shown?.keyboardSteerRange).toBeGreaterThan(0.25);
+    expect(shown?.keyboardSteerRange).toBeLessThan(0.3);
+    expect(shown?.raw.steer).toBe(shown?.keyboardSteerRange);
+  });
+
+  it('posts what the smoothing shows with the snapshots, and nothing for smoothed input', async () => {
+    const h = await timed();
+    h.run(50);
+    const snapshots = h.messages('snapshot');
+    // The start-state snapshot comes before the first step.
+    expect(snapshots[0]?.inputDisplay).toBeUndefined();
+    expect(snapshots.at(-1)?.inputDisplay).toMatchObject({ source: 'keyboard', halfPedal: false });
+    expect(snapshots.every((m) => isWorkerToMainMessage(m))).toBe(true);
+    await h.send('input', { input: input({ steer: 0.5 }), sampledAtMs: START + 50 });
+    h.take();
+    h.run(50);
+    expect(h.messages('snapshot').every((m) => m.inputDisplay === undefined)).toBe(true);
+  });
+
+  it('holds the device state over a pause and restarts the smoothing at resume', async () => {
+    const h = await timed();
+    h.run(2);
+    await h.send('deviceInput', {
+      sampledAtMs: START + 1,
+      keys: keys({ throttle: true }),
+      aids: AIDS,
+    });
+    h.run(98);
+    // Released just before the pause, not yet due: applies from the first step after resume.
+    await h.send('deviceInput', { sampledAtMs: START + 99, keys: keys(), aids: AIDS });
+    await h.send('pause');
+    await h.send('deviceInput', {
+      sampledAtMs: START + 200,
+      keys: keys({ brake: true }),
+      aids: AIDS,
+    });
+    h.run(500);
+    await h.send('resume');
+    h.run(300);
+    const record = replayOf(h);
+    expect(appliedAt(record, 99).throttle).toBeCloseTo(0.182, 4);
+    // After resume: throttle released from 0 (restarted), the brake held while paused ramps.
+    expect(appliedAt(record, 100).throttle).toBe(0);
+    expect(appliedAt(record, 100).brake).toBeCloseTo(0.002, 4);
+  });
+
+  it('carries the aid switches the driver selected, unless the drill fixes them', async () => {
+    const h = await timed((s) => (s.start.driverMayChangeAids = true));
+    const off = { abs: false, tcs: true, esc: false };
+    await h.send('deviceInput', { sampledAtMs: START, devices: devices(), aids: off });
+    h.run(50);
+    expect(appliedAt(replayOfRun(h), 20).aids).toEqual(off);
+  });
+
+  /** Ends the run at its time limit and decodes its replay. */
+  function replayOfRun(h: Harness): ReplayRecord {
+    h.run(400);
+    return replayOf(h);
+  }
 });

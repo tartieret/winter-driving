@@ -1,7 +1,7 @@
 /**
  * Input calibration values (docs/spec.md, section 7). Every smoothing rate, dead zone and curve of
  * the input layer lives here, in one place. Values the spec does not set are recorded in
- * `docs/owner-review.md` (R4); change them there and here together.
+ * `docs/owner-review.md` (R4; the mouse's in R37); change them there and here together.
  *
  * Steering is in normalised units: 1 = full lock, the steering wheel at
  * `FULL_LOCK_STEERING_WHEEL_DEG` (spec 4.4: steering ratio 15:1 times 35° of road-wheel angle).
@@ -45,6 +45,21 @@ export interface InputTuning {
     /** Pedal cap while Shift is held, 0..1 (spec 7). */
     shiftCap: number;
   };
+  /** Mouse steering (spec 7: horizontal position maps linearly to steering). */
+  mouse: {
+    /**
+     * Distance of the pointer from the centre of the view at which the steering reaches full lock,
+     * share of half the view's width. Linear in between; beyond it the steering stays at full lock.
+     */
+    fullLockShareOfHalfWidth: number;
+    /** Steering wheel rate limit, degrees per second at the wheel (the gamepad's, spec 7). */
+    steeringWheelRateDegPerS: number;
+    /**
+     * Change of the pointer's steering request (share of full lock) from the value saved when
+     * another device took over, beyond which the mouse takes back. A pointer at rest never switches.
+     */
+    switchEpsilon: number;
+  };
   /**
    * Longest frame interval the smoothing integrates over, s. A longer gap (tab in the background,
    * a debugger pause) counts as this long, so the inputs never jump after it.
@@ -69,6 +84,11 @@ export const INPUT_TUNING: InputTuning = {
     pedalApplyTimeS: 0.5,
     pedalReleaseTimeS: 0.2,
     shiftCap: 0.5,
+  },
+  mouse: {
+    fullLockShareOfHalfWidth: 0.9,
+    steeringWheelRateDegPerS: 720,
+    switchEpsilon: 0.02,
   },
   maxFrameIntervalS: 0.1,
 };

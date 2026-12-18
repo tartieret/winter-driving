@@ -1133,7 +1133,12 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     unchanged. In the 60 s worker drive (V11) ESC acts on 5033 steps (2882 before this PR), from
     the narrower oversteer band and the body slip rule; steady cornering below the limit (dry 0.5
     and 0.7 g, snow 0.25 g) still never wakes it (release-qa: ESC light activity).
-- **Owner question: restate V8 (and with it V9) from sources.** V8's thresholds are derived, not
+- **Owner answer (2026-12-18, decision card): restate V8 from sources.** Done in W18: V8 now
+  asserts the ISO 9816 tuck-in direction (yaw velocity ratio above 1, body slip growing tail-out)
+  and that a brake added to the lift moves the tail more than the lift alone; no magnitude, since
+  no lift-off measurement on packed snow was found. V9's figures are unchanged; its spec row now
+  names V8's braked run at 0.3.
+- **Owner question (answered above): restate V8 (and with it V9) from sources.** V8's thresholds are derived, not
   sourced (spec 11), and the spec reads "throttle lifted in 0.1 s or brake 0.3 applied", which the
   test reads as both at once. With the sourced tire shape a lift-off on packed snow at 0.25 g
   barely moves the tail (1.5°), a brake application moves it more, and the response is not
@@ -1174,6 +1179,677 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** put the ESC constants back (the oversteer band equal to the understeer one; the
   ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on V9 and the sweep,
   and `esc.test.ts` names each behaviour. Once V8 is restated, replace its `it.fails`.
+
+### R28. App shell: menu structure, look, start camera and pause behaviour
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #31 ·
+**PR:** #113
+
+- **Decided:**
+  - **Screens.** Home (title, the "unvalidated preview" warning, the practice-aid framing, a
+    start-up progress bar, then Free drive, Drills, Settings), Drills (drills 1 to 7 by number and
+    title, each "Coming soon" until its drill is registered), Free drive (packed snow or dry road,
+    Start, the key list), Settings (graphics quality, field of view per camera, speed unit) and
+    Pause (Resume, Restart, Settings, Back to the menu). Esc pauses while driving and goes back one
+    screen in the menus; R restarts and C changes camera while driving, as in the preview.
+  - **Look.** The preview's look carried over: menus on a dark translucent panel over the 3D view,
+    blue buttons with a yellow focus ring, a centred column 40rem wide. The HUD panel is 2rem wider
+    so the TCS and ESC lights fit.
+  - **Start camera.** Chase, as in the preview the owner drove (R19), although the spec names the
+    driver camera as the default; one constant, `START_CAMERA` in `src/app/session.ts`.
+  - **Hidden tab.** Hiding the tab while driving opens the pause menu (the preview resumed on its
+    own when the tab came back).
+  - **Speed unit.** km/h by default, mph as an option; stored with the settings.
+  - **Drill ids.** The planned drills are `drill-1-feel-the-grip` to `drill-7-overcorrection`,
+    each with the key of its title (`PLANNED_DRILLS`, `src/app/drills.ts`). The drill issues give
+    their scenarios these ids and add them to the app's one drill registry (`DRILLS`,
+    `src/scenarios/drills.ts`, R29); a test fails on a registered drill with another id or title.
+  - **Errors.** When the physics worker fails, the home screen shows a fixed sentence from
+    `src/ui/strings.ts` (by reason: stopped, unexpected message, reported error); the technical
+    detail goes to the browser console only.
+- **Alternatives:** separate pages per screen; a first-launch disclaimer screen now (left to #32);
+  the driver camera at start (spec 9); resuming on its own when the tab comes back; no mph.
+- **Why:** grow the shell the owner already drove rather than change its feel; the pause on a
+  hidden tab avoids a car that drives on unexpectedly when the driver comes back.
+- **Where:** `src/app/app.ts`, `src/app/session.ts`, `src/app/drills.ts`, `src/ui/menus.ts`,
+  `src/ui/strings.ts`, `src/ui/units.ts`, `src/ui/style.css`.
+- **To reverse:** the screens are built in `src/ui/menus.ts` and switched in `src/app/app.ts`;
+  the start camera is one constant; the hidden-tab rule is one listener in `src/app/app.ts`.
+
+### R29. Scenario runtime: how each end condition is judged, and a time limit fails a drill
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #35 ·
+**PR:** #114
+
+- **Decided:**
+  - **Reaching the time limit fails a drill** unless a "completed" end condition was met first
+    (the format gives the time limit no outcome of its own). The worker's 10 minute recording cap
+    counts the same way. Free drive has no outcome and reports the same.
+  - **Order:** after each 1 ms step the end conditions are checked in the order the scenario lists
+    them, then the time limit; the first one met ends the run. A drill author puts the condition
+    that should win a tie first.
+  - **Stopped:** speed under the threshold for the hold time, counted in physics steps, and only
+    once the car has been at or above the threshold during the run (as the format says), so a
+    drill that starts at rest does not end at once. Speeding up again restarts the hold.
+  - **Crossed a line:** the car's centre of gravity passes the marker's station in the direction
+    of travel, between the marker's two offsets (taken where the path meets the line). Backwards
+    does not count. "Direction of travel" is the road's direction, not the car's heading: a car
+    that spins and slides tail first over a finish line still crosses it (review of #114). Drills
+    with a spin risk (3, 5, 6, 7) must not use a line alone as their "completed" condition, or
+    must add a heading check when they land. A jump of more than 1 m of station in one step (the car far from the road,
+    where the nearest road point can jump) does not count either. A line counts once, and again
+    only after the car has gone 1 m back behind it (a car settling on a line is one crossing).
+  - **Left the road:** every wheel is beyond the paved edges of every road of the scenario, or
+    past a road's end. A wheel is its centre seen from above (the car's wheelbase, load share and
+    tracks), placed in the road frame at the centre of gravity: off by under 12 cm on the tightest
+    curve the format allows (10 m radius), about 1 cm on a 100 m curve. A car across the edge with
+    one wheel still on the paving is still on the road. Once the car's centre is off a road's
+    paving, the whole road is searched every 20 ms (another leg of a hairpin may be the nearer
+    road), so "left the road" is decided up to 20 ms late rather than on a guess.
+  - **Collision:** the body starts touching any object (a cone as well as a stopped car or a rail,
+    R22): the run ends on that step.
+  - **Run events** (posted, and recorded in the replay): each marker crossing, each object hit, and
+    which end condition ended the run, by their index in the scenario. `runStart` is posted when
+    the run starts. The run result (outcome, end condition, time, markers crossed, objects hit, all
+    events) is built from the replay and the scenario it ran. Known limit: a replay stored before a
+    drill's data changes (markers or end conditions reordered) would be read against the new data;
+    the replay header names the scenario but carries no version of its content. Storing replays
+    (#48, #50) should drop or refuse those, for example with a content hash in the header.
+  - **Drill registry:** the app's one registry of drills (`DRILLS`); the drill select (#31, R28)
+    lists it through `src/app/drills.ts`. Entries carry a title key (a key of
+    `STRINGS.drills.planned` in `src/ui/strings.ts`), not text, and their success criteria are
+    read off the scenario so they cannot disagree with what the worker enforces. It is empty until
+    drills 1 to 7 land, under the ids R28 plans.
+  - The start state's gear is still not applied: the automatic gearbox picks it from the speed
+    (R16).
+- **Alternatives:** a time limit that completes the run (a "hold it for N seconds" drill; can be
+  added to the format later with an outcome field); judging "left the road" by the centre of
+  gravity alone (a car half off the road would end the run) or by the tire contact patches from
+  the suspension (exact on banked curves, but the wheel centres in plan differ by centimetres and
+  need no physics change); counting a cone touch as no collision (a cone hit is a failure in a
+  real skid-control course).
+- **Why:** a drill teaches control, so running out the clock without completing it is not a pass;
+  every rule only reads the state the physics produced (Product Rule 1), and runs in about 1 µs
+  per step, well inside the 0.1 ms step budget.
+- **Where:** `src/worker/runRules.ts` (`ScenarioRunMonitor`, `TRACK_SEARCH_RADIUS`,
+  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`, `FULL_SEARCH_INTERVAL`), `src/scenarios/run.ts` (`RUN_END_REASONS`,
+  `RUN_EVENT`, `OUTCOME_WITHOUT_CONDITION`, `runResult`), `src/scenarios/drills.ts`,
+  `src/worker/loop.ts`.
+- **To reverse:** set `OUTCOME_WITHOUT_CONDITION` to `'completed'` for the time limit; change a
+  rule in `ScenarioRunMonitor.met` (`runRules.test.ts` and `runtime.test.ts` name each behaviour).
+
+### R30. Run score: how each component is measured, and its calibration
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #46 ·
+**PR:** #112
+
+- **Decided:** the score out of 100 keeps the W12 weights (technique 30, prevention 25, reaction
+  time 15, smoothness 15, overcorrection 10, outcome 5) and measures each part from the replay
+  record and the coach events only:
+  - **Technique:** the mean of the drill's checks (R2). Skid checks judge the first reaction the
+    coach saw: a wrong first move then put right earns half; holding the pedals in a skid without
+    pressing harder earns half of "ease off". Action checks: braking time with no wheel locked
+    (slip ratio past -0.5), throttle time with no wheel spinning (slip ratio past 0.3, V10), the
+    share of an ABS stop with the pedal at 80 % or more, steering by 5 % of lock while braking
+    (half credit after a hit), and a locked front wheel rolling again within 0.75 s (nothing at
+    2.5 s or if the car stops locked).
+  - **Prevention:** the highest speed in the drill's safe-speed zone; full marks at the safe speed,
+    nothing at 25 % over (about 56 % more energy), nothing if the car never reaches the zone.
+  - **Reaction time:** onset to the first correct input, full marks at 0.75 s, nothing at 2.5 s or
+    without a correct input (Green 2000: about 0.75 s for an alert driver).
+  - **Smoothness:** steering reversals of more than 5 % of lock beyond 2 plus 2 per skid cost 10 %
+    each; on-off cycles of a pedal beyond one per pedal cost 15 % each.
+  - **Overcorrection:** the worst secondary skid's peak body slip, nothing at 15°.
+  - **Outcome:** run completed; with a drill reference stopping distance, half for completing and
+    half for stopping within it (nothing at 50 % longer).
+  - A run with no skid earns the skid checks, reaction time and overcorrection in full (the
+    driver prevented the skid); an action check the driver never did earns nothing.
+  - Nothing rewards climb time, distance, or spinning the wheels (W17).
+- **Alternatives:** score technique only from the coach's reaction classification (misses pedals
+  held through a skid and actions outside skids); compare inputs with the drill's reference trace
+  (no trace is recorded yet); measure smoothness by steering rate (the keyboard ramp and the
+  gamepad rate limit already cap it, so it would not separate a calm driver from a panicked one).
+- **Why:** spec 8.4 names the components but not how to measure them; these measures follow the
+  official technique (ICBC Learn to Drive Smart, Canada Safety Council on ABS) and make correct
+  technique outrank survival (tested on synthetic runs and on recorded runs of the model).
+- **Where:** `src/coach/score.ts` (`SCORE_WEIGHTS`, `SCORING_CALIBRATION`), tests in
+  `src/coach/score.test.ts` and `tests/validation/scoring.test.ts`. Per-drill weights, check
+  weights and a reference stopping distance go through `ScoreOptions`; the scenario format does
+  not carry them yet.
+- **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
+  measure's function in `src/coach/score.ts`; the tests state the expected ranking.
+
+### R31. Training area: one closed loop, the drills' start positions, cones and how objects look
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #36 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Layout: one closed loop, 1.73 km, driven counter-clockwise.** Entry (20 m), the pad (200 m
+    long, 40 m wide), the lane-change lane (300 m, two 3.7 m lanes), a 180° curve (30 m clothoid,
+    100 m radius arc, 30 m clothoid, 12 m wide), the hill (80 m flat, 100 m at +8 %, 60 m flat top,
+    100 m at -8 %, 180 m flat, 10 m wide), and a second identical curve back to the start. Every
+    part connects to the next, so free drive never meets the end of a road, and the terrain
+    reaches 60 m past the edges as run-off.
+  - **Geometry matches the validation worlds** where the drills run: the arcs are a 100 m radius on
+    level ground (V6 to V9), the middle 80 m of the climb is exactly 8 % (V10, V12), the pad and
+    lane are level and straight. Widths, grades and banks blend over 20 m around each join, so the
+    drills start clear of the joins.
+  - **Dry strip:** the right quarter of the pad (10 m wide, 180 m long), dry asphalt; everything
+    else is packed snow (spec 6.2). Its sides fall on the road mesh's strip lines, so the dry
+    surface the car feels is exactly the strip drawn.
+  - **Start positions (data, `TRAINING_STARTS`):** drill 1 at 50 km/h on the dry strip and on the
+    snow lane beside it, 60 m before their stop lines (V3); drills 2 and 3 at 50 km/h in the right
+    lane, 70 m before the braking line, ABS on and off (V2, V4, V5); drill 4 at rest in the right
+    lane in the middle of the climb, aids on and switchable (V10); drill 5 at 75 km/h, 60 m before
+    the first curve (the arc needs 0.44 g there, above V6's upper bound of 0.40 g for packed snow,
+    which is 71 km/h on 100 m, so the front slides with any calibration that passes V6; a test
+    checks the front axle saturates); drills 6 and 7 at 55
+    km/h (about V8's 0.25 g), ESC off. Free drive starts at rest at the entry, aids switchable.
+    Each drill issue (#37 to #43) may change its own start, as data.
+  - **Cones and lines:** cones at the ends of the drill 1 stop lines; a cone gate at the lane's
+    braking line and a row of three cones closing the right lane 35 m after it (the drill 2 and 3
+    obstacle; V2's stop from 50 km/h takes 27 to 33 m, so braking alone barely stops short and
+    steering around is the way out); five cones on the inside edge of the first arc, every 45°, as
+    points to look toward. Painted lines at the stop lines, the braking line and the top of the
+    climb; the other lines (curve entry and exit, foot of the climb, lane clear) are invisible.
+  - **Objects are now drawn** (they were colliders only): orange cones, a grey stopped car,
+    galvanised rails, white painted lines, at the collider's pose and size. A cone the car hits
+    disappears until the run is reset (R22).
+  - **Known gap: the middle of the infield has no ground.** The terrain is a ribbon 60 m wide on
+    each side of the road (`src/scenarios/terrain.ts`), and the two legs are 200 m apart, so a
+    strip about 55 m wide beside the pad (about 70 m beside the lane) in the middle of the loop,
+    and everything beyond 60 m outside it, has no ground: a car that gets there falls until R.
+    Widening the ribbons does not fix it cheaply: the hill leg's ribbon sits up to 8 m higher
+    than the pad and lane's across the infield, so the two would meet as a cliff. A proper fix is
+    a terrain change (a ground plane or a fill between ribbons) for a later issue. A car
+    that slides off a curve goes to the outside, into the 60 m run-off.
+  - **For drill authors (R29):** a line is crossed by a car sliding tail first too;
+    `markerRoadHeading` gives the road's heading at a line for a heading check.
+- **Alternatives:** four separate roads side by side (the spec format allows it, but the joins
+  overlap two road meshes and leave road ends with nothing past them); one wide pad holding the
+  circle, lane and grade (the 8 % grade cannot sit on a level pad); a stopped car as the drill 2
+  obstacle (left to #38: it ends the run the same way, but a cone row is what a skid-control course
+  uses).
+- **Why:** the drills reuse exactly the geometry their validation targets were checked on
+  (`tests/validation/trainingArea.test.ts` drives each part and compares it with the validation
+  worlds), and a connected loop makes the area usable for free practice too.
+- **Where:** `src/scenarios/trainingArea.ts`, `src/render/objects.ts`, `src/app/freeDrive.ts`
+  (the "Training area" choice in free drive, one more road in the list), cones knocked away and restored in `src/app/session.ts`, tests in `src/scenarios/trainingArea.test.ts`,
+  `tests/validation/trainingArea.test.ts`, `src/render/objects.test.ts`.
+- **To reverse:** change the constants in `src/scenarios/trainingArea.ts`; the tests check the
+  radius, grade, starts and that the car can lap it.
+
+### R32. Mountain highway: layout, scenery and the reset to a safe point
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #44 ·
+**PR:** #117
+
+- **Decided:**
+  - **Layout:** a fictional road (W11) of about 8.8 km, two 3.6 m lanes (7.2 m paved, no paved
+    shoulder), packed snow end to end (spec 6.1: one surface per road outside drill 1). Twelve
+    curves of 150 m to 600 m radius, each with spiral transitions of 50 m to 90 m, alternating left
+    and right so the road winds up a valley and never comes back within 350 m of itself. Grades
+    from -7 % to +7 %, changing by at most 2 % between legs (the road builder blends a change over
+    20 m, so a bigger step would make a crest that lightens the car). The road climbs about 100 m
+    and comes back down.
+  - **Superelevation:** 0.06 rad on curves of 200 m or less, 0.05 up to 350 m, 0.04 up to 500 m,
+    0.03 beyond, half of it on the spirals. 0.06 is the usual maximum on rural roads where snow and
+    ice are common (TAC Geometric Design Guide), so a car stopped on a curve does not slide inward.
+  - **Bridge:** one 140 m level bridge on a straight, a third of the way along; the terrain drops
+    8 m under it (as the terrain builder does). Drawn with a concrete deck, piers about every 35 m
+    and a frozen creek bed. The car drives on the road surface and meets the rails, as elsewhere.
+  - **Guard rails:** on both sides of the bridge and 30 m beyond each end, and on the outside of
+    six curves (20 m beyond each end), 0.6 m beyond the paved edge, drawn as a W-beam on posts
+    every 2 m from the same pieces the car collides with.
+  - **Shaded corners:** four curves, 30 m beyond each end, drawn darker and bluer (colour
+    multiplier 0.72, 0.77, 0.88, fading over 20 m). Visual only: the grip is the same (spec 6.2).
+  - **Snowbanks:** 0.9 m high along both edges, terrain 60 m out from each edge.
+  - **Start:** at rest, 20 m from the start, in the right-hand lane, aids on, the driver may switch
+    them. Free drive offers the highway as "Mountain highway", next to the practice loop (the
+    loop's choices now read "Loop on packed snow" and "Loop on a dry road" under "Road").
+  - **End conditions in free drive:** leaving the road (every wheel off the paving), a collision
+    with a rail and an invisible line 40 m before the end each end a run, and the app starts a new
+    one at once: the picture holds still for 1.5 s with a line saying what happened ("You left
+    the road. The car goes back in its lane, a little behind."), then the car is put back at rest,
+    at the safe point below, or at the start after the end line. Past either end of the road there
+    is no ground. A car nosed into a snowbank with a wheel still on the paving has not left the
+    road and is not reset: the driver steers out, or presses R.
+  - **Free drive at the 10 minute recording cap:** the drive goes on. The worker stops recording
+    the replay at the cap and keeps simulating (free drive keeps no replay yet); a reset or R starts
+    a new recording. Restarting the car to begin a new recording was rejected: it would drop the
+    car's yaw and slip mid-drive, which is hidden help. This needed two optional, compatible fields
+    in the worker protocol (`src/worker/protocol.ts`, no version change): `recordLimit:
+    'continue'` on `loadScenario`, and a `start` state on `reset` (a new start for the run,
+    validated by the worker, so a reset does not rebuild the 9 km world, which takes about half a
+    second).
+  - **Reset to a safe point:** after leaving the road or a collision, the car goes back to the
+    nearest road, 30 m behind where it is along the road, in the centre of the right-hand lane for
+    the way it was moving (from its velocity, or its heading under 1 m/s, so a car sliding tail
+    first keeps its lane), facing along the road, at rest, keeping the driver's aid switches. A
+    station is safe 10 m or more from either end of the road with no cone, stopped car or rail
+    across the lane within 15 m; the search steps back 5 m at a time, then forward. A car past
+    either end of the road, still going away from it, is turned around and put back at that end.
+  - **Controls after a reset** (amends the reset, HUD follow-up PR). The new run starts with the
+    input layer's ramps cleared, as after Resume or R: steering centred and pedals released, then
+    ramping from there with whatever the driver still holds. So steering or throttle held from
+    the slide does not carry its ramped value into the reset run. The code already did this
+    (every new run resets the input controller); the follow-up documents it at the reset.
+  - **Ground rays on a mesh edge:** a wheel ray that lands exactly on an edge shared by two road
+    triangles can miss both in Rapier's single precision (found by the full-length check of this
+    PR, at one point in 2 million). The ground query now casts once more from 2 mm away when the
+    first cast misses, and still measures the contact on the true ray: a missed wheel contact for
+    one step becomes a normal one.
+- **Alternatives:** a dry or bare-pavement patch in the sunny wheel tracks (realistic, but the spec
+  keeps one surface per road in the MVP); a real BC highway profile (W11 rules it out); resetting
+  to the scenario's start (loses the driver's progress on a 9 km road); resetting at the point
+  where the car left the road (the driver would start facing the same hazard at rest); 0.08
+  superelevation (allowed on some rural roads, but a stopped car on packed snow is closer to
+  sliding inward).
+- **Why:** the issue and spec 6.2 set the length, lanes, grades, radii, bridge and shaded corners;
+  the rest follows common Canadian rural highway practice so the road feels ordinary, which is the
+  point: the skills are tested when the driver is not expecting a skid.
+- **Where:** `src/scenarios/highway.ts` (`HIGHWAY_LEGS`, `superelevation`, rail and shade
+  run-outs, end conditions), `src/scenarios/safeReset.ts` (`RESET_*`), `src/app/session.ts`
+  (`RESET_DELAY_MS`, free-drive resets), `src/app/freeDrive.ts`, `src/worker/loop.ts`
+  (`recordLimit`, `reset` with a start), `src/render/shade.ts`,
+  `src/render/guardRail.ts`, `src/render/bridge.ts`, `src/worker/world/rapierWorld.ts`
+  (`EDGE_NUDGE`).
+- **To reverse:** edit a leg or a constant; the tests in `src/scenarios/highway.test.ts`,
+  `src/scenarios/safeReset.test.ts` and `src/worker/world/highway.test.ts` check the spec's limits,
+  the reset rules and that the full length has ground and no rail in a lane;
+  `src/worker/loop.test.ts` checks the reset start and the recording cap, and
+  `tests/e2e/highway.spec.ts` drives the highway off the road and back.
+
+### R33. HUD: layout, grip meter colours, aid light hold and the low-frame-rate warning
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #33 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Layout.** Top left: speed and gear in the chosen unit, the ABS, TCS and ESC lights, the
+    steering wheel (drawn and as text, such as "Wheel 90° left"), then the steering, throttle and
+    brake bars as the car uses them, each with a thin line for what the driver asks for before
+    smoothing (kept from the preview HUD, Product Rule 2). Top right: the grip meter, one upright
+    bar per tire laid out as the car seen from above, and a top-down inset where the car always
+    points up, its front wheels turn with the road-wheel angle, and an arrow shows the direction of
+    travel (hidden under 1 m/s; it covers a full spin). Top centre: the warnings. The camera hint
+    stays at the bottom left. Translucent dark panels, as in the menus (R28).
+  - **Grip meter.** The bar's length is the tire's friction use |F|/(μ·Fz) (spec 8.1), 0 to 100 %.
+    Colour is secondary: blue under 70 %, amber from 70 %, red from 95 % (the tire is at the
+    friction ellipse).
+  - **Sliding and airborne tires** (amends the grip meter, HUD follow-up PR). Past the friction
+    peak the tire's force falls again, so friction use alone showed a locked tire on dry asphalt
+    at about 91 % (amber), as if it had grip in reserve. A tire at or past its peak (normalised
+    combined slip of 1 or more, computed from the wheel's slip ratio, slip angle and surface in
+    the snapshot, as the coach does) now shows a full red bar. A wheel off the ground shows a
+    dashed, empty track with a faded label and the tooltip "Front left: off the ground, no grip",
+    instead of an empty bar that read as all the grip in reserve.
+  - **Aid lights.** Lit while the aid acts, and for 0.15 s after (by simulation time), so ABS's
+    rapid release and reapply does not flicker below what the eye can read. An aid switched off
+    for the drive shows its light struck through, with a tooltip saying so.
+  - **Aid lights see every snapshot** (amends the aid lights, HUD follow-up PR). The lights are
+    fed from every snapshot as it arrives from the worker (60 Hz), not only the one a displayed
+    frame shows, so an intervention shorter than a frame (at 30 fps or less) still lights for the
+    0.15 s hold. The light may come on up to one snapshot interval (about 17 ms) before the
+    picture shows the car at that moment, because the picture trails the newest snapshot by that
+    much. An intervention that starts and ends between two snapshots is still not seen: that
+    needs a "has acted since the last snapshot" flag in the worker contract (a follow-up).
+  - **Low frame rate warning.** Spec 10's "under 30 fps for 5 s", measured over 0.5 s windows (so
+    one long frame neither triggers nor clears it); it goes after 2 s at 30 fps or more. Only time
+    on the road while a run goes counts: menus, pause and a hidden tab reset it. The text says the
+    car's physics is not affected (amended by the HUD follow-up PR: it said "the handling", but
+    the input is sampled once per displayed frame, so control does get coarser at a low frame
+    rate) and points to a lower graphics quality. The running-slow warning
+    (worker, R16) keeps its text and moves next to it.
+- **Alternatives:** a single front and rear axle meter (spec 8.2's axle friction use) instead of
+  four tires; a needle or ring gauge for each tire; a north-up inset with the car turning;
+  aid lights without a hold; a warning on a single slow second.
+- **Why:** per-tire bars show which end of the car lets go first, which is the point of the drills;
+  a car-up inset makes the angle between heading and travel (the slide) read directly; the hold
+  and the windows keep the HUD calm enough to read during a slide.
+- **Where:** `src/ui/hud.ts`, `src/ui/hudModel.ts` (thresholds `GRIP_HIGH`, `GRIP_LIMIT`,
+  `AID_LIGHT_HOLD_S`, `LOW_FRAME_RATE_DEFAULTS`), `src/ui/style.css`, `src/ui/strings.ts`
+  (`hud`), `src/app/session.ts`.
+- **To reverse:** each threshold is one constant in `src/ui/hudModel.ts`; the layout is the
+  `.hud-*` rules in `src/ui/style.css`.
+
+### R34. Coaching text: wording, sources, and which feedback lines a run shows
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #47 ·
+**PR:** #118
+
+- **Decided:** every coaching message is in `STRINGS.coach` (`src/ui/strings.ts`), in the
+  sources' own words where they have them, each with the quote it follows in a comment:
+  - **Drill prompts** (a brief before the drill and a short cue while it runs, off in free drive)
+    for drills 1 to 7. Drill 1 asks for extra space and four seconds of following distance (ICBC
+    Learn to Drive Smart p. 122, Tune-up p. 29); drill 2 "press down hard ... and hold it down",
+    "do not pump" (ICBC p. 116, Canada Safety Council); drill 3 "not hard enough to lock the
+    wheels", "ease off the brakes and then re-apply them" (ICBC p. 116, p. 123, ABS off only);
+    drill 4 "accelerate gently" (ICBC p. 122); drill 5 "take your foot off the accelerator or the
+    brake", "look and steer in the direction you would like to go" (Manitoba Public Insurance);
+    drill 6 "ease off the accelerator", "don't brake" (ICBC p. 117), describing braking or speed
+    in the curve as the cause (W18), not a gentle lift, and saying stability control is off; drill 7 straighten the wheels as the car
+    straightens (Manitoba Public Insurance), with Transport Canada's description of ESC.
+  - **Post-run feedback** per coach event (front skid, rear skid, recovery, overcorrection,
+    pumping), per technique check and per score part, and a line when nothing is to fix. The
+    front-skid line names both causes the detector sees (a corner taken too fast, ICBC p. 118, or
+    braking hard while steering, which locked front wheels show in drill 3) and leaves "slow
+    down" to the prevention line. In a drill that scores `pressAndHoldWithAbs` (drill 2), where
+    braking hard while steering is the technique, the front skid line is `frontSkidAbsStop`
+    instead: press down hard and hold it down, ABS lets you brake and steer at the same time
+    (ICBC p. 116). In such a drill only, `easeOffInSkid` does not judge a skid that starts under
+    an ABS stop (ABS on, brake applied at onset), so "take your foot off the brake" never
+    contradicts press and hold; in any other drill (drill 5's understeer, say) a braked skid with
+    ABS on is still judged, and holding the brake loses marks.
+  - **End of session:** slow down, more following distance, no sudden movements, check
+    drivebc.ca (ICBC newsroom, 2025-11-26), links to ICBC's winter driving page and DriveBC.
+  - **Our own wording, not a source's** (each flagged in `src/coach/sources.ts`): "do not add
+    more steering" in a front-wheel skid (from the concept's drill table: no official source
+    found says it in those words); "as soon as you feel the car slide" (reaction time);
+    "braking hard while steering, uses up the grip" (front skid); "this simulator is a practice aid,
+    not driving instruction" and "take a skid-control course to feel a real slide" (end of session,
+    Product Rule 6).
+  - **Which lines a run shows** (`feedbackLines`, `src/coach/feedback.ts`): what happened (one
+    line per kind of skid), then what to work on, most points lost first (checks, overcorrection
+    and pumping from the events unless a check says the same, prevention only when the car
+    reached the safe-speed zone, reaction time, smoothness, a failed run or a long stop), then a
+    recovery without overcorrection as praise. A check or part must lose at least 0.5 of the 100
+    points to show (`MIN_LOST_POINTS`, calibration).
+- **Alternatives:** cite only ICBC (it has no wording for a front-wheel skid or for straightening
+  the wheels); show every check that lost any mark (a 0.99 check would crowd out the lesson);
+  write the prompts as a coach would say them (closer to the concept's short prompts, further from
+  the official wording the driver hears elsewhere).
+- **Why:** spec 8.5 and Product Rule 3 ask for the official technique with its source. The
+  wording was checked against each page on 2026-12-18 (`COACH_SOURCES`). A quoted dash is written
+  as a colon (no em dash in the repository).
+- **Where:** `src/ui/strings.ts` (`coach`), `src/coach/sources.ts`, `src/coach/feedback.ts`;
+  tests in `src/coach/sources.test.ts` (every string has a source and a source comment; no
+  message tells the driver to pump ABS, brake in a rear skid, add steering in understeer, steer
+  away from the path, or release a brake with ABS on) and `src/coach/feedback.test.ts`.
+- **To reverse:** change a string and its comment and entry in `src/coach/sources.ts`; the tests
+  catch a message without a source or against the technique.
+
+### R35. Disclaimer, desktop-only notice and clear my data: wording, links and behaviour
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #32 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Disclaimer.** A screen "About this simulator" shows instead of the home screen until the
+    person presses "I understand" (stored as `disclaimerAcknowledged` in the settings); Esc does
+    not dismiss it on first launch. Afterwards home's "About and safety" opens it, with Back. The
+    text says it is a free practice aid, not instruction, a test or a certification, that a screen
+    cannot reproduce a real slide, and to learn it for real with a qualified instructor (Product
+    Rule 6; wording in `STRINGS.about`).
+  - **Links** (plain links, new tab, `rel="noopener noreferrer"`; checked on 2026-12-18):
+    ICBC's winter driving page
+    (`https://www.icbc.com/road-safety/safety-and-road-conditions/winter-driving`), DriveBC
+    (`https://www.drivebc.ca/`), and ICBC's "Choosing your driving school" page
+    (`https://icbc.com/driver-licensing/driver-training/Choosing-your-driving-school`), labelled
+    "ask it about a winter or skid-control course". No official ICBC or provincial page lists
+    skid-control courses as such, so the licensed driving school list is the closest official
+    page; a named course provider would be a private business. The "Shift into Winter" site was
+    left out: it is run by a partner organisation, not ICBC or the province.
+  - **Desktop-only notice.** Shown instead of the app when the primary pointer is coarse and no
+    fine pointer exists (phones, tablets without a trackpad or mouse): media queries, no user agent
+    sniffing. The 3D view and the worker do not start behind it. A "Continue anyway" button lets a
+    tablet with a keyboard or gamepad go on. A touch-screen laptop is not caught.
+  - **Clear my data** lives in Settings, under "Your data", with a confirmation step (Yes, clear
+    my data / Cancel). It removes every `winter-driving:` key from `localStorage` and deletes the
+    IndexedDB database; keys of other apps on the origin stay. The rest of the visit runs on the
+    default settings without writing them back, so the disclaimer shows again on the next visit.
+  - **Home note.** "Not in yet" now reads "coaching messages, replays, scores, sound and reverse"
+    (the HUD is in).
+- **Alternatives:** a disclaimer as a banner on the home screen without acknowledgement; blocking
+  phones with no way on; detecting phones by user agent or screen width; clear my data on the home
+  screen or in the disclaimer; a browser `confirm()` dialog.
+- **Why:** an acknowledged screen makes the limits hard to miss without nagging on every visit;
+  pointer media queries describe what matters (can this device drive) better than a user agent or
+  a width, which a small laptop window would fail; a confirmation keeps one stray click from
+  wiping scores.
+- **Where:** `src/ui/strings.ts` (`about`, `desktopOnly`, `myData`, `home.notYet`),
+  `src/ui/menus.ts`, `src/ui/device.ts`, `src/app/app.ts`, `src/ui/style.css`,
+  `tests/e2e/disclaimer.spec.ts`.
+- **To reverse:** the wording and links are data in `STRINGS.about`; the detection rule is
+  `isTouchOnlyDevice` in `src/ui/device.ts`; dropping "Continue anyway" is one button in
+  `buildDesktopOnly`.
+
+### R36. Sound and rumble: what each cue follows, how it sounds, and when it plays
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #34 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Synthesised, not recorded.** The engine, tire scrub and ABS sounds are made in the browser
+    (Web Audio oscillators and filtered noise from a fixed-seed generator): no sound file, nothing
+    added to the download, nothing from another origin.
+  - **Engine note:** the firing frequency of a four-cylinder four-stroke engine (rpm / 30: 27 Hz at
+    the 800 rpm idle, 217 Hz at the 6500 rpm limit), a sawtooth with a square an octave below,
+    through a low-pass that opens with the pitch. Level 0.3 with the throttle closed, plus 0.5 at
+    full throttle and up to 0.2 with rpm.
+  - **Tire scrub:** follows each tire's friction use as the HUD's grip meter shows it (a tire past
+    its friction peak counts as full): silent below 60 %, full at 95 % (the meter's red zone);
+    two tires at the limit make full level. It fades to silence below 5 m/s. Tone by surface: a
+    narrow band at 1100 Hz on asphalt (a squeal), a wide band at 420 Hz on snow (a hiss).
+  - **ABS chatter:** a short click (6 ms of high-passed noise) each time a regulated wheel's
+    modulator changes phase, at most two per snapshot, plus a low pump buzz (48 Hz) while any
+    wheel is regulated, louder with more wheels.
+  - **Mix** at full cue level, as a share of the master volume: engine 0.22, scrub 0.5, ABS buzz
+    0.2, ABS click 0.45.
+  - **Rumble** (`dual-rumble` through `vibrationActuator`, on the pad the input reads): strong motor
+    0.45 while the ABS regulates, 0.8 while a wheel is in its pressure release (as the pedal
+    kicks back), weak motor 0.3 with it; wheelspin of a driven wheel runs the weak motor from slip
+    ratio 0.1 (nothing) to 0.4 (0.7). Sent every 50 ms as a 120 ms effect while it lasts, stopped
+    at once when the cue ends.
+  - **When:** audio starts with the first Start, Restart or Resume (a click or key press), never in
+    the menus before that; sound and rumble stop in every menu, paused, during the free-drive reset
+    hold and after a run ends. The audio context is suspended in the menus and paused, where a
+    click or key press brings it back, but not during the reset hold or after a run ends on the
+    road, since the next run may start from a timer and Safari resumes audio only in a gesture.
+  - **Settings:** a "Sound and rumble" section with Mute (off by default), Volume (R14's 0.8 by
+    default, 5 % steps) and Gamepad rumble (on by default), stored with the other settings.
+- **Alternatives:** recorded samples (more realistic, but larger downloads and a licence to track);
+  scrub from slip speed instead of friction use (closer to the acoustics, but spec 9 names friction
+  use, and this matches what the grip meter shows); a sound on every ABS phase including the end of
+  regulation; rumble off by default; a mute key while driving (left for the bindings work, #27).
+- **Why:** synthesis keeps the download budget (spec 10) and the no-other-origin rule (W9) with no
+  asset to license. Tying scrub to the grip meter makes the ear and the HUD agree, so a driver
+  learns one signal. Clicks on phase changes make the ABS cycling audible without claiming more
+  timing detail than 60 Hz snapshots carry. The levels put the engine under the cues that matter
+  for the drills (scrub and ABS).
+- **Where:** `src/feedback/cues.ts` (mappings and their constants), `src/feedback/audio.ts` (voices
+  and mix), `src/feedback/rumble.ts`, `src/app/session.ts` (when), `src/ui/menus.ts` and
+  `STRINGS.sound` (settings), `src/ui/storage.ts` (`audioMuted`, `rumble`).
+- **To reverse:** each level, threshold and tone is a named constant in `src/feedback/cues.ts` or
+  `MIX` in `src/feedback/audio.ts`; the defaults are in `defaultSettings`.
+
+### R37. Mouse steering and the controls screen: mapping, take-over rules and key remapping
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #27 ·
+**PR:** #122
+
+- **Decided:**
+  - **Mouse steering is off by default** and switched on in Settings, Controls ("Steer with the
+    mouse"), stored as `mouseSteering` in the settings.
+  - **No pointer lock.** The pointer stays visible (a crosshair over the road) and its absolute
+    horizontal position over the view is the steering request, so the mark on screen always means
+    the same thing. A pointer that leaves the window keeps its last position.
+  - **Mapping:** linear, no dead zone and no curve (spec 7). Straight ahead at the centre of the
+    view, full lock at **90 % of the half width** from it, held at full lock beyond.
+  - **Smoothing:** the steering moves toward the pointer at most at **720°/s at the wheel**, the
+    gamepad's rate (spec 7), shown on the HUD's steering bar (bar: what the car gets; line: what
+    the pointer asks for). Nothing else: no speed-sensitive range, which only the keyboard has.
+  - **Pedals stay on the keyboard** (ramped, with the Shift cap) while the mouse steers; the
+    mouse buttons do nothing.
+  - **Which device steers:** the mouse takes over when its request moves by more than **2 % of
+    full lock** from where it was when another device took over (a pointer resting off centre
+    never takes over, including after Resume or coming back to the window); a steering key or a
+    gamepad move takes it back; a pedal key does not. While the page is not focused the mouse does
+    not steer (as the gamepad is held at neutral).
+  - **The mark:** a thin strip along the bottom of the view, above the camera label, with a yellow
+    tick at the centre and a short near-black, white-outlined tick at each full-lock position (so
+    it reads on snow and on asphalt); shown only on the road with
+    mouse steering on. Touch pointers never steer.
+  - **Key remapping:** each driving action (accelerate, brake, steer left, steer right, half pedal)
+    shows two key buttons; select one, press the new key (Esc cancels). A key used by another
+    action swaps places with it, so every action keeps a key and no key drives two actions, and the
+    status names the key the other action got ("S moved here from Brake, which now uses W."). R,
+    C, Esc, Tab, Enter, keypad Enter, Space, Ctrl, Alt, Meta and the context menu key cannot be
+    bound: Tab, Enter and Space work the menus. A bound key pressed while a menu control (button,
+    link, checkbox) has the focus is left to the menus, as keys typed in a field are. "Reset to
+    defaults" restores the spec 7 keys and turns mouse steering off. Stored bindings that bind a
+    key twice, an app key or a menu key are ignored (the defaults are used). The free drive key list shows the driver's keys.
+  - **Gamepad controls are not remappable yet:** the screen lists them. A pad without the standard
+    mapping stays unsupported.
+- **Alternatives:** pointer lock with a virtual position (no visible cursor; needs a click to lock
+  and a way to re-centre); full lock at the window edge (100 %); a dead zone at the centre; no rate
+  limit; mouse buttons as pedals; one key per action; gamepad remapping by "press the control"
+  capture in this issue.
+- **Why:** an absolute, visible position is the simplest thing to learn and matches the spec's
+  "centre marked on screen"; 90 % keeps full lock reachable without the pointer leaving the window;
+  the gamepad's rate limit keeps the steering wheel physically plausible without acting on the
+  car (Product Rule 2); keeping the pedals on the keys leaves the hand free to steer; swapping
+  rather than clearing keys means a remap can never leave the car without a brake.
+- **Where:** `src/input/mouse.ts`, `src/input/mapping.ts` (`mapMouseSteer`, `stepInput`),
+  `src/input/tuning.ts` (`mouse`), `src/input/bindings.ts` (`rebindKey`, `RESERVED_KEY_CODES`),
+  `src/ui/menus.ts` (`buildControls`), `src/ui/strings.ts` (`bindings`, `controls`),
+  `src/ui/storage.ts` (`mouseSteering`), `src/app/session.ts` (the mark), `src/ui/style.css`.
+- **To reverse:** the full-lock share, rate and switch threshold are `INPUT_TUNING.mouse`; pointer
+  lock would replace `MouseTracker`'s absolute position with summed `movementX`; the reserved keys
+  are one set in `bindings.ts`.
+
+### R39. Drill 2, ABS emergency stop: start, end of the run, scoring options and end notice
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #38 ·
+**PR:** #126
+
+- **Decided:**
+  - **Set-up:** the training area's lane-change lane, right lane, 50 km/h, ABS on and fixed (the
+    driver cannot switch it), as R31 places drill 2, but **30 m** before the painted braking line
+    instead of 70 m: coasting 70 m in gear costs about 9 km/h, and from 41 km/h the stop is so
+    short that the cones 35 m past the line never come into play. From 30 m the car reaches the
+    line at about 46 km/h. The obstacle is R31's row of three cones closing the right lane 35 m
+    past the line; nothing about the car changes during the run (Product Rule 1).
+  - **End of the run:** it fails on hitting a cone or leaving the road, completes once the car has
+    stopped (under 0.5 m/s for 0.5 s), fails if the car drives over the lane's "clear" line 45 m
+    past the cones without stopping, and fails at 30 s. No line completes it (R29).
+  - **Scoring options:** the three checks drill 2 teaches (press and hold with ABS, no pumping,
+    steer around the obstacle) with **no pumping weighted double** (issue #115, item 5: a pumping
+    driver scored 78 with equal weights); steering around and hits only count on the approach,
+    from the start to 4 m past the cones, so a cone clipped by the car's side or rear still
+    counts (issue #115, item 3, a new `obstacleZone` scoring option); a
+    reference stopping distance of **33 m at 50 km/h**, V2's upper bound, **scaled by the square
+    of the speed at which braking began** (a new `stoppingDistanceReferenceSpeed` scoring option;
+    the car coasts to the line and brakes from about 45 km/h, so the reference is then about
+    27 m), for the outcome part; safe speed 50 km/h (the start speed) up to the braking line.
+  - **Two changes to R30's measures** (every drill): steering around an obstacle now needs the
+    steering held at 5 % of lock or more, while braking, for **0.3 s** in all (a tap of a key is
+    not steering around); and the stopping distance starts at the brake application that ends in
+    the stop, so a touch of the brake followed by more than 2 s off (the coach's pumping window)
+    no longer counts the coast in between, while pumping still counts from its first press.
+  - **Reaction time in a press-and-hold drill:** braking hard while steering around makes a real
+    front skid, and the reaction-time measure only credited unwinding the steering or easing off.
+    As `easeOffInSkid` already does, a skid that starts under an ABS stop in a drill that scores
+    `pressAndHoldWithAbs` is not judged for reaction time (full marks when no other skid), and the
+    reaction-time feedback line ("ease off, and look and steer...") is not given in such a drill.
+  - **Scored on the model** (tests/validation/absStopDrill.test.ts, scripted driver reacting
+    0.75 s after the line): press hard, hold and steer into the left lane 100 of 100, completed;
+    the same without steering 92.5 (stops about 3 m short of the cones); pumping without steering
+    63 (pumping found, hits the cones); pumping while steering 66.
+  - **Registry:** a drill entry now carries its scoring options (`scoreOptions`), and the session
+    builds a report (run result, coach events, score, feedback lines) from each drill run's replay
+    for the post-run screen (#48). Until #48 lands, the end of a drill run shows "The run is over.
+    Press R to try again." instead of the recording-limit notice the shell showed for every end.
+  - **Known limit:** the format has no "stopped after a line" condition and the cones are in view
+    from the start, so a driver who brakes at once stops before the braking line and the run
+    completes (the steering check then scores nothing; about 90 of 100). Closing it needs a
+    scenario format change (a precondition on "stopped", or an obstacle that shows at the line),
+    left as an open question.
+  - The braking line carries the drill's prompt key (`absStop`), for a cue there once the app
+    shows marker prompts.
+  - **Owner question, steering around when braking alone was enough:** with the scripted 0.75 s
+    reaction, braking alone stops about 3 m short of the cones, yet the report still asks to steer
+    around (the steering check loses its marks and its line shows), while the issue says "steer
+    around if needed". **Proposed:** give no steer-around line, and no loss on that check, when the
+    car stopped short of the cones without steering; keep both when it hit them or passed them.
+    Not done in this PR (it changes what the check measures, shared with any later obstacle drill).
+- **Alternatives:** keep the 70 m start and raise the start speed (more speed for the same lesson,
+  further from V2's 50 km/h); a stopped car as the obstacle (R31 left it to this drill; a cone row
+  is what a skid-control course uses); give steering around no marks when the car stops short
+  without it (the concept says "steer around if needed"; kept as R30 scores it, at a quarter of
+  the technique part); a visible "appear" of the obstacle at the line (needs a new field in the
+  scenario format, a contract change).
+- **Why:** the drill should make the official technique (ICBC Learn to Drive Smart p. 116,
+  Canada Safety Council) clearly the best-scoring way through, and the classic wrong one (pumping)
+  clearly worse, with a stop the driver can only just make by braking.
+- **Where:** `src/scenarios/drill2AbsStop.ts` (`ABS_STOP_CALIBRATION`), `src/scenarios/drills.ts`
+  (`scoreOptions`), `src/coach/score.ts` (`ScoreOptions.obstacleZone`,
+  `ScoreOptions.stoppingDistanceReferenceSpeed`, `steerAroundTime`, `stoppingDistance`,
+  `reactionTime`), `src/coach/feedback.ts`, `src/coach/drillReport.ts`,
+  `src/app/session.ts`, `src/ui/strings.ts` (`drive.drillEnded`); tests in
+  `src/scenarios/drill2AbsStop.test.ts`, `tests/validation/absStopDrill.test.ts`,
+  `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
+  `absStopScoreOptions`; the validation test states the expected ranking.
+
+### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #100
+
+- **Decided:**
+  - **The main thread posts the devices raw**, as a new `deviceInput` message: each change of the
+    held driving keys as soon as its event is dispatched, stamped with the event's own time
+    (`KeyboardEvent.timeStamp`), and the gamepad and the mouse every **4 ms** on a main-thread
+    timer (the Gamepad API is not available in workers), stamped with the time each sample is
+    taken. Nothing is batched per frame. Nothing is posted outside a run (Product Rule 2).
+  - **The worker runs the input smoothing** of spec 7 (the keyboard ramps, the speed-sensitive
+    keyboard range, the gamepad and mouse rate limits, the device take-over rules, all unchanged
+    from R4 and R37) once per 1 ms physics step, on simulation time, with the speed of the
+    simulated state. The code stays in `src/input/` (`InputSmoother`), pure, and nothing new acts
+    on the car: it is the same smoothing, stepped by the physics clock instead of the display.
+  - **The HUD** shows the smoothed input from the snapshot's state, as before, and the driver's
+    request before smoothing (the line on each bar) from a new optional `inputDisplay` on the
+    snapshot, so the smoothing stays visible (Product Rule 2). The line now updates at 60 Hz with
+    the snapshots, up to one snapshot ahead of the bars.
+  - **Input latency stays 8 ms** (`INPUT_LATENCY_MS`, W16): each sample is posted in the callback
+    that takes it, so it only waits for the worker's next timer tick, as before. A key event
+    whose dispatch waited longer than the latency for main-thread work arrives after its step and
+    applies on arrival (a late input, counted, as in W16).
+  - **The smoothing restarts** from centre and released pedals at each run's start and at resume,
+    as the input layer did before (now in the worker).
+  - **Protocol:** `deviceInput` and `SnapshotMessage.inputDisplay` are added without a version
+    bump; `input` (already smoothed) stays valid for the tests and the dev rate check, and the
+    worker uses whichever of the two it received last.
+- **Measured** (worker-level test with timestamped key events, `tests/validation/determinism.test.ts`):
+  20 key changes over 30 s on the drive pad, at 30 fps with an irregular worker timer and 5 ms of
+  main-thread work per frame, and at 144 fps with 2 ms: the same run, gap 0.0 cm (target 1 cm), no
+  late input. The same presses smoothed once per frame (the app before this change): 69.1 cm
+  apart. With 20 ms of main-thread work per 30 fps frame, 6 of the 20 key changes arrive late and
+  the run moves by 3.7 m (information, the limit of an 8 ms latency).
+- **Not covered:** browsers deliver `pointermove` about once per frame, so the mouse position the
+  timer reads still moves at the frame rate (`getCoalescedEvents` could give sub-frame positions);
+  timer callbacks also wait for a busy main thread, so gamepad samples bunch after a long frame
+  (each still stamped with when it was read).
+- **Alternatives:** (1) a longer latency (25 to 40 ms) so a key event survives a long frame on a
+  slow laptop, at the cost of delay in every input (W16: transport delay destabilises the driver);
+  (2) keep the smoothing on the main thread, stepped at 1 ms from the timestamps, with the speed
+  read from the interpolated snapshots (not the simulated speed, about 17 ms old); (3) stamp a key
+  change with the handler's time rather than the event's (no late inputs from dispatch delay, but
+  the delay then shifts the press); (4) a shorter timer interval (browsers clamp timers to about
+  4 ms).
+- **Why:** with the smoothing in the worker, the same hands give the same inputs at any frame
+  rate, which W16 left open; the speed-sensitive range reads the simulated speed, not an
+  interpolated one; the timer is the only way to poll a gamepad off the frame loop.
+- **Where:** `src/input/sampler.ts` (`InputSampler`, `DEVICE_SAMPLE_INTERVAL_MS`),
+  `src/input/smoother.ts` (`InputSmoother`), `src/input/keyboard.ts` (change listener),
+  `src/worker/loop.ts` (device queue, per-step smoothing, `INPUT_LATENCY_MS`),
+  `src/worker/protocol.ts` (`DeviceInputMessage`, `SnapshotMessage.inputDisplay`),
+  `src/app/session.ts`, `docs/spec.md` (section 2), `tests/validation/harness/workerRun.ts`
+  (`runKeysThroughLoop`).
+- **To reverse:** change `INPUT_LATENCY_MS` or `DEVICE_SAMPLE_INTERVAL_MS`; to go back to
+  per-frame sampling, have the session smooth with `InputSmoother` each frame and post `input`
+  messages (the worker still accepts them).
 
 ## Blocked
 

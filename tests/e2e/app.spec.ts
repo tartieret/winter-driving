@@ -1,0 +1,282 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { skipDisclaimer } from './disclaimer';
+
+// The app shell on the default page (src/app/app.ts): home, free drive, pause, restart, drills and
+// settings. This runs the real worker, Rapier, input and rendering together.
+
+/** The Content Security Policy the site is served with (netlify.toml). */
+function productionCsp(): string {
+  const toml = readFileSync(new URL('../../netlify.toml', import.meta.url), 'utf8');
+  const match = /Content-Security-Policy = "([^"]+)"/.exec(toml);
+  if (!match?.[1]) throw new Error('no Content-Security-Policy in netlify.toml');
+  return match[1];
+}
+
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  page.on('pageerror', (err) => errors.push(err.message));
+  return errors;
+}
+
+async function speed(page: Page): Promise<number> {
+  return Number(await page.locator('[data-testid="speed"]').textContent());
+}
+
+/** Opens the home screen and waits for the start-up to finish. */
+async function openHome(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await skipDisclaimer(page);
+  await page.goto('/');
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', /^(home|no-webgl)$/);
+  test.skip(
+    (await app.getAttribute('data-screen')) === 'no-webgl' && process.env.ALLOW_NO_WEBGL === '1',
+    'WebGL unavailable',
+  );
+  await expect(page.getByRole('heading', { name: 'Winter Driving' })).toBeVisible();
+  await expect(page.getByText('Unvalidated preview')).toBeVisible();
+  await expect(app).toHaveAttribute('data-boot', 'ready', { timeout: 20_000 });
+  await expect(page.getByText('Ready to drive')).toBeVisible();
+}
+
+/**
+ * Home, then free drive on the first road (or on the road whose label matches `road`), then
+ * Start; waits for the car at rest.
+ */
+async function startFreeDrive(page: Page, road?: RegExp): Promise<void> {
+  await openHome(page);
+  await page.getByRole('button', { name: 'Free drive' }).click();
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'freeDrive');
+  if (road) await page.getByRole('radio', { name: road }).check();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'driving');
+  await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 10_000 });
+}
+
+test('home, free drive, drive for 5 s with no console errors', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await startFreeDrive(page);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(2500);
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('ArrowLeft');
+  await page.waitForTimeout(2000);
+  await expect.poll(() => speed(page)).toBeGreaterThan(5);
+  await page.keyboard.up('ArrowUp');
+
+  // C cycles the camera, R restarts at rest.
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-camera', 'chase');
+  await page.keyboard.press('c');
+  await expect(app).toHaveAttribute('data-camera', 'topDown');
+  await page.keyboard.press('r');
+  await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 10_000 });
+  expect(errors).toEqual([]);
+});
+
+test('the training area loads and drives (issue #36)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await startFreeDrive(page, /^Training area/);
+  await page.keyboard.down('ArrowUp');
+  await expect.poll(() => speed(page)).toBeGreaterThan(5);
+  await page.keyboard.up('ArrowUp');
+  // Back to the menu, then the loop still loads after it.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'pause');
+  await page.getByRole('button', { name: 'Back to the menu' }).click();
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
+  await page.getByRole('button', { name: 'Free drive' }).click();
+  await page.getByRole('radio', { name: 'Loop on packed snow', exact: true }).check();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'driving');
+  await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 10_000 });
+  expect(errors).toEqual([]);
+});
+
+test('pause: restart is instant, resume and back to the menu work', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await startFreeDrive(page);
+  const app = page.locator('#app');
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(2000);
+  await page.keyboard.up('ArrowUp');
+  await expect.poll(() => speed(page)).toBeGreaterThan(5);
+
+  // Esc pauses: the speed holds while paused.
+  await page.keyboard.press('Escape');
+  await expect(app).toHaveAttribute('data-screen', 'pause');
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  const pausedSpeed = await speed(page);
+  await page.waitForTimeout(500);
+  expect(await speed(page)).toBe(pausedSpeed);
+
+  // Restart from the pause menu: back on the road at rest in under 1 s.
+  const restart = page.getByRole('button', { name: 'Restart' });
+  const t0 = Date.now();
+  await restart.click();
+  await expect(app).toHaveAttribute('data-screen', 'driving', { timeout: 1000 });
+  await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 1000 });
+  expect(Date.now() - t0).toBeLessThan(1000);
+
+  // Esc then Resume drives on; Esc then Back to the menu shows home.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Back to the menu' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'home');
+  expect(errors).toEqual([]);
+});
+
+test('the drill list shows drills 1 to 7, those not landed yet coming soon', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'drills');
+  await expect(page.locator('.drill-item')).toHaveCount(7);
+  // Drill 2 is playable (#38).
+  await expect(page.locator('.drill-item[data-drill="drill-2-abs-stop"]')).not.toHaveClass(
+    /coming-soon/,
+  );
+  await expect(page.getByText('ABS emergency stop')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
+  expect(errors).toEqual([]);
+});
+
+test('drill 2: press the brake and hold it, the run ends stopped with a score', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-2-abs-stop"]');
+  await item.getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // At 50 km/h, 30 m (about 2.2 s) before the braking line: brake about 1.5 s after the start
+  // and hold it until the run ends (the keyboard ramps it to full in 0.5 s). The car stops past
+  // the line, well short of the cones 35 m after it.
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  await page.waitForTimeout(1500);
+  await page.keyboard.down('ArrowDown');
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await page.keyboard.up('ArrowDown');
+  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
+  await expect(app).toHaveAttribute('data-run-outcome', 'completed', { timeout: 10_000 });
+  const score = Number(await app.getAttribute('data-run-score'));
+  expect(score).toBeGreaterThan(0);
+  expect(score).toBeLessThanOrEqual(100);
+  // R starts the drill again, without the last run's report.
+  await page.keyboard.press('KeyR');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(app).not.toHaveAttribute('data-run-outcome', /.*/);
+  expect(errors).toEqual([]);
+});
+
+test('settings persist across a reload and apply to the HUD', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'settings');
+  // The first control has the focus, not Back at the bottom.
+  await expect(page.locator('input[name="quality"]:checked')).toBeFocused();
+  await page.getByLabel('mph').check();
+  await page.getByLabel('Low').check();
+  await page.reload();
+  await openHome(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByLabel('mph')).toBeChecked();
+  await expect(page.getByLabel('Low')).toBeChecked();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Free drive' }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.locator('.hud-unit')).toHaveText('mph');
+  expect(errors).toEqual([]);
+});
+
+test('the HUD gear reads on one line at 1920x1080', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await startFreeDrive(page);
+  const gear = page.locator('.hud-gear');
+  await expect(gear).toBeVisible();
+  const lines = await gear.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+    return node.getBoundingClientRect().height / line;
+  });
+  expect(lines).toBeLessThan(1.5);
+});
+
+test('the app runs under the production Content Security Policy', async ({ page }) => {
+  test.setTimeout(90_000);
+  const csp = productionCsp();
+  // Serve every response with the netlify.toml policy, as the production site does.
+  await page.route('**/*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), 'content-security-policy': csp },
+    });
+  });
+  const errors = collectErrors(page);
+  await startFreeDrive(page);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(2000);
+  await expect.poll(() => speed(page)).toBeGreaterThan(5);
+  await page.keyboard.up('ArrowUp');
+  expect(errors).toEqual([]);
+});
+
+test.describe('screenshots', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('of the home screen and the drive (APP_SCREENSHOT_DIR=path)', async ({ page }) => {
+    const dir = process.env.APP_SCREENSHOT_DIR;
+    test.skip(!dir, 'set APP_SCREENSHOT_DIR to take them');
+    test.setTimeout(90_000);
+    await openHome(page);
+    await page.screenshot({ path: `${dir}/home.png` });
+    await page.getByRole('button', { name: 'Drills' }).click();
+    await page.screenshot({ path: `${dir}/drills.png` });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.screenshot({ path: `${dir}/settings.png` });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Free drive' }).click();
+    await page.screenshot({ path: `${dir}/free-drive.png` });
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.keyboard.down('ArrowUp');
+    await page.waitForTimeout(2500);
+    await page.keyboard.down('ArrowLeft');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${dir}/driving.png` });
+    await page.keyboard.up('ArrowLeft');
+    await page.keyboard.up('ArrowUp');
+    await page.keyboard.press('Escape');
+    await page.screenshot({ path: `${dir}/pause.png` });
+  });
+
+  test('of the training area (TRAINING_SCREENSHOT=path)', async ({ page }) => {
+    const path = process.env.TRAINING_SCREENSHOT;
+    test.skip(!path, 'set TRAINING_SCREENSHOT to take it');
+    test.setTimeout(90_000);
+    await startFreeDrive(page, /^Training area/);
+    await page.keyboard.down('ArrowUp');
+    await page.waitForTimeout(2500);
+    await page.keyboard.up('ArrowUp');
+    await page.keyboard.press('c');
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path ?? '' });
+  });
+});

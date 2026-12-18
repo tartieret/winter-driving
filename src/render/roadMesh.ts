@@ -8,6 +8,9 @@
  * marking). On packed snow the markings show only in patches through the snow, with darker wheel
  * tracks in each lane; on dry asphalt the surface is dark grey with clear markings and a little
  * snow along the edges. The terrain is low-poly snow, flat shaded.
+ *
+ * Scenery beyond the road and terrain: shaded corners (vertex colours, ./shade.ts), guard rails
+ * (./guardRail.ts) and bridges (./bridge.ts), each with its own materials in its own module.
  */
 import {
   BufferAttribute,
@@ -34,7 +37,11 @@ import {
 } from '../scenarios/geometry';
 import { buildTerrainMesh, valueNoise, type TerrainMesh } from '../scenarios/terrain';
 import type { Scenario } from '../scenarios/types';
+import { createBridges } from './bridge';
+import { createGuardRails } from './guardRail';
+import { createScenarioObjects, type ScenarioObjects } from './objects';
 import { SCENE_COLOURS } from './scene';
+import { shadeColours } from './shade';
 
 /**
  * Length of road one texture repeat covers, m: two 3 m dashes with 6 m gaps. A broken yellow
@@ -204,12 +211,16 @@ export interface ScenarioWorld {
   group: Group;
   roads: RoadSurfaceMesh[];
   terrain: TerrainMesh;
+  /** The objects (cones, stopped cars, guard rails) and visible markers (./objects.ts). */
+  objects: ScenarioObjects;
   /** Lowest terrain or road height, m. */
   minY: number;
   dispose(): void;
 }
 
-/** Builds the road and terrain meshes of a scenario. The scenario must be validated. */
+/**
+ * Builds the road, terrain, object and marker meshes of a scenario. The scenario must be validated.
+ */
 export function createScenarioWorld(
   scenario: Scenario,
   options: RoadMeshOptions = {},
@@ -217,9 +228,11 @@ export function createScenarioWorld(
   const group = new Group();
   group.name = 'scenario-world';
   const geometries = scenario.roads.map(buildRoadGeometry);
+  // Vertex colours carry the shaded corners (white elsewhere), multiplied with the texture.
   const materials: Material[] = SURFACE_IDS.map(
-    (surface) => new MeshLambertMaterial({ map: roadTexture(surface) }),
+    (surface) => new MeshLambertMaterial({ map: roadTexture(surface), vertexColors: true }),
   );
+  const shaded = scenario.scenery.shaded;
   const roads = geometries.map((g) => buildRoadSurfaceMesh(g, scenario.surfacePatches, options));
   const disposables: { dispose(): void }[] = [...materials];
   for (const material of materials) {
@@ -229,6 +242,14 @@ export function createScenarioWorld(
   let minY = Infinity;
   roads.forEach((mesh, i) => {
     const geometry = roadSurfaceGeometry(mesh);
+    const roadId = scenario.roads[i]?.id ?? '';
+    geometry.setAttribute(
+      'color',
+      new BufferAttribute(
+        shadeColours(shaded, mesh.stations, () => roadId),
+        3,
+      ),
+    );
     disposables.push(geometry);
     const road = new Mesh(geometry, materials);
     road.name = `road-${scenario.roads[i]?.id ?? i}`;
@@ -239,7 +260,23 @@ export function createScenarioWorld(
   });
   const terrain = buildTerrainMesh(geometries, scenario.terrain, scenario.surfacePatches, options);
   const terrainGeo = terrainGeometry(terrain);
-  const terrainMaterial = new MeshLambertMaterial({ color: SCENE_COLOURS.snow, flatShading: true });
+  const roadIds = scenario.roads.map((road) => road.id);
+  terrainGeo.setAttribute(
+    'color',
+    new BufferAttribute(
+      shadeColours(
+        shaded,
+        terrain.stations,
+        (v) => roadIds[terrain.roadIndices[v] as number] ?? '',
+      ),
+      3,
+    ),
+  );
+  const terrainMaterial = new MeshLambertMaterial({
+    color: SCENE_COLOURS.snow,
+    flatShading: true,
+    vertexColors: true,
+  });
   disposables.push(terrainGeo, terrainMaterial);
   const terrainMesh = new Mesh(terrainGeo, terrainMaterial);
   terrainMesh.name = 'terrain';
@@ -247,10 +284,18 @@ export function createScenarioWorld(
   group.add(terrainMesh);
   for (let k = 1; k < terrain.positions.length; k += 3)
     minY = Math.min(minY, terrain.positions[k] as number);
+  const rails = createGuardRails(scenario, geometries);
+  const bridges = createBridges(scenario, geometries);
+  group.add(rails.group, bridges.group);
+  disposables.push(rails, bridges);
+  const objects = createScenarioObjects(scenario, geometries);
+  disposables.push(objects);
+  group.add(objects.group);
   return {
     group,
     roads,
     terrain,
+    objects,
     minY,
     dispose() {
       for (const d of disposables) d.dispose();

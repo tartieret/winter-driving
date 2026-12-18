@@ -10,3 +10,4 @@ export * from './runner';
 export * from './trace';
 export * from './worlds';
 export * from './workerRun';
+export * from './scenarioDrive';

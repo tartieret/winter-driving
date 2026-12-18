@@ -30,11 +30,18 @@
 
 import { decodeReplay } from '../coach/replay';
 import type { ReplayRecord } from '../coach/replay';
-import { DEFAULT_BINDINGS } from '../input/bindings';
+import {
+  cloneBindings,
+  DEFAULT_BINDINGS,
+  MAX_KEYS_PER_ACTION,
+  RESERVED_KEY_CODES,
+} from '../input/bindings';
 import type { InputBindings } from '../input/bindings';
 import { DEFAULT_QUALITY_PRESET, parseQualityPreset } from '../render/quality';
 import type { QualityPresetId } from '../render/quality';
 import { isScenarioId } from '../scenarios/validate';
+import { DEFAULT_SPEED_UNIT, parseSpeedUnit } from './units';
+import type { SpeedUnit } from './units';
 import { deleteReplayDatabase, getStoredReplay, openReplayDatabase, putStoredReplay } from './idb';
 
 /** Every key this app writes to `localStorage` starts with this. */
@@ -61,8 +68,6 @@ export const STORED_FOV_MIN_DEG = 1;
 export const STORED_FOV_MAX_DEG = 179;
 /** Most cameras a stored field-of-view map may name (sanity). */
 const MAX_FOV_ENTRIES = 8;
-/** Most keys bound to one keyboard action (sanity). */
-const MAX_KEYS_PER_ACTION = 8;
 /** Longest `KeyboardEvent.code` accepted (sanity: the longest real code is under 20 characters). */
 const MAX_KEY_CODE_LENGTH = 32;
 /** Highest gamepad axis or button index accepted (sanity: the standard mapping uses 0 to 16). */
@@ -77,12 +82,20 @@ export interface Settings {
    * not listed uses its own default; the camera module clamps a value to its allowed range.
    */
   fieldOfViewDeg: Readonly<Record<string, number>>;
-  /** Control bindings (`src/input/bindings.ts`); remapping (#27) will write them. */
+  /** Control bindings (`src/input/bindings.ts`), changed on the controls screen (#27). */
   bindings: InputBindings;
+  /** Whether the mouse steers (spec 7, optional; owner review R37). Off by default. */
+  mouseSteering: boolean;
   /** Master audio volume, 0 (silent) to 1 (full). */
   audioVolume: number;
+  /** Sound muted (the volume is kept for when it is switched back on). */
+  audioMuted: boolean;
+  /** Gamepad rumble on (where the browser and the pad support it). */
+  rumble: boolean;
   /** Whether the driver has acknowledged the first-launch disclaimer (spec 13). */
   disclaimerAcknowledged: boolean;
+  /** Unit of the speed readouts (`src/ui/units.ts`); the physics stays in m/s. */
+  speedUnit: SpeedUnit;
 }
 
 /** Default master volume, 0..1 (owner review R14). */
@@ -94,8 +107,12 @@ export function defaultSettings(): Settings {
     quality: DEFAULT_QUALITY_PRESET,
     fieldOfViewDeg: {},
     bindings: cloneBindings(DEFAULT_BINDINGS),
+    mouseSteering: false,
     audioVolume: DEFAULT_AUDIO_VOLUME,
+    audioMuted: false,
+    rumble: true,
     disclaimerAcknowledged: false,
+    speedUnit: DEFAULT_SPEED_UNIT,
   };
 }
 
@@ -198,19 +215,6 @@ function parseKeyList(value: unknown): string[] | undefined {
   return keys;
 }
 
-function cloneBindings(b: InputBindings): InputBindings {
-  return {
-    keyboard: {
-      steerLeft: [...b.keyboard.steerLeft],
-      steerRight: [...b.keyboard.steerRight],
-      throttle: [...b.keyboard.throttle],
-      brake: [...b.keyboard.brake],
-      halfPedal: [...b.keyboard.halfPedal],
-    },
-    gamepad: { ...b.gamepad },
-  };
-}
-
 /** Parses stored bindings; anything incomplete or out of range gives undefined (use defaults). */
 export function parseBindings(value: unknown): InputBindings | undefined {
   if (!isObject(value) || !isObject(value.keyboard) || !isObject(value.gamepad)) return undefined;
@@ -222,6 +226,10 @@ export function parseBindings(value: unknown): InputBindings | undefined {
   const brake = parseKeyList(k.brake);
   const halfPedal = parseKeyList(k.halfPedal);
   if (!steerLeft || !steerRight || !throttle || !brake || !halfPedal) return undefined;
+  // The controls screen never binds a key twice or an app key (src/input/bindings.ts, rebindKey).
+  const all = [...steerLeft, ...steerRight, ...throttle, ...brake, ...halfPedal];
+  if (new Set(all).size !== all.length || all.some((key) => RESERVED_KEY_CODES.has(key)))
+    return undefined;
   if (!isGamepadIndex(g.steerAxis) || !isGamepadIndex(g.throttleButton)) return undefined;
   if (!isGamepadIndex(g.brakeButton)) return undefined;
   return {
@@ -261,9 +269,14 @@ export function parseSettings(value: unknown): Settings {
   if (fov) settings.fieldOfViewDeg = fov;
   const bindings = parseBindings(value.bindings);
   if (bindings) settings.bindings = bindings;
+  if (typeof value.mouseSteering === 'boolean') settings.mouseSteering = value.mouseSteering;
   if (isUnitInterval(value.audioVolume)) settings.audioVolume = value.audioVolume;
+  if (typeof value.audioMuted === 'boolean') settings.audioMuted = value.audioMuted;
+  if (typeof value.rumble === 'boolean') settings.rumble = value.rumble;
   if (typeof value.disclaimerAcknowledged === 'boolean')
     settings.disclaimerAcknowledged = value.disclaimerAcknowledged;
+  const speedUnit = parseSpeedUnit(value.speedUnit);
+  if (speedUnit) settings.speedUnit = speedUnit;
   return settings;
 }
 
@@ -274,8 +287,12 @@ function isValidSettings(s: Settings): boolean {
     parseQualityPreset(s.quality) === s.quality &&
     parseFieldOfView(s.fieldOfViewDeg) !== undefined &&
     parseBindings(s.bindings) !== undefined &&
+    typeof s.mouseSteering === 'boolean' &&
     isUnitInterval(s.audioVolume) &&
-    typeof s.disclaimerAcknowledged === 'boolean'
+    typeof s.audioMuted === 'boolean' &&
+    typeof s.rumble === 'boolean' &&
+    typeof s.disclaimerAcknowledged === 'boolean' &&
+    parseSpeedUnit(s.speedUnit) === s.speedUnit
   );
 }
 
