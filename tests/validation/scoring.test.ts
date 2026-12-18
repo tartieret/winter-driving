@@ -98,7 +98,6 @@ function drill(safeSpeedKmh: number, checks: TechniqueCheckId[]): Scenario {
       safeSpeed: kmhToMetresPerSecond(safeSpeedKmh),
       safeSpeedZone: { road: 'main', stationStart: 0, stationEnd: 200 },
       techniqueChecks: checks,
-      referenceTraceId: null,
     },
   };
 }

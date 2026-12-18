@@ -16,6 +16,15 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Reference input traces (issue #51, R48).** On `/`, Drills, at 1280x800: run drills 1 to 7
+  once each, press Replay, and check that the dashed reference lines (steering, throttle, brake)
+  are readable under your own inputs and do not hide them, that the legend shows "reference", and
+  that each reference looks like the technique the drill teaches (drill 2: brake down and held;
+  drill 5: off the throttle as the front slides; drill 6: off the brake as the rear slides). End a
+  run early (off the road) and check that the reference stops at the run's end. Why: the tests
+  check that each trace scores well when driven again; whether it helps a driver compare needs a
+  person.
+
 - **Replay viewer and telemetry strip (issue #49, PR #141, R47).** On `/`, Drills, at 1280x800 and
   1920x1080, in Chrome and Firefox on a laptop with integrated graphics: run drills 1, 2, 5, 6 and
   7 (once well, once badly), press Replay (or P) on the post-run screen. Check that the replay

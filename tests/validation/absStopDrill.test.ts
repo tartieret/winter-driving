@@ -32,7 +32,7 @@ import type { ScoreBreakdown } from '../../src/coach/score';
 import type { DriverInput, Vec3, VehicleState } from '../../src/physics/types';
 import { VEHICLE_STEP } from '../../src/physics/vehicle';
 import { ABS_STOP_BRAKE_MARKER, ABS_STOP_ID } from '../../src/scenarios/drill2AbsStop';
-import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
+import { DRILLS, SINGLE_PART_ID, type DrillEntry } from '../../src/scenarios/drills';
 import { buildRoadGeometry, stationAt } from '../../src/scenarios/geometry';
 import type { RunResult } from '../../src/scenarios/run';
 import { LANE_OBSTACLE_DISTANCE, TRAINING_LANES } from '../../src/scenarios/trainingArea';
@@ -40,6 +40,7 @@ import type { Scenario } from '../../src/scenarios/types';
 import { encodeInto, isSnapshotStep, ReplayRecorder } from '../../src/worker/recorder';
 import { STATE_SLOT_COUNT } from '../../src/worker/stateCodec';
 import { driveScenario, type InputSource, pathDriver, RoadPath } from './harness';
+import { WRITE_REFERENCE_TRACES, writeReferenceTrace } from './harness/referenceTrace';
 
 const drill = DRILLS.get(ABS_STOP_ID) as DrillEntry;
 const scenario = drill.scenario;
@@ -284,5 +285,18 @@ describe('drill 2, ABS emergency stop, scored on recorded runs of the model', ()
     expect(coast.result.reason).toBe('collision');
     expect(absActed(coast)).toBe(false);
     expect(coast.states.every((s) => s.input.brake === 0 && s.input.steer === 0)).toBe(true);
+  }, 120_000);
+});
+
+/**
+ * The drill's reference input trace (issue #51), from the correct driver (press hard, hold, steer around): written to
+ * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
+ * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
+ */
+describe.runIf(WRITE_REFERENCE_TRACES)('drill 2, reference trace', () => {
+  it('writes the correct technique', async () => {
+    const run = await runDrill(steerAround(pedalsAtLine(hold(1))));
+    expect(run.result.outcome).toBe('completed');
+    writeReferenceTrace(drill.id, SINGLE_PART_ID, run.record);
   }, 120_000);
 });

@@ -153,7 +153,6 @@ export function overcorrectionScenario(): Scenario {
       safeSpeed: start.speed,
       safeSpeedZone: { road: TRAINING_ROAD, stationStart: start.station, stationEnd: cones },
       techniqueChecks: ['easeOffInSkid', 'steerTowardIntendedPath', 'straightenAsCarRecovers'],
-      referenceTraceId: null,
     },
   };
 }

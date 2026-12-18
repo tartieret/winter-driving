@@ -47,14 +47,16 @@ describe('replaySource', () => {
         .filter((e) => e.kind === RUN_EVENT.collision)
         .map((e) => ({ time: e.time, objectIndex: e.value })),
     );
-    expect(part?.reference).toBeNull();
+    // Drill 2's own reference trace (#51).
+    expect(part?.reference).toBe(drill.parts[0]?.referenceTrace);
+    expect(part?.reference?.samples.length).toBeGreaterThan(1);
   });
 
   it('is null when no part left a record', () => {
     expect(replaySource(drill, result, [], 'Drill 2')).toBeNull();
   });
 
-  it("passes the drill part's reference trace on (#51)", () => {
+  it("passes the drill part's reference trace on, or none (#51)", () => {
     const trace: ReferenceInputTrace = {
       note: 'test',
       samples: [{ time: 0, steer: 0, throttle: 0, brake: 0 }],
@@ -68,5 +70,13 @@ describe('replaySource', () => {
       'Drill 2',
     );
     expect(source?.parts[0]?.reference).toBe(trace);
+    const bare: DrillEntry['parts'][number] = { id: first.id, start: first.start };
+    const without = replaySource(
+      { ...drill, parts: [bare] },
+      result,
+      [{ partId: first.id, record: run.record }],
+      'Drill 2',
+    );
+    expect(without?.parts[0]?.reference).toBeNull();
   });
 });

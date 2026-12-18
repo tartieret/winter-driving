@@ -1,0 +1,32 @@
+{
+  "note": "Scripted correct-technique driver of the validation tests (not a person), synthetic analog input, run through the vehicle model at the 1 ms production step; to be re-recorded by a skid-course driver in the beta (#57).",
+  "samples": [
+    { "time": 0, "steer": 0, "throttle": 0, "brake": 0 },
+    { "time": 1.577, "steer": 0, "throttle": 0, "brake": 0 },
+    { "time": 1.726, "steer": 0.0641, "throttle": 0, "brake": 0 },
+    { "time": 1.814, "steer": 0.0945, "throttle": 0, "brake": 0 },
+    { "time": 1.906, "steer": 0.1147, "throttle": 0, "brake": 0 },
+    { "time": 2.002, "steer": 0.1221, "throttle": 0, "brake": 0 },
+    { "time": 2.083, "steer": 0.118, "throttle": 0, "brake": 0 },
+    { "time": 2.17, "steer": 0.1035, "throttle": 0, "brake": 0 },
+    { "time": 2.258, "steer": 0.0793, "throttle": 0, "brake": 0 },
+    { "time": 2.349, "steer": 0.0453, "throttle": 0, "brake": 0 },
+    { "time": 2.35, "steer": -0.0779, "throttle": 0, "brake": 0 },
+    { "time": 2.4, "steer": -0.0977, "throttle": 0, "brake": 0 },
+    { "time": 2.446, "steer": -0.1106, "throttle": 0, "brake": 0 },
+    { "time": 2.491, "steer": -0.1181, "throttle": 0, "brake": 0 },
+    { "time": 2.538, "steer": -0.1209, "throttle": 0, "brake": 0 },
+    { "time": 2.606, "steer": -0.1167, "throttle": 0, "brake": 0 },
+    { "time": 2.673, "steer": -0.1041, "throttle": 0, "brake": 0 },
+    { "time": 2.896, "steer": -0.0357, "throttle": 0, "brake": 0 },
+    { "time": 2.994, "steer": -0.012, "throttle": 0, "brake": 0 },
+    { "time": 3.093, "steer": 0.0024, "throttle": 0, "brake": 0 },
+    { "time": 3.198, "steer": 0.0079, "throttle": 0, "brake": 0 },
+    { "time": 3.315, "steer": 0.0058, "throttle": 0, "brake": 0 },
+    { "time": 3.648, "steer": -0.0125, "throttle": 0, "brake": 0 },
+    { "time": 3.835, "steer": -0.0159, "throttle": 0, "brake": 0 },
+    { "time": 4.483, "steer": -0.0088, "throttle": 0, "brake": 0 },
+    { "time": 6.626, "steer": -0.0002, "throttle": 0, "brake": 0 },
+    { "time": 10.549, "steer": 0.0003, "throttle": 0, "brake": 0 }
+  ]
+}

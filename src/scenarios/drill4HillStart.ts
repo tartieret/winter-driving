@@ -92,7 +92,6 @@ export function hillStartScenario(): Scenario {
       // The whole climb, from its foot: a car that rolls back from the start is still in it.
       safeSpeedZone: { road: TRAINING_ROAD, stationStart: foot.station, stationEnd: top.station },
       techniqueChecks: ['gentleThrottle'],
-      referenceTraceId: null,
     },
   };
 }
