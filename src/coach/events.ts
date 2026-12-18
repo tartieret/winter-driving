@@ -14,7 +14,7 @@
  * Order of feeding: the input of step k (`addInput`), then, if step k is a snapshot step, its
  * state (`addSnapshot`). The start state (step 0) comes before any input.
  *
- * The thresholds are calibration values (spec 8.2; owner-review R20), in `COACH_EVENT_THRESHOLDS`.
+ * The thresholds are calibration values (spec 8.2; owner-review R23), in `COACH_EVENT_THRESHOLDS`.
  *
  * ## Definitions
  *
@@ -66,7 +66,7 @@
  * Not detected yet: a front-wheel skid that turns into a rear-wheel skid on the same side
  * (understeer, then lift-off oversteer) stays one front skid; two front skids in opposite turns
  * within `overcorrectionWindow` (an evasive lane change that understeers twice) count as an
- * overcorrection (owner-review R20).
+ * overcorrection (owner-review R23).
  */
 
 import { SURFACES } from '../physics/surfaces';
@@ -78,7 +78,7 @@ import { deriveChassis, type VehicleParams } from '../physics/vehicles/params';
 import { SEDAN, SEDAN_CHASSIS } from '../physics/vehicles/sedan';
 import type { ReplayRecord } from './replay';
 
-/** Calibration values of the detectors (spec 8.2; owner-review R20). SI units. */
+/** Calibration values of the detectors (spec 8.2; owner-review R23). SI units. */
 export interface CoachEventThresholds {
   /** Front axle friction use above which a yaw shortfall is a front-wheel skid (spec: 0.95). */
   frontFrictionUse: number;
@@ -118,7 +118,7 @@ export interface CoachEventThresholds {
   minSpeed: number;
 }
 
-/** Default calibration (owner-review R20). */
+/** Default calibration (owner-review R23). */
 export const COACH_EVENT_THRESHOLDS: Readonly<CoachEventThresholds> = {
   frontFrictionUse: 0.95,
   frontSlipNorm: 1,

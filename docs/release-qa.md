@@ -16,6 +16,21 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Electronic stability control (#17).** In the drivable preview (`/`) on packed snow and on the
+  dry road, with a keyboard and, if available, a gamepad: corner briskly at a steady speed and
+  check that ESC never brakes (no tug, no loss of speed you did not ask for). Then swerve hard left
+  and right at 60 to 80 km/h, as for a lane change: the car should come back straight instead of
+  spinning, and the braking should feel like the car's, not like a hand on the steering wheel.
+  Why: the tests check the sine with dwell and a lift-off run; whether ESC feels like a production
+  system and never surprises a driver in normal driving needs a person.
+
+- **Collisions (#19, once a drill or the free drive has objects).** Drive into a stopped car at
+  about 50 km/h, graze a guard rail at a shallow angle at 80 km/h, and clip a cone. The car should
+  stop at the stopped car and roll back a little, slide along the rail and keep most of its speed,
+  and lose almost no speed on the cone; it should never pass through an object or jitter against
+  it while resting on it. Why: the tests check the numbers, not whether the response looks
+  believable on screen.
+
 - **Drivable preview (#91).** On a laptop in Chrome, Firefox and Safari, open `/`
   (on a build: `npm run build && npm run preview`), press Start on packed snow, then on a dry road.
   Drive a full lap with the keyboard and, if available, a gamepad: the car should accelerate,
@@ -25,6 +40,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
   Start begins a fresh run, and switching tabs while driving pauses the car. Why: the Playwright
   test only checks that the speed rises; how it drives and looks needs a person. Also brake hard
   on packed snow from 50 km/h: the ABS light should come on and the car should still steer.
+
+- **Traction control (#16).** In the drivable preview (`/`), start on packed snow and press the
+  throttle fully from rest, on the keyboard and on a gamepad: the car should pull away without the
+  engine flaring or the front wheels howling, with no surging or shuddering as TCS holds the
+  wheels; ease off and press again, and the pull should come back smoothly. Then try a gentle
+  throttle from rest: TCS should stay out of it. Why: the tests check the slip and that the cut
+  settles without oscillating; whether the pull feels steady, and whether a driver notices the
+  intervention, needs a person (no TCS light on the preview HUD yet).
 
 - **Physics worker rate (#20).** On the reference laptop in Chrome, Firefox and Safari, open
   `/?worker&seconds=30` (on a build: `npm run build && npm run preview`) and wait for the result

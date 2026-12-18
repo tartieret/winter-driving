@@ -12,6 +12,17 @@
 import type { PerWheel, Vec3 } from '../types';
 import { GRAVITY } from '../units';
 
+/**
+ * The car body's collision box (docs/spec.md, section 6.3), vehicle frame: what meets cones,
+ * stopped cars and guard rails. The wheels meet only the ground, through their rays.
+ */
+export interface BodyBox {
+  /** Centre of the box relative to the centre of gravity, m, vehicle frame. */
+  centre: Vec3;
+  /** Half the length (x), width (y) and height (z) of the box, m. */
+  halfExtents: Vec3;
+}
+
 /** One point of the engine's full-throttle torque curve. */
 export interface TorquePoint {
   /** Engine speed, rpm. */
