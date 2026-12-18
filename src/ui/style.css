@@ -489,3 +489,68 @@ body.scene-mode #app {
   background: rgb(0 0 0 / 70%);
   color: #fff;
 }
+
+/* Disclaimer links, desktop-only notice and "clear my data" (issue #32). */
+.menu-links {
+  padding-left: 1.25rem;
+}
+
+.menu-links li {
+  margin-bottom: 0.6rem;
+}
+
+.menu-links a {
+  color: #8cc4ff;
+  font-weight: 600;
+}
+
+.menu-links a:focus-visible {
+  outline: 3px solid #f2b705;
+  outline-offset: 2px;
+}
+
+.menu-link-note {
+  display: block;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.menu-data {
+  margin-top: 1rem;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 0.3rem;
+}
+
+.menu-confirm[hidden],
+.menu-data .menu-button[hidden] {
+  display: none;
+}
+
+.menu-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.menu-confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.menu-confirm .menu-back {
+  margin-top: 0;
+}
+
+.menu-danger {
+  background: #b3261e;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

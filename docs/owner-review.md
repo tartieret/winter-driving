@@ -1432,6 +1432,51 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** each threshold is one constant in `src/ui/hudModel.ts`; the layout is the
   `.hud-*` rules in `src/ui/style.css`.
 
+### R35. Disclaimer, desktop-only notice and clear my data: wording, links and behaviour
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #32 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Disclaimer.** A screen "About this simulator" shows instead of the home screen until the
+    person presses "I understand" (stored as `disclaimerAcknowledged` in the settings); Esc does
+    not dismiss it on first launch. Afterwards home's "About and safety" opens it, with Back. The
+    text says it is a free practice aid, not instruction, a test or a certification, that a screen
+    cannot reproduce a real slide, and to learn it for real with a qualified instructor (Product
+    Rule 6; wording in `STRINGS.about`).
+  - **Links** (plain links, new tab, `rel="noopener noreferrer"`; checked on 2026-12-18):
+    ICBC's winter driving page
+    (`https://www.icbc.com/road-safety/safety-and-road-conditions/winter-driving`), DriveBC
+    (`https://www.drivebc.ca/`), and ICBC's "Choosing your driving school" page
+    (`https://icbc.com/driver-licensing/driver-training/Choosing-your-driving-school`), labelled
+    "ask it about a winter or skid-control course". No official ICBC or provincial page lists
+    skid-control courses as such, so the licensed driving school list is the closest official
+    page; a named course provider would be a private business. The "Shift into Winter" site was
+    left out: it is run by a partner organisation, not ICBC or the province.
+  - **Desktop-only notice.** Shown instead of the app when the primary pointer is coarse and no
+    fine pointer exists (phones, tablets without a trackpad or mouse): media queries, no user agent
+    sniffing. The 3D view and the worker do not start behind it. A "Continue anyway" button lets a
+    tablet with a keyboard or gamepad go on. A touch-screen laptop is not caught.
+  - **Clear my data** lives in Settings, under "Your data", with a confirmation step (Yes, clear
+    my data / Cancel). It removes every `winter-driving:` key from `localStorage` and deletes the
+    IndexedDB database; keys of other apps on the origin stay. The rest of the visit runs on the
+    default settings without writing them back, so the disclaimer shows again on the next visit.
+  - **Home note.** "Not in yet" now reads "coaching messages, replays, scores, sound and reverse"
+    (the HUD is in).
+- **Alternatives:** a disclaimer as a banner on the home screen without acknowledgement; blocking
+  phones with no way on; detecting phones by user agent or screen width; clear my data on the home
+  screen or in the disclaimer; a browser `confirm()` dialog.
+- **Why:** an acknowledged screen makes the limits hard to miss without nagging on every visit;
+  pointer media queries describe what matters (can this device drive) better than a user agent or
+  a width, which a small laptop window would fail; a confirmation keeps one stray click from
+  wiping scores.
+- **Where:** `src/ui/strings.ts` (`about`, `desktopOnly`, `myData`, `home.notYet`),
+  `src/ui/menus.ts`, `src/ui/device.ts`, `src/app/app.ts`, `src/ui/style.css`,
+  `tests/e2e/disclaimer.spec.ts`.
+- **To reverse:** the wording and links are data in `STRINGS.about`; the detection rule is
+  `isTouchOnlyDevice` in `src/ui/device.ts`; dropping "Continue anyway" is one button in
+  `buildDesktopOnly`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { skipDisclaimer } from './disclaimer';
 
 // The app shell on the default page (src/app/app.ts): home, free drive, pause, restart, drills and
 // settings. This runs the real worker, Rapier, input and rendering together.
@@ -28,6 +29,7 @@ async function speed(page: Page): Promise<number> {
 /** Opens the home screen and waits for the start-up to finish. */
 async function openHome(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await skipDisclaimer(page);
   await page.goto('/');
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', /^(home|no-webgl)$/);
