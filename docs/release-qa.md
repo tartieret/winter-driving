@@ -16,6 +16,17 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Training area (#36, R31).** On `/`, open Free drive, choose "Training area" and drive one
+  lap with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the
+  dry strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad
+  (the road texture is stretched across it, so the lane markings and wheel tracks look wide); that
+  the curves and the hill feel drivable at moderate speed; that a cone you hit disappears and
+  comes back after R; and that the loop's seam near the start is smooth. Also drive off the inside
+  of the loop on purpose: the ground ends about 60 m from the road, and the middle of the infield
+  (about 55 m wide beside the pad) has no ground, so a car that gets there falls until R. Note
+  whether a driver reaches it in ordinary practice. Why: the tests check the geometry, the starts
+  and that a scripted driver can lap it; they cannot judge what the area looks like, whether a
+  driver can find their way, or how often the infield gap is met.
 - **HUD readable during a slide (#33, R33).** On `/`, free drive on packed snow, at 1280x800 and
   at 1920x1080 on a laptop screen: drive at 50 km/h, then steer hard into a bend and lift off or
   brake so the car slides, with ESC on and then off (once a drill allows it). Without pausing,

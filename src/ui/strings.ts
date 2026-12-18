@@ -87,7 +87,7 @@ export const STRINGS = {
   freeDrive: {
     title: 'Free drive',
     intro:
-      'Drive as you like: a closed loop of about 1.4 km with two hairpins, or a mountain highway of about 9 km on packed snow.',
+      "Drive as you like: a closed loop of about 1.4 km with two hairpins, a mountain highway of about 9 km on packed snow, or the drills' training area.",
     surface: 'Road',
     /** The practice loop on each surface. */
     surfaces: {
@@ -97,6 +97,8 @@ export const STRINGS = {
     /** The other roads of free drive (src/app/freeDrive.ts). */
     roads: {
       mountainHighway: 'Mountain highway',
+      trainingArea:
+        "Training area: the drills' pad, lane, curves and hill (packed snow, a dry strip on the pad)",
     },
     start: 'Start',
     aids: 'ABS, traction control and stability control are on (lights on the HUD).',
