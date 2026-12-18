@@ -16,6 +16,12 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Input latency (#25, W16).** In the drivable preview (`/`), with the keyboard and, if available,
+  a gamepad, at 60 fps and with the browser throttled to about 30 fps: steer into a bend, flick
+  the wheel for a lane change and brake hard. The car should respond without a lag you can feel
+  next to the HUD bars. Why: the worker now applies each input 40 ms after it was sampled, so the
+  frame rate cannot change the drive; whether 40 ms is felt needs a person (owner-review R22).
+
 - **Physics step cost on the reference laptop (#25).** On the reference laptop, plugged in and on
   battery, run `npx vitest run tests/validation/physicsBudget.test.ts` and read the
   `physics budget:` line. It should stay under 100 µs per step (spec 5). Why: CI prints the figure

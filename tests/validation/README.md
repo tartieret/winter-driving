@@ -38,8 +38,9 @@ Import everything from `./harness`.
   alone (V11 and V13) and for the step-cost benchmark: `drivePadScenario()` (a 200 m wide test road
   with a dry start, packed snow, a grade and a few objects), `scriptedDrive(t, out)` (a continuous
   60 s driver that brings ABS, TCS and ESC into play), and `runThroughLoop({ scenario, seconds, fps,
-  tickRhythm? })`, which runs the real `PhysicsLoop` on a fake clock and sends the driver's input
-  at a frame rate through its `input` message. These use Rapier and the loop; the other tests do
+  sampleHz?, tickRhythm? })`, which runs the real `PhysicsLoop` on a fake clock and sends the
+  driver's input at a frame rate through its `input` message: one sample per frame, or with
+  `sampleHz` every sample taken since the last frame, each with its own timestamp. These use Rapier and the loop; the other tests do
   not.
 - **Metrics** (`metrics.ts`): `stoppingDistance`, `headingChange`, `displacementFrom`,
   `maxLateralAcceleration`, `centripetalAcceleration`, `maxBodySlip`, `firstTimeAbsAtLeast`,

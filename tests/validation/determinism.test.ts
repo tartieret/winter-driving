@@ -6,8 +6,8 @@
  * The drive is `scriptedDrive` (./harness/workerRun.ts): continuous steering and pedals with all
  * three aids at work (TCS pulling away on snow, ESC in a lane change, ABS in a full stop), a left
  * and a right curve, a grade and a surface change. V11 runs it on the model alone and through the
- * worker loop with its recorder; V13 runs it through the loop with the input sent at 30 and at
- * 144 fps.
+ * worker loop with its recorder; V13 runs it through the loop with the same input samples sent
+ * at 30 and at 144 fps.
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ import { createDriverAids } from '../../src/physics/aids/driverAids';
 import type { DriverInput, Vec3, VehicleState } from '../../src/physics/types';
 import { stepVehicle, VEHICLE_STEP } from '../../src/physics/vehicle';
 import { SEDAN } from '../../src/physics/vehicles/sedan';
+import { INPUT_LATENCY_MS } from '../../src/worker/loop';
 import { placeVehicle } from '../../src/worker/placement';
 import { isSnapshotStep } from '../../src/worker/recorder';
 import { encodeVehicleState } from '../../src/worker/stateCodec';
@@ -171,78 +172,111 @@ const frameSample =
     return Math.floor(ms / frameMs + 1e-9) * frameMs;
   };
 
-describe('V13: the same 30 s run with inputs at 30 fps and at 144 fps', () => {
-  // Source: docs/spec.md, section 11, V13 ("Same trajectory within 1 cm (only input timing
-  // differs)"); Product Rule 4. The driver's input is continuous (`scriptedDrive`), sampled at each
-  // frame and sent through the loop's `input` message; the worker timer ticks every 4 ms. The
-  // target is missed by design of the input path, not of the physics: see docs/owner-review.md,
-  // R22. `it.fails` keeps the target as written and turns red once it is met, so the test is then
-  // switched back to `it`.
+describe('V13: the same input samples delivered at 30 fps and at 144 fps give the same 30 s run', () => {
+  // Source: docs/spec.md, section 11, V13 ("Same trajectory within 1 cm (same input samples, only
+  // the delivery differs)"); Product Rule 4; docs/decisions.md, W16. The driver's input is
+  // continuous (`scriptedDrive`), sampled at 240 Hz on the main thread whatever the frame rate.
+  // Each frame posts every sample taken since the last frame, each with its own `sampledAtMs`, and
+  // the worker applies each at that time plus `INPUT_LATENCY_MS`. The 30 fps run also has an
+  // irregular worker timer with stalls of up to 33 ms; the 144 fps run a regular 4 ms timer.
   const SECONDS = 30;
+  const SAMPLE_HZ = 240;
   const TOLERANCE = 0.01;
 
-  /** The two runs of the target, through the loop with a regular 4 ms timer. */
   let gap: ReturnType<typeof maxPositionDeviation>;
+  let late: { at30: number; at144: number };
   beforeAll(async () => {
-    const at30 = await runThroughLoop({ scenario: drivePadScenario(), seconds: SECONDS, fps: 30 });
+    const at30 = await runThroughLoop({
+      scenario: drivePadScenario(),
+      seconds: SECONDS,
+      fps: 30,
+      sampleHz: SAMPLE_HZ,
+      tickRhythm: IRREGULAR_TICKS,
+    });
     const at144 = await runThroughLoop({
       scenario: drivePadScenario(),
       seconds: SECONDS,
       fps: 144,
+      sampleHz: SAMPLE_HZ,
     });
     gap = maxPositionDeviation(at30.positions, at144.positions);
+    late = { at30: at30.lateInputs, at144: at144.lateInputs };
     process.stdout.write(
-      `V13: 30 vs 144 fps through the loop, largest gap ${(gap.max * 100).toFixed(1)} cm at ` +
-        `${(gap.atStep / 1000).toFixed(2)} s (target 1 cm)\n`,
+      `V13: the same ${SAMPLE_HZ} Hz samples at 30 fps (irregular timer) and 144 fps, input ` +
+        `latency ${INPUT_LATENCY_MS} ms: largest gap ${(gap.max * 100).toFixed(1)} cm at ` +
+        `${(gap.atStep / 1000).toFixed(2)} s (target 1 cm), late inputs ${late.at30} and ` +
+        `${late.at144}\n`,
     );
   }, 120_000);
 
-  it('runs the whole drive at both frame rates', () => {
+  it('runs the whole drive at both frame rates, every input on time', () => {
     // 30 s of snapshots at 60 Hz, compared step for step.
     expect(gap.compared).toBe(1800);
     expect(Number.isFinite(gap.max)).toBe(true);
+    expect(late).toEqual({ at30: 0, at144: 0 });
   });
 
-  it.fails('V13 as specified: 30 fps and 144 fps give the same trajectory within 1 cm', () => {
+  it('V13: 30 fps and 144 fps give the same trajectory within 1 cm', () => {
     expect(gap.max).toBeLessThan(TOLERANCE);
   });
 
-  it('splits the gap: frame-rate sampling of the input, and the timer batching steps', async () => {
-    const exact30 = await directRun(SECONDS, frameSample(30));
-    const exact144 = await directRun(SECONDS, frameSample(144));
+  it('shows what V13 does not cover: other samples, a short latency, a time shift', async () => {
+    // Information, not targets (docs/owner-review.md, R22).
+    const lines: string[] = [];
+    // 1. One sample per frame, at the frame's time (the app shell today): 30 fps takes other
+    //    samples than 144 fps, and the run differs. The loop applies each exactly at its time.
+    const single = new Map<number, Awaited<ReturnType<typeof runThroughLoop>>>();
+    for (const fps of [30, 144]) {
+      single.set(
+        fps,
+        await runThroughLoop({ scenario: drivePadScenario(), seconds: SECONDS, fps }),
+      );
+    }
+    const single30 = single.get(30) as Awaited<ReturnType<typeof runThroughLoop>>;
+    const single144 = single.get(144) as Awaited<ReturnType<typeof runThroughLoop>>;
+    const sampling = maxPositionDeviation(single30.positions, single144.positions).max;
+    const exact30 = await directRun(SECONDS, (ms) => frameSample(30)(ms - INPUT_LATENCY_MS));
+    const onTime = maxPositionDeviation(single30.positions, exact30.positions).max;
+    lines.push(
+      `V13 info: one sample per frame at 30 vs 144 fps: ${(sampling * 100).toFixed(1)} cm; ` +
+        `30 fps through the loop vs applied exactly at frame time + ${INPUT_LATENCY_MS} ms: ` +
+        `${(onTime * 1000).toFixed(2)} mm`,
+    );
+    // 2. The same samples with a 4 ms latency: at 30 fps a frame's samples arrive up to 33 ms
+    //    after they were taken, too late for their steps.
+    const short = { loop: { inputLatencyMs: 4 } };
+    const short30 = await runThroughLoop({
+      scenario: drivePadScenario(),
+      seconds: SECONDS,
+      fps: 30,
+      sampleHz: SAMPLE_HZ,
+      ...short,
+    });
+    const short144 = await runThroughLoop({
+      scenario: drivePadScenario(),
+      seconds: SECONDS,
+      fps: 144,
+      sampleHz: SAMPLE_HZ,
+      ...short,
+    });
+    const shortGap = maxPositionDeviation(short30.positions, short144.positions).max;
+    lines.push(
+      `V13 info: the same ${SAMPLE_HZ} Hz samples with a 4 ms latency, 30 vs 144 fps: ` +
+        `${(shortGap * 100).toFixed(1)} cm, late inputs ${short30.lateInputs} of ` +
+        `${short30.inputsSent} at 30 fps, ${short144.lateInputs} of ${short144.inputsSent} at 144 fps`,
+    );
+    // 3. Why 1 cm needs the same samples: the same input 1 ms later already moves the drive more.
     const continuous = await directRun(SECONDS, (ms) => ms);
     const lateByOneMs = await directRun(SECONDS, (ms) => ms - 1);
-    const sampling = maxPositionDeviation(exact30.positions, exact144.positions).max;
     const oneMs = maxPositionDeviation(continuous.positions, lateByOneMs.positions).max;
-    const lines = [
-      `V13 split: sample and hold at 30 vs 144 fps, applied exactly at each frame: ` +
-        `${(sampling * 100).toFixed(1)} cm`,
-      `V13 split: the same input 1 ms later (1 kHz sampling): ${(oneMs * 100).toFixed(1)} cm`,
-    ];
-    for (const [fps, exact] of [
-      [30, exact30],
-      [144, exact144],
-    ] as const) {
-      const regular = await runThroughLoop({ scenario: drivePadScenario(), seconds: SECONDS, fps });
-      const irregular = await runThroughLoop({
-        scenario: drivePadScenario(),
-        seconds: SECONDS,
-        fps,
-        tickRhythm: IRREGULAR_TICKS,
-      });
-      const r = maxPositionDeviation(regular.positions, exact.positions);
-      const i = maxPositionDeviation(irregular.positions, exact.positions);
-      lines.push(
-        `V13 split: ${fps} fps through the loop vs applied exactly at each frame: ` +
-          `${(r.max * 100).toFixed(1)} cm with a 4 ms timer, ${(i.max * 100).toFixed(1)} cm ` +
-          `with an irregular timer (stalls up to 33 ms)`,
-      );
-      expect(r.compared).toBeGreaterThan(1700);
-    }
+    lines.push(`V13 info: the same input 1 ms later (1 kHz): ${(oneMs * 100).toFixed(1)} cm`);
     process.stdout.write(`${lines.join('\n')}\n`);
-    // Input timing alone moves the path: a 1 ms shift already exceeds 1 cm over this drive, so
-    // V13's 1 cm needs both frame rates to put every input change on the same millisecond.
+
+    expect(single30.lateInputs + single144.lateInputs).toBe(0);
+    expect(onTime).toBeLessThan(0.001);
+    expect(sampling).toBeGreaterThan(TOLERANCE);
+    expect(short30.lateInputs).toBeGreaterThan(0);
+    expect(shortGap).toBeGreaterThan(TOLERANCE);
     expect(oneMs).toBeGreaterThan(TOLERANCE);
-    expect(sampling).toBeGreaterThan(oneMs);
   }, 180_000);
 });

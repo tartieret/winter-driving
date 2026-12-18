@@ -3,7 +3,8 @@
  * about the loop rather than the model alone (docs/spec.md, section 11, V11 and V13; Product
  * Rule 4): the drive pad scenario, a continuous scripted driver, and a run that delivers the
  * driver's input at a frame rate through the loop's `input` message while the loop's timer ticks
- * at its own rhythm, as in the browser.
+ * at its own rhythm, as in the browser. The main thread and the loop share the fake clock, so the
+ * `init` message gives the loop a time origin equal to its own (`timeOriginMs` 0).
  *
  * Unlike the rest of the harness, this uses Rapier (the scenario's world) and the worker loop, so
  * the run is the one a driver gets, minus the real clock.
@@ -120,8 +121,19 @@ export interface LoopRunOptions {
   scenario: Scenario;
   /** Simulation time to run, s (the run is cut there: the scenario has no time limit). */
   seconds: number;
-  /** Frames per second at which the driver's input is sampled and sent (`input` messages). */
+  /** Frames per second at which the driver's input is sent (`input` messages). */
   fps: number;
+  /**
+   * Rate at which the driver's input is sampled, Hz, independent of the frame rate: each frame
+   * then sends every sample taken since the last frame, each with its own `sampledAtMs`. Without
+   * it, each frame samples the driver once, at the frame's time, and sends that sample.
+   */
+  sampleHz?: number;
+  /**
+   * Whether `init` carries the main thread's time origin (default true), so the loop applies each
+   * input at its `sampledAtMs` plus the input latency; without it, from the next step.
+   */
+  timestamped?: boolean;
   /** The driver: fills its input for a frame at time t, s (default `scriptedDrive`). */
   driver?: (t: number, out: DriverInput) => DriverInput;
   /**
@@ -149,6 +161,8 @@ export interface LoopRunResult {
   lastState: ArrayBuffer;
   /** Input messages sent. */
   inputsSent: number;
+  /** Inputs the loop applied later than due (`PhysicsLoop.lateInputCount`). */
+  lateInputs: number;
   /** With `measure`: real time spent in the timed ticks, ms, and the steps they ran. */
   measured?: { wallMs: number; steps: number };
 }
@@ -168,23 +182,38 @@ export async function runThroughLoop(options: LoopRunOptions): Promise<LoopRunRe
   const messages: WorkerToMainMessage[] = [];
   const loop = new PhysicsLoop({
     now: () => now,
+    timeOrigin: 0,
     post: (message) => messages.push(message),
     replayPrecision: 8,
     ...options.loop,
   });
   const send = (type: string, fields: Record<string, unknown> = {}) =>
     loop.handle({ type, v: PROTOCOL_VERSION, ...fields });
-  await send('init');
+  await send('init', options.timestamped === false ? {} : { timeOriginMs: 0 });
   await send('loadScenario', { scenario: options.scenario, runId: 1 });
   const input = driveInput();
   const frameMs = 1000 / options.fps;
   const frameOffset = options.frameOffsetMs ?? 0;
   let frame = 0;
   let inputsSent = 0;
-  const sendFrame = async (wallSinceStartMs: number) => {
-    driver(wallSinceStartMs / 1000, input);
-    await send('input', { input: { ...input, aids: { ...input.aids } }, sampledAtMs: now });
+  const sendSample = async (sinceStartMs: number, sampledAtMs: number) => {
+    driver(sinceStartMs / 1000, input);
+    await send('input', { input: { ...input, aids: { ...input.aids } }, sampledAtMs });
     inputsSent++;
+  };
+  const sampleMs = options.sampleHz === undefined ? null : 1000 / options.sampleHz;
+  let nextSample = 0;
+  const sendFrame = async (wallSinceStartMs: number) => {
+    if (sampleMs === null) {
+      await sendSample(wallSinceStartMs, now);
+      return;
+    }
+    // Every sample taken since the last frame, in order, each stamped with its own time.
+    while (nextSample * sampleMs <= wallSinceStartMs + 1e-9) {
+      const at = nextSample * sampleMs;
+      await sendSample(at, startMs + at);
+      nextSample++;
+    }
   };
   // The first frame's input is in place before the first step.
   if (frameOffset === 0) {
@@ -232,7 +261,14 @@ export async function runThroughLoop(options: LoopRunOptions): Promise<LoopRunRe
     lastState = m.state;
   }
   if (lastState === null) throw new Error('the run posted no snapshot');
-  return { messages, positions, lastState, inputsSent, ...(measure ? { measured } : {}) };
+  return {
+    messages,
+    positions,
+    lastState,
+    inputsSent,
+    lateInputs: loop.lateInputCount,
+    ...(measure ? { measured } : {}),
+  };
 }
 
 /** Largest distance between two runs' positions at the snapshot steps they share, m. */

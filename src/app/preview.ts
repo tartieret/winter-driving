@@ -333,7 +333,7 @@ export function startPreview(host: HTMLElement): void {
     onMessage(event.data);
   };
   worker.onerror = (event) => fail(event.message || 'the physics worker failed to start');
-  send({ type: 'init', v: PROTOCOL_VERSION });
+  send({ type: 'init', v: PROTOCOL_VERSION, timeOriginMs: performance.timeOrigin });
 
   // The frame loop: input out, interpolated state in, draw.
   let lastS: number | undefined;

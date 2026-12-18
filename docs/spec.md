@@ -54,9 +54,11 @@ A static single-page app. Two threads:
 - **Messages use `postMessage` with transferable buffers, not `SharedArrayBuffer`.** Shared memory
   needs cross-origin isolation headers (COOP and COEP); Netlify could set them (W13), but nothing
   needs shared memory at the snapshot rate (W8).
-- **Input is sampled on the main thread** once per animation frame (the Gamepad API is not
-  available in workers) and posted with a timestamp. The worker holds the latest input between
-  messages.
+- **Input is sampled on the main thread** (the Gamepad API is not available in workers) and posted
+  with a timestamp, once per animation frame or as every sample taken since the last frame. The
+  worker applies each input at its timestamp plus a fixed input latency (40 ms, one 30 fps frame
+  and a margin), mapped onto simulation time, and holds it until the next one; an input that
+  arrives after its step has run applies from the next step and is counted (W16).
 - **The worker loop** runs on a short timer, advances as many 1 ms steps as wall-clock time
   requires, and caps the catch-up at 100 ms. If it falls behind for more than a second, the
   simulation slows down rather than skipping steps, and the HUD shows a "running slow" warning.
@@ -340,7 +342,7 @@ comment. A range is never widened without a source and a decision log entry.
 | V10 | Snow, 8 % grade, start from rest                             | Gentle throttle (0.3) with TCS on: moves off; full throttle with TCS off: front slip over 0.3 and lower acceleration than gentle throttle | Concept drill 4; derived (`tan θ ≤ μ·front load share`) |
 | V11 | Any 60 s scripted run, twice                                 | Bit-identical final state                                      | Product Rule 4 |
 | V12 | Snow, 8 % grade, brake 0.5 held, 60 s                        | Drift under 1 cm, speed under 1 mm/s throughout                | Numerics |
-| V13 | Same 30 s scripted run with inputs delivered at 30 fps and at 144 fps | Same trajectory within 1 cm (only input timing differs) | Product Rule 4 |
+| V13 | Same 30 s scripted run with the same input samples delivered at 30 fps and at 144 fps | Same trajectory within 1 cm (same input samples, only their delivery differs) | Product Rule 4; W16 |
 
 V2 and V1 come from a European magazine test on prepared test tracks with current premium and
 mid-range tires; real BC roads vary more. They anchor the model to measured data; the closed beta

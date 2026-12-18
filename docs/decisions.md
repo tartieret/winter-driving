@@ -182,3 +182,32 @@ technical spec is `docs/spec.md`.
 - **Why:** owner's choice; it keeps `main` current without publishing unfinished work.
 - **Where:** `release/web` (created from `main` on 2026-12-17), `docs/workflow.md` sections 1, 8
   and 10, `docs/goals/mvp.md`, `netlify.toml` (#56).
+
+## W16. V13 compares the same input samples; the worker applies each input at its timestamp
+
+**Date:** 2026-12-18 · **Status:** Decided by the lead, pending owner review (`docs/owner-review.md`,
+R22)
+
+- **Decided:** Product Rule 4 is about the frame rate not changing the handling, so V13 (spec 11)
+  compares runs fed the same input samples (the same driver signal sampled at the same instants)
+  while the rate that delivers them differs (30 and 144 fps, with an irregular worker timer). Its
+  1 cm is unchanged. The worker applies each `input` at its `sampledAtMs`, converted to its own
+  clock with the main thread's `performance.timeOrigin` (an optional `timeOriginMs` on `init`, so
+  the protocol version stays 1), plus a fixed input latency of 40 ms, mapped onto simulation time.
+  An input that arrives after its step has run applies from the next step, never retroactively,
+  and is counted (a `lateInputs` run event at the end of the run, also in the replay). The applied
+  input of every step is still recorded, so replays re-simulate bit for bit (V11).
+- **Cost:** 40 ms more input latency at every frame rate. A frame posts the samples taken during
+  it at its end, so at 30 fps a sample waits up to 33 ms before it is sent; a shorter latency makes
+  those samples late and the 30 fps run differs again (45.7 cm at 4 ms on the V13 drive).
+- **Alternatives:** a 4 ms latency (one worker timer period) with the input sampled and posted on
+  a main-thread timer rather than in the frame loop (the samples then reach the worker within a
+  few ms at any frame rate, unless the main thread is busy); input sampled at a fixed rate in the
+  input layer (R22, alternative 2); a wider tolerance, which would need a source.
+- **Why:** with one sample per frame, 30 fps takes other samples than 144 fps and the run moves by
+  about 70 cm: a different input, not different handling. A 1 ms shift of the input already moves
+  the V13 drive by 1.9 cm, so 1 cm holds only when both runs apply every sample on the same step.
+- **Where:** `src/worker/loop.ts` (`INPUT_LATENCY_MS`, the input queue), `src/worker/protocol.ts`
+  (`InitMessage.timeOriginMs`, `InputMessage`), `tests/validation/determinism.test.ts`.
+- **To reverse:** change `INPUT_LATENCY_MS`, or drop `timeOriginMs` from `init` to apply inputs on
+  arrival; V13 then fails at 30 fps.
