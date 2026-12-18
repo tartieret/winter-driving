@@ -706,6 +706,43 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** the app shell (#31) replaces `startPreview` in `src/main.ts`; delete `src/app/preview*`
   and `tests/e2e/preview.spec.ts`.
 
+### R20. Collisions: the car's body box, bounce and friction, cones knocked away
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #19 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **The car's body is one box** 4.70 m long, 1.80 m wide, from the sills 0.22 m above the road to
+    the roof at 1.42 m, the outline the renderer draws (0.95 m of overhang ahead of the front axle,
+    1.05 m behind the rear one). Mirrors and rounded corners are left out. The wheels still meet
+    only the ground.
+  - **Bounce and friction** (estimates, calibration): restitution 0.2 (a car hitting a rigid
+    barrier rebounds at a small fraction of its speed: its crumple zone takes most of the energy),
+    no bounce under 1 m/s of closing speed (so a car resting or scraping on a rail does not
+    chatter), and friction 0.3 between the body and the object (painted metal sliding on metal).
+    So 100 km/h into a stopped car across the road leaves the car rolling back at about 20 km/h;
+    a 5° graze of a guard rail at 80 km/h keeps about 95 % of the speed and turns the car along
+    the rail.
+  - **A cone is knocked away, not a wall:** it weighs 4.5 kg (28 in highway cones weigh 3 to
+    4.5 kg), so the car loses well under 1 % of its speed, and the cone leaves the world until the
+    run is reset. A stopped car and a guard rail do not move.
+  - **One collision per object:** touching the same object again within 0.5 s of the last touch
+    (grinding along a rail) is the same collision, for the scenario runtime's end condition (#35).
+  - **The guard rail keeps the road plane** past the paved edge (R13's known gap): the collider
+    stands there and the renderer should draw it there too.
+- **Alternatives:** the exact car outline as a convex hull (more work, little difference for a
+  drill that ends on the first contact); a stopped car that can be pushed (a 1500 kg mass, so
+  hitting one would stop the car about half as hard); a static cone (a car would stop dead on a
+  cone, which is wrong); no restitution (the car would stick to the wall).
+- **Why:** physics first (Product Rule 1): each value is a real property of the car or the object,
+  and a collision ends a drill run, so the response after the first contact matters mostly in
+  free drive.
+- **Where:** `src/physics/collision.ts` (`BODY_CONTACT`), `src/physics/vehicles/sedan.ts`
+  (`SEDAN_BODY_BOX`), `src/worker/world/objects.ts` (`CONE_MASS`, `objectMass`),
+  `src/worker/world/carCollisions.ts` (`CONTACT_MARGIN`, `COLLISION_RELEASE_TIME`).
+- **To reverse:** change the constants there; `collision.test.ts` and `carCollisions.test.ts`
+  check each behaviour.
+
 ## Blocked
 
 ### B1. Hosting for the public site
