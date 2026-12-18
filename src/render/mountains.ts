@@ -2,18 +2,23 @@
  * Distant mountains (#108): a ring of snow-capped ranges around the horizon, so the view beyond
  * the fog is not an empty white. Scenery only: no collider, no shadow, nothing the physics sees.
  *
- * The ranges are three ridgelines, each a low-poly height field on a ring of polar cells (kilometres
- * out), flat-shaded like the trees: snow on the high, gentle faces, dark rock and forest on the
- * steep and low ones. They are drawn like the sky dome: centred on the camera (rotation only), so
+ * The ranges are three ridgelines, each a height field on a ring of polar cells (kilometres out)
+ * with smooth normals shared across the grid, and a touch of the faces' own facets on the high
+ * ridges for a crisp skyline. The surface is chosen per pixel from height and slope, with soft
+ * blends and a little seeded noise: dark forest below a ragged tree line, snow fields on the high,
+ * gentle slopes, rock bands on the steep faces, so the colours run across faces as on a real range
+ * at 10 to 40 km rather than one colour per face. They are drawn like the sky dome: centred on the camera (rotation only), so
  * they sit "at infinity" on every preset and never come closer than any draw distance, and on the
- * far side of the depth range, just in front of the sky, so the terrain, the trees and the car
- * always cover them. The fog cannot reach them (they are beyond the far plane), so the shader
+ * far side of the depth range, behind everything but the sky, so the terrain, the trees and the
+ * car always cover them. The fog cannot reach them (they are beyond the far plane), so the shader
  * applies its own aerial perspective: the farther and the lower, the paler and bluer, down to
  * exactly the fog's colour at their foot, where they meet the fogged terrain.
  *
- * One mesh, one draw call. The triangles of a ridgeline are emitted from its outer ring to its
- * inner one, and the ridgelines from the farthest to the nearest, so a nearer face always draws
- * after (over) the faces it hides; the depth they write is constant and only keeps the sky out.
+ * One indexed mesh, one draw call. The triangles of a ridgeline are emitted from its outer ring to
+ * its inner one, and the ridgelines from the farthest to the nearest, so a nearer face always draws
+ * after (over) the faces it hides. They test the scene's depth but write none, and draw after the
+ * sky, over it: with a shared, constant depth, rounding would let some nearer faces fail the depth
+ * test against farther ones and break the order (a mosaic of misplaced cells).
  *
  * Geometry generation is pure and seeded (no Math.random), so it runs in Vitest and gives the same
  * mountains on every load. Look-and-feel values: docs/owner-review.md.
@@ -64,11 +69,44 @@ export const MOUNTAIN_COLOURS = {
 } as const;
 
 /**
- * Aerial perspective: the distance over which the air's haze takes about two thirds of a face's
- * own colour, m, the height above the foot under which faces fade fully into the fog, m, and the
- * colour of the haze (sRGB hex: bluer than the fog, as distant ranges look).
+ * Where the surfaces change, as shares of a range's peak height above its foot (tree line, snow
+ * line) and as the up component of the normal under which snow cannot hold (`snowSlope` at the
+ * snow line, easing to `summitSlope` near the summits, where wind-packed snow clings to steeper
+ * faces). Look and feel: docs/owner-review.md.
  */
-export const MOUNTAIN_HAZE = { distance: 30000, footHeight: 360, colour: 0xaec3da } as const;
+export const MOUNTAIN_LINES = {
+  treeLine: 0.36,
+  snowLine: 0.44,
+  snowSlope: 0.84,
+  summitSlope: 0.66,
+} as const;
+
+/**
+ * How much of a face's own flat normal mixes into the smooth one on the high ridges (0 smooth, 1
+ * flat), for a crisp, rocky skyline; none on the lower slopes.
+ */
+export const MOUNTAIN_RIDGE_FACET = 0.35;
+
+/**
+ * How far the seeded noise tilts the smooth normal on the upper slopes (0 none), so the snow and
+ * the light break into outcrops and gullies finer than the grid.
+ */
+export const MOUNTAIN_DETAIL = 0.3;
+
+/**
+ * Aerial perspective: the distance over which the air's haze takes about two thirds of a face's
+ * own colour, m, the colour of the haze (sRGB hex: bluer than the fog, as distant ranges look),
+ * and the band of elevation above the viewer's horizon (as rise over run, tan of the angle) over
+ * which the ranges come out of the fog: fully the fog's colour below `footFrom`, their own above
+ * `footTo`. The band is by angle, not by height in metres, so everything at the same height on
+ * screen fades alike: a nearer, lower ridge never shows paler than the range behind it.
+ */
+export const MOUNTAIN_HAZE = {
+  distance: 30000,
+  colour: 0xaec3da,
+  footFrom: -0.02,
+  footTo: 0.018,
+} as const;
 
 /**
  * Depth the mountains are drawn at, as a share of the far plane's (NDC, 1 is the far plane): just
@@ -76,17 +114,22 @@ export const MOUNTAIN_HAZE = { distance: 30000, footHeight: 360, colour: 0xaec3d
  */
 const DEPTH = 0.999998;
 
-/** The colours of one face. */
+/** The surface a point shows. */
 type Surface = 'snow' | 'rock' | 'forest';
 
-/** Mountain triangles in plain arrays, flat-shaded (three vertices per triangle). */
+/** Mountain mesh in plain arrays: a shared vertex grid per range, drawn by index. */
 export interface MountainGeometryData {
   /** Vertex positions, viewer-centred, m. */
   positions: Float32Array;
-  /** One normal per vertex (the face's), unit. */
+  /** One smooth normal per vertex (averaged over the faces around it), unit, pointing up. */
   normals: Float32Array;
-  /** Linear RGB albedo per vertex (the face's). */
-  albedo: Float32Array;
+  /**
+   * Per vertex: its height above the foot as a share of its range's peak height (the fragment
+   * shader picks forest, rock or snow from it and the slope, per pixel).
+   */
+  heightShare: Float32Array;
+  /** Three vertex indices per triangle, in drawing order. */
+  indices: Uint32Array;
   /** Number of triangles. */
   triangles: number;
 }
@@ -141,107 +184,149 @@ export function rangeHeightField(range: MountainRange): (theta: number, r: numbe
   };
 }
 
-/** The surface of a face from its height above the foot, its range's peak height and its slope. */
-export function faceSurface(height: number, peakHeight: number, normalY: number): Surface {
-  const share = height / peakHeight;
-  // Snow lies above the snow line on faces gentle enough to hold it; cliffs show rock.
-  if (share > 0.45 && normalY > 0.62) return 'snow';
-  if (share > 0.7 && normalY > 0.45) return 'snow';
-  return share < 0.38 ? 'forest' : 'rock';
+/**
+ * The surface blend at a point, from its height above the foot as a share of its range's peak
+ * height, the up component of its normal and a noise value in -1..1 (0 for the mean line): the
+ * weights of forest and snow, each 0..1, rock taking the rest. It mirrors the fragment shader
+ * below (keep the two in step): forest below a ragged tree line, snow above a ragged snow line on
+ * slopes gentle enough to hold it (steeper ones higher up), rock on the steep faces and between.
+ */
+export function surfaceWeights(
+  share: number,
+  normalY: number,
+  noise = 0,
+): { forest: number; snow: number } {
+  const forest =
+    1 -
+    smooth(MOUNTAIN_LINES.treeLine - 0.05, MOUNTAIN_LINES.treeLine + 0.05, share + 0.07 * noise);
+  const holds =
+    MOUNTAIN_LINES.snowSlope -
+    (MOUNTAIN_LINES.snowSlope - MOUNTAIN_LINES.summitSlope) * smooth(0.45, 0.8, share);
+  const snow =
+    smooth(MOUNTAIN_LINES.snowLine - 0.04, MOUNTAIN_LINES.snowLine + 0.06, share + 0.08 * noise) *
+    smooth(holds - 0.1, holds + 0.06, normalY + 0.05 * noise) *
+    (1 - forest);
+  return { forest, snow };
+}
+
+/** The surface that dominates at a point (see surfaceWeights). */
+export function dominantSurface(share: number, normalY: number, noise = 0): Surface {
+  const { forest, snow } = surfaceWeights(share, normalY, noise);
+  const rock = 1 - forest - snow;
+  if (forest >= snow && forest >= rock) return 'forest';
+  return snow >= rock ? 'snow' : 'rock';
 }
 
 /**
- * Builds the triangles of `ranges` (farthest first in the array, and so in the output), each a
- * polar grid of `cells` with a little seeded jitter in its heights, flat-shaded. Pure.
+ * Builds the mesh of `ranges` (farthest first in the array, and so in the index order), each a
+ * polar grid of `cells` with a little seeded jitter in its heights and smooth normals shared
+ * across the grid. Pure.
  */
 export function buildMountainGeometry(
   ranges: readonly MountainRange[] = MOUNTAIN_RANGES,
   cells: { around: number; across: number } = MOUNTAIN_CELLS,
 ): MountainGeometryData {
+  const ringPoints = cells.around;
+  const perRange = (cells.across + 1) * ringPoints;
+  const vertices = ranges.length * perRange;
   const triangles = ranges.length * cells.around * cells.across * 2;
-  const positions = new Float32Array(triangles * 9);
-  const normals = new Float32Array(triangles * 9);
-  const albedo = new Float32Array(triangles * 9);
-  const colours: Record<Surface, Color> = {
-    snow: new Color(MOUNTAIN_COLOURS.snow),
-    rock: new Color(MOUNTAIN_COLOURS.rock),
-    forest: new Color(MOUNTAIN_COLOURS.forest),
-  };
-  const a = new Vector3();
-  const b = new Vector3();
-  const c = new Vector3();
-  const d = new Vector3();
+  const positions = new Float32Array(vertices * 3);
+  const normals = new Float32Array(vertices * 3);
+  const heightShare = new Float32Array(vertices);
+  const indices = new Uint32Array(triangles * 3);
+  const p = new Vector3();
+  const q = new Vector3();
+  const s = new Vector3();
   const n = new Vector3();
   const edge = new Vector3();
   let t = 0;
-  for (const range of ranges) {
+  ranges.forEach((range, rangeIndex) => {
     const field = rangeHeightField(range);
     const jitter = seededRandom(range.seed ^ 0x5f3759df);
+    const base = rangeIndex * perRange;
+    // Roughness: seeded white noise, blurred around each ring so it forms gullies and spurs a few
+    // cells wide rather than a spike at every vertex (which read as a mosaic of slopes).
+    const noise = new Float32Array(perRange);
+    for (let v = 0; v < perRange; v++) noise[v] = jitter() - 0.5;
+    const blurred = new Float32Array(perRange);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i <= cells.across; i++) {
+        const row = i * ringPoints;
+        for (let j = 0; j < ringPoints; j++) {
+          const left = noise[row + ((j + ringPoints - 1) % ringPoints)] as number;
+          const right = noise[row + ((j + 1) % ringPoints)] as number;
+          blurred[row + j] = (left + 2 * (noise[row + j] as number) + right) / 4;
+        }
+      }
+      noise.set(blurred);
+    }
     // Vertex grid: (across + 1) rings of `around` points (the ring wraps).
-    const ringPoints = cells.around;
-    const grid = new Float32Array((cells.across + 1) * ringPoints * 3);
     for (let i = 0; i <= cells.across; i++) {
       const r = range.innerRadius + ((range.outerRadius - range.innerRadius) * i) / cells.across;
       for (let j = 0; j < ringPoints; j++) {
         const theta = (j / ringPoints) * 2 * Math.PI;
         const h = field(theta, r);
-        // Up to 3 % of the peak height either way, more on the high ground: a rugged look.
+        // Typically within 6 % of the peak height either way, more on the high ground: rugged.
         const rough =
-          (jitter() - 0.5) * 0.06 * range.peakHeight * smooth(0, 0.5, h / range.peakHeight);
-        const k = (i * ringPoints + j) * 3;
-        grid[k] = r * Math.cos(theta);
-        grid[k + 1] = Math.max(h + rough, 0) - MOUNTAIN_FOOT_DEPTH;
-        grid[k + 2] = r * Math.sin(theta);
+          (noise[i * ringPoints + j] as number) *
+          0.2 *
+          range.peakHeight *
+          smooth(0, 0.5, h / range.peakHeight);
+        const height = Math.max(h + rough, 0);
+        const v = base + i * ringPoints + j;
+        positions[v * 3] = r * Math.cos(theta);
+        positions[v * 3 + 1] = height - MOUNTAIN_FOOT_DEPTH;
+        positions[v * 3 + 2] = r * Math.sin(theta);
+        heightShare[v] = height / range.peakHeight;
       }
     }
-    const point = (target: Vector3, i: number, j: number): Vector3 => {
-      const k = (i * ringPoints + (j % ringPoints)) * 3;
-      return target.set(grid[k] as number, grid[k + 1] as number, grid[k + 2] as number);
-    };
-    const emit = (p: Vector3, q: Vector3, s: Vector3): void => {
-      // Counter-clockwise seen from the viewer's side (the normal points up and inward).
-      n.subVectors(q, p).cross(edge.subVectors(s, p)).normalize();
+    const index = (i: number, j: number): number => base + i * ringPoints + (j % ringPoints);
+    const load = (target: Vector3, v: number): Vector3 => target.fromArray(positions, v * 3);
+    const emit = (a: number, b: number, c: number): void => {
+      indices[t * 3] = a;
+      indices[t * 3 + 1] = b;
+      indices[t * 3 + 2] = c;
+      t += 1;
+      // Area-weighted face normal, pointing up, added to its three corners.
+      load(p, a);
+      load(q, b);
+      load(s, c);
+      n.subVectors(q, p).cross(edge.subVectors(s, p));
       if (n.y < 0) n.negate();
-      const height = (p.y + q.y + s.y) / 3 + MOUNTAIN_FOOT_DEPTH;
-      const colour = colours[faceSurface(height, range.peakHeight, n.y)];
-      for (const v of [p, q, s]) {
-        const k = t * 3;
-        positions[k] = v.x;
-        positions[k + 1] = v.y;
-        positions[k + 2] = v.z;
-        normals[k] = n.x;
-        normals[k + 1] = n.y;
-        normals[k + 2] = n.z;
-        albedo[k] = colour.r;
-        albedo[k + 1] = colour.g;
-        albedo[k + 2] = colour.b;
-        t += 1;
+      for (const v of [a, b, c]) {
+        normals[v * 3] = (normals[v * 3] as number) + n.x;
+        normals[v * 3 + 1] = (normals[v * 3 + 1] as number) + n.y;
+        normals[v * 3 + 2] = (normals[v * 3 + 2] as number) + n.z;
       }
     };
     // Outer cells first: a nearer face draws over the faces behind it.
     for (let i = cells.across - 1; i >= 0; i--) {
       for (let j = 0; j < ringPoints; j++) {
-        point(a, i, j);
-        point(b, i, j + 1);
-        point(c, i + 1, j);
-        point(d, i + 1, j + 1);
+        const a = index(i, j);
+        const b = index(i, j + 1);
+        const c = index(i + 1, j);
+        const d = index(i + 1, j + 1);
         emit(c, d, a);
         emit(a, d, b);
       }
     }
+  });
+  for (let v = 0; v < vertices; v++) {
+    n.fromArray(normals, v * 3).normalize();
+    n.toArray(normals, v * 3);
   }
-  return { positions, normals, albedo, triangles };
+  return { positions, normals, heightShare, indices, triangles };
 }
 
 const VERTEX = /* glsl */ `
-attribute vec3 albedo;
-varying vec3 vAlbedo;
+attribute float heightShare;
+varying float vShare;
 varying vec3 vNormal;
 varying vec3 vPosition;
 void main() {
-  vAlbedo = albedo;
+  vShare = heightShare;
   vNormal = normal;
-  // The haze is worked out per pixel: a face spans hundreds of metres of height and distance.
+  // Haze and surface are worked out per pixel: a face spans hundreds of metres.
   vPosition = position;
   // Rotation only, like the sky dome: centred on the camera, at the back of the depth range.
   vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
@@ -255,18 +340,65 @@ uniform vec3 sunLight;
 uniform vec3 skyLight;
 uniform vec3 horizon;
 uniform vec3 air;
+uniform vec3 snowColour;
+uniform vec3 rockColour;
+uniform vec3 forestColour;
 uniform float hazeDistance;
-uniform float footY;
-uniform float footHeight;
-varying vec3 vAlbedo;
+uniform float footFrom;
+uniform float footTo;
+varying float vShare;
 varying vec3 vNormal;
 varying vec3 vPosition;
+
+float hash(vec2 p) {
+  p = fract(p * vec2(0.1031, 0.1030));
+  p += dot(p, p.yx + 33.33);
+  return fract((p.x + p.y) * p.x);
+}
+// Value noise, -1..1: fixed to the mesh (which only rotates), so it never crawls.
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * 2.0 - 1.0;
+}
+
 void main() {
-  vec3 n = normalize(vNormal);
+  vec2 at = vPosition.xz;
+  // Outcrops and gullies a few hundred metres across on the upper slopes: the seeded noise tilts
+  // the smooth normal, which both the snow (by slope) and the light follow.
+  float rugged = smoothstep(0.3, 0.7, vShare) * ${MOUNTAIN_DETAIL.toFixed(3)};
+  vec3 smoothNormal = normalize(vNormal + rugged
+    * vec3(valueNoise(at / 260.0), 0.0, valueNoise(at / 260.0 + 17.0)));
+  // The face's own normal, from the screen-space change in position, turned to point up.
+  vec3 flatNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+  flatNormal *= sign(flatNormal.y + 1e-6);
+  float ridge = smoothstep(0.55, 0.85, vShare) * ${MOUNTAIN_RIDGE_FACET.toFixed(3)};
+  vec3 n = normalize(mix(smoothNormal, flatNormal, ridge));
+
+  // Surfaces (keep in step with surfaceWeights in mountains.ts): ragged lines from two octaves
+  // of noise, a few hundred metres across.
+  float noise = 0.65 * valueNoise(at / 700.0) + 0.35 * valueNoise(at / 190.0);
+  float forest = 1.0 - smoothstep(${(MOUNTAIN_LINES.treeLine - 0.05).toFixed(3)},
+    ${(MOUNTAIN_LINES.treeLine + 0.05).toFixed(3)}, vShare + 0.07 * noise);
+  float holds = mix(${MOUNTAIN_LINES.snowSlope.toFixed(3)}, ${MOUNTAIN_LINES.summitSlope.toFixed(3)},
+    smoothstep(0.45, 0.8, vShare));
+  float snow = smoothstep(${(MOUNTAIN_LINES.snowLine - 0.04).toFixed(3)},
+      ${(MOUNTAIN_LINES.snowLine + 0.06).toFixed(3)}, vShare + 0.08 * noise)
+    * smoothstep(holds - 0.1, holds + 0.06, smoothNormal.y + 0.05 * noise)
+    * (1.0 - forest);
+  // Snow lies in the forest too: a faint frosting on the gentler ground.
+  vec3 woods = mix(forestColour, snowColour, 0.12 * smoothstep(0.75, 0.95, smoothNormal.y));
+  vec3 albedo = mix(mix(rockColour, woods, forest), snowColour, snow);
+
   float haze = 1.0 - exp(-length(vPosition.xz) / hazeDistance);
-  float low = 1.0 - smoothstep(footY, footY + footHeight, vPosition.y);
+  float low = 1.0 - smoothstep(footFrom, footTo, vPosition.y / length(vPosition.xz));
   float sun = max(dot(n, sunDirection), 0.0);
-  vec3 lit = vAlbedo * (sunLight * sun + skyLight * (0.55 + 0.45 * n.y));
+  vec3 lit = albedo * (sunLight * sun + skyLight * (0.55 + 0.45 * n.y));
   // The air's blue haze with distance, then the fog's colour toward the foot.
   gl_FragColor = vec4(mix(mix(lit, air, haze), horizon, low), 1.0);
   #include <tonemapping_fragment>
@@ -295,7 +427,8 @@ export function createMountains(light: MountainLight): Mesh {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(data.positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(data.normals, 3));
-  geometry.setAttribute('albedo', new BufferAttribute(data.albedo, 3));
+  geometry.setAttribute('heightShare', new BufferAttribute(data.heightShare, 1));
+  geometry.setIndex(new BufferAttribute(data.indices, 1));
   const { x, y, z } = light.sunDirection;
   const material = new ShaderMaterial({
     name: 'mountains',
@@ -309,19 +442,24 @@ export function createMountains(light: MountainLight): Mesh {
       horizon: { value: new Color(light.horizon) },
       air: { value: new Color(MOUNTAIN_HAZE.colour) },
       hazeDistance: { value: MOUNTAIN_HAZE.distance },
-      footY: { value: -MOUNTAIN_FOOT_DEPTH },
-      footHeight: { value: MOUNTAIN_HAZE.footHeight },
+      footFrom: { value: MOUNTAIN_HAZE.footFrom },
+      footTo: { value: MOUNTAIN_HAZE.footTo },
+      snowColour: { value: new Color(MOUNTAIN_COLOURS.snow) },
+      rockColour: { value: new Color(MOUNTAIN_COLOURS.rock) },
+      forestColour: { value: new Color(MOUNTAIN_COLOURS.forest) },
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
     fog: false,
-    // Both faces: the painter's order above, not culling, decides what shows.
+    // Both faces: the painter's order above, not culling or depth, decides what shows.
     side: DoubleSide,
+    depthWrite: false,
   });
   const mesh = new Mesh(geometry, material);
   mesh.name = 'mountains';
   mesh.frustumCulled = false;
-  // After the opaque scene (which covers them nearly everywhere), before the sky.
-  mesh.renderOrder = 999;
+  // After the opaque scene (which covers them nearly everywhere) and after the sky (./sky.ts),
+  // over it, since they write no depth to keep it out.
+  mesh.renderOrder = 1001;
   return mesh;
 }

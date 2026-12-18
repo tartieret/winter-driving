@@ -2918,11 +2918,18 @@ R40, R43 and R44
     glow and a wider haze; a cloud passing in front dims it. The sky's environment light on the
     ground has no clouds and no disc, as before.
   - **Distant mountains:** three snow-capped ranges in a ring around the horizon, 6.5 to 24 km out,
-    at most about 7 degrees above the horizon (a skyline, well below the 21-degree sun). Low-poly
-    and flat-shaded like the trees: snow on the high, gentle faces, dark rock on cliffs, forest low
-    down, lit by the same sun. Aerial perspective: the farther the range, the bluer and paler, and
-    every range fades into exactly the fog's colour at its foot, where it meets the fogged terrain
-    (worked out per pixel, so the fade follows the true height). They are scenery drawn like the sky
+    at most about 7 degrees above the horizon (a skyline, well below the 21-degree sun). Smoothly
+    shaded (normals shared across the mesh, a touch of facet left on the high ridges for a crisp
+    skyline), with the surface chosen per pixel from height and slope and blended softly, so
+    colours run across faces as on a real range seen from 10 to 40 km: dark forest below a tree
+    line at about 36 % of a range's height, snow fields above about 44 % on slopes gentle enough to
+    hold it (steeper ones near the summits), rock bands on the steep faces; a little seeded noise
+    makes the tree and snow lines ragged and breaks the upper slopes into outcrops and gullies. All
+    lit by the same sun. Aerial perspective: the farther the range, the bluer and paler, and every
+    range fades into exactly the fog's colour at its foot, where it meets the fogged terrain (worked
+    out per pixel by angle above the horizon, so a nearer ridge never shows paler than the range
+    behind it). The ranges draw nearest last over the sky, testing the scene's depth but writing
+    none, so the order never breaks into a mosaic of misplaced cells. They are scenery drawn like the sky
     (centred on the camera), so they never come closer than any draw distance, have no collider and
     cast no shadow. Seeded, so they are the same on every load. One draw call, about 35,000
     triangles.
