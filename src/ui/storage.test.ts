@@ -86,6 +86,7 @@ const custom: Settings = {
   },
   audioVolume: 0.3,
   disclaimerAcknowledged: true,
+  speedUnit: 'mph',
 };
 
 describe('settings', () => {
@@ -146,6 +147,7 @@ describe('settings', () => {
     ['volume below 0', { audioVolume: -0.1 }],
     ['volume not finite', { audioVolume: null }],
     ['disclaimer not boolean', { disclaimerAcknowledged: 'yes' }],
+    ['speed unit unknown', { speedUnit: 'knots' }],
     ['field of view out of range', { fieldOfViewDeg: { driver: 500 } }],
     ['field of view not a number', { fieldOfViewDeg: { driver: '60' } }],
     ['field of view camera name', { fieldOfViewDeg: { '<script>': 60 } }],

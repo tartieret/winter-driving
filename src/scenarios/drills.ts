@@ -1,16 +1,20 @@
 /**
- * The drill registry: the drills the app lists (drill select, #31) and runs (issue #35).
+ * The drill registry: the drills the app lists (drill select, #31) and runs (issue #35). The one
+ * registry of the app: src/app/drills.ts only joins it with the planned drills to show "Coming
+ * soon" for the drills not in yet.
  *
  * An entry is data: the drill's id, the key of its title in src/ui/strings.ts (spec 8.5: no
  * user-facing text here), its scenario and its success criteria, derived from the scenario's run
  * rules and scoring hooks so they can never disagree with what the worker enforces. Drills 1 to 7
- * add their entries to `DRILL_SOURCES` as their scenarios land (#36 to #43); the list is empty
- * until then.
+ * add their entries to `DRILL_SOURCES` as their scenarios land (#36 to #43), with the scenario id
+ * and title key that `PLANNED_DRILLS` (src/app/drills.ts, owner review R28) gives them; the list
+ * is empty until then.
  *
  * `createDrillRegistry` checks every entry once, when the app loads: the scenario passes
  * `validateScenario`, is a drill, and can be completed.
  */
 
+import type { DrillTitleKey } from '../ui/strings';
 import type { EndCondition, Scenario, ScoringHooks, StationRange } from './types';
 import { formatScenarioErrors, validateScenario } from './validate';
 
@@ -36,18 +40,18 @@ export interface SuccessCriteria {
 export interface DrillEntry {
   /** The drill's id: its scenario's id. */
   readonly id: string;
-  /** Key of the drill's title in src/ui/strings.ts. */
-  readonly titleKey: string;
+  /** Key of the drill's title in src/ui/strings.ts (`STRINGS.drills.planned`). */
+  readonly titleKey: DrillTitleKey;
   /** The validated scenario the worker loads (`loadScenario`). */
   readonly scenario: Readonly<Scenario>;
   readonly successCriteria: Readonly<SuccessCriteria>;
 }
 
-/** A drill as written in the list: its scenario, and the title key when it is not the id. */
+/** A drill as written in the list: its scenario and the key of its title. */
 export interface DrillSource {
   scenario: Scenario;
-  /** Defaults to the scenario's id (src/scenarios/types.ts, `Scenario.id`). */
-  titleKey?: string;
+  /** Key of the drill's title in `STRINGS.drills.planned` (src/ui/strings.ts). */
+  titleKey: DrillTitleKey;
 }
 
 /** The drills, in the order the drill select lists them. */
@@ -99,7 +103,7 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
     }
     const entry: DrillEntry = Object.freeze({
       id: scenario.id,
-      titleKey: source.titleKey ?? scenario.id,
+      titleKey: source.titleKey,
       scenario,
       successCriteria: criteria,
     });

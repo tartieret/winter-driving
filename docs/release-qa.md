@@ -16,6 +16,15 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **App shell menus with the keyboard and a gamepad (#31, R28).** On `/`: wait for "Ready to
+  drive", then go through Free drive, Drills and Settings with the mouse and with Tab, Enter and
+  Esc only. In Settings, move each field-of-view slider and switch quality and the speed unit:
+  the change should show at once in the drive and be kept after a reload. While driving, press
+  Esc, then Restart: the car should be back at the start at once; Resume should drive on without
+  a jolt from keys held before the pause. Switch to another tab while driving: the pause menu
+  should be showing on return. Why: the Playwright tests check the screens and the timings, not
+  how the menus feel or how they read on a small laptop screen.
+
 - **Mountain highway: frame rate on the reference laptop, and how it drives (#44, R32).** Once
   free drive offers the highway (app shell, #113), drive its full length on the reference laptop
   at the medium preset, with the keyboard and with a gamepad. Check that it holds 60 fps, in
@@ -28,7 +37,6 @@ the checks under `Unreleased`, then rename that heading to the release version.
   solid, and a reset after sliding into a snowbank puts the car back in its lane a little behind.
   Why: the tests check the geometry, the colliders and the reset rules; they cannot judge the
   frame rate on real hardware or how the road feels.
-
 - **Run score feels fair (#46, R30).** Once the drills and the post-run screen show the score,
   run each drill three ways with the keyboard and with a gamepad: calmly with the correct
   technique, with a panic reaction (brake hard, steer into the skid, saw at the wheel), and

@@ -8,18 +8,15 @@
 import { Euler, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { eulerFromOrientation, vehicleToWorldPosition, wrapAngle } from '../physics/frames';
 import type { Quat, Vec3, VehicleState } from '../physics/types';
+import { STRINGS } from '../ui/strings';
 import type { SedanDimensions } from './sedan';
 
 export const CAMERA_MODES = ['driver', 'chase', 'topDown'] as const;
 export type CameraMode = (typeof CAMERA_MODES)[number];
 export const DEFAULT_CAMERA_MODE: CameraMode = 'driver';
 
-/** Display names, for the dev view and later the settings menu. */
-export const CAMERA_LABELS: Readonly<Record<CameraMode, string>> = {
-  driver: 'Driver',
-  chase: 'Chase',
-  topDown: 'Top-down',
-};
+/** Display names, for the dev view and the app (`src/ui/strings.ts`, W10). */
+export const CAMERA_LABELS: Readonly<Record<CameraMode, string>> = STRINGS.cameras;
 
 /** The next camera in `CAMERA_MODES`, wrapping around. */
 export function nextCameraMode(mode: CameraMode): CameraMode {
@@ -183,8 +180,13 @@ export class CameraRig {
 
   /** Sets the current mode's vertical field of view, degrees, clamped to the allowed range. */
   setFov(fovDeg: number): void {
-    this.fovDeg[this.modeValue] = clampFovDeg(fovDeg);
-    this.applyFov();
+    this.setFovFor(this.modeValue, fovDeg);
+  }
+
+  /** Sets one mode's vertical field of view, degrees, clamped; applied now if it is the current one. */
+  setFovFor(mode: CameraMode, fovDeg: number): void {
+    this.fovDeg[mode] = clampFovDeg(fovDeg);
+    if (mode === this.modeValue) this.applyFov();
   }
 
   /**
