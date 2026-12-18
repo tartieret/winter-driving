@@ -256,6 +256,15 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     show('settings');
   }
 
+  /**
+   * The last drill run's outcome and score on `#app` (`data-run-outcome`, `data-run-score`), for
+   * the Playwright tests until the post-run screen (#48) shows them.
+   */
+  const clearRunReport = (): void => {
+    delete host.dataset['runOutcome'];
+    delete host.dataset['runScore'];
+  };
+
   // Driving.
   freeDrive.start.addEventListener('click', () => {
     if (!session || !ready) return;
@@ -266,7 +275,8 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     start.addEventListener('click', () => {
       const drill = drills.get(id);
       if (!session || !ready || !drill) return;
-      session.drive(drill.scenario);
+      clearRunReport();
+      session.drive(drill.scenario, drill.scoreOptions);
       show('driving');
     });
   }
@@ -281,6 +291,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     show(session.runEnded ? 'ended' : 'driving');
   };
   const restart = (): void => {
+    clearRunReport();
     session?.restart();
     show('driving');
   };
@@ -327,6 +338,10 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     session = new DriveSession(
       {
         onRunEnd: () => show('ended'),
+        onRunReport: (report) => {
+          host.dataset['runOutcome'] = report.result.outcome;
+          host.dataset['runScore'] = report.score.total.toFixed(1);
+        },
         onReset: (reason) => {
           resets += 1;
           host.dataset['resets'] = String(resets);

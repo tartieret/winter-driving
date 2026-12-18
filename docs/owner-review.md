@@ -1719,6 +1719,80 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   lock would replace `MouseTracker`'s absolute position with summed `movementX`; the reserved keys
   are one set in `bindings.ts`.
 
+### R39. Drill 2, ABS emergency stop: start, end of the run, scoring options and end notice
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #38 ·
+**PR:** #126
+
+- **Decided:**
+  - **Set-up:** the training area's lane-change lane, right lane, 50 km/h, ABS on and fixed (the
+    driver cannot switch it), as R31 places drill 2, but **30 m** before the painted braking line
+    instead of 70 m: coasting 70 m in gear costs about 9 km/h, and from 41 km/h the stop is so
+    short that the cones 35 m past the line never come into play. From 30 m the car reaches the
+    line at about 46 km/h. The obstacle is R31's row of three cones closing the right lane 35 m
+    past the line; nothing about the car changes during the run (Product Rule 1).
+  - **End of the run:** it fails on hitting a cone or leaving the road, completes once the car has
+    stopped (under 0.5 m/s for 0.5 s), fails if the car drives over the lane's "clear" line 45 m
+    past the cones without stopping, and fails at 30 s. No line completes it (R29).
+  - **Scoring options:** the three checks drill 2 teaches (press and hold with ABS, no pumping,
+    steer around the obstacle) with **no pumping weighted double** (issue #115, item 5: a pumping
+    driver scored 78 with equal weights); steering around and hits only count on the approach,
+    from the start to 4 m past the cones, so a cone clipped by the car's side or rear still
+    counts (issue #115, item 3, a new `obstacleZone` scoring option); a
+    reference stopping distance of **33 m at 50 km/h**, V2's upper bound, **scaled by the square
+    of the speed at which braking began** (a new `stoppingDistanceReferenceSpeed` scoring option;
+    the car coasts to the line and brakes from about 45 km/h, so the reference is then about
+    27 m), for the outcome part; safe speed 50 km/h (the start speed) up to the braking line.
+  - **Two changes to R30's measures** (every drill): steering around an obstacle now needs the
+    steering held at 5 % of lock or more, while braking, for **0.3 s** in all (a tap of a key is
+    not steering around); and the stopping distance starts at the brake application that ends in
+    the stop, so a touch of the brake followed by more than 2 s off (the coach's pumping window)
+    no longer counts the coast in between, while pumping still counts from its first press.
+  - **Reaction time in a press-and-hold drill:** braking hard while steering around makes a real
+    front skid, and the reaction-time measure only credited unwinding the steering or easing off.
+    As `easeOffInSkid` already does, a skid that starts under an ABS stop in a drill that scores
+    `pressAndHoldWithAbs` is not judged for reaction time (full marks when no other skid), and the
+    reaction-time feedback line ("ease off, and look and steer...") is not given in such a drill.
+  - **Scored on the model** (tests/validation/absStopDrill.test.ts, scripted driver reacting
+    0.75 s after the line): press hard, hold and steer into the left lane 100 of 100, completed;
+    the same without steering 92.5 (stops about 3 m short of the cones); pumping without steering
+    63 (pumping found, hits the cones); pumping while steering 66.
+  - **Registry:** a drill entry now carries its scoring options (`scoreOptions`), and the session
+    builds a report (run result, coach events, score, feedback lines) from each drill run's replay
+    for the post-run screen (#48). Until #48 lands, the end of a drill run shows "The run is over.
+    Press R to try again." instead of the recording-limit notice the shell showed for every end.
+  - **Known limit:** the format has no "stopped after a line" condition and the cones are in view
+    from the start, so a driver who brakes at once stops before the braking line and the run
+    completes (the steering check then scores nothing; about 90 of 100). Closing it needs a
+    scenario format change (a precondition on "stopped", or an obstacle that shows at the line),
+    left as an open question.
+  - The braking line carries the drill's prompt key (`absStop`), for a cue there once the app
+    shows marker prompts.
+  - **Owner question, steering around when braking alone was enough:** with the scripted 0.75 s
+    reaction, braking alone stops about 3 m short of the cones, yet the report still asks to steer
+    around (the steering check loses its marks and its line shows), while the issue says "steer
+    around if needed". **Proposed:** give no steer-around line, and no loss on that check, when the
+    car stopped short of the cones without steering; keep both when it hit them or passed them.
+    Not done in this PR (it changes what the check measures, shared with any later obstacle drill).
+- **Alternatives:** keep the 70 m start and raise the start speed (more speed for the same lesson,
+  further from V2's 50 km/h); a stopped car as the obstacle (R31 left it to this drill; a cone row
+  is what a skid-control course uses); give steering around no marks when the car stops short
+  without it (the concept says "steer around if needed"; kept as R30 scores it, at a quarter of
+  the technique part); a visible "appear" of the obstacle at the line (needs a new field in the
+  scenario format, a contract change).
+- **Why:** the drill should make the official technique (ICBC Learn to Drive Smart p. 116,
+  Canada Safety Council) clearly the best-scoring way through, and the classic wrong one (pumping)
+  clearly worse, with a stop the driver can only just make by braking.
+- **Where:** `src/scenarios/drill2AbsStop.ts` (`ABS_STOP_CALIBRATION`), `src/scenarios/drills.ts`
+  (`scoreOptions`), `src/coach/score.ts` (`ScoreOptions.obstacleZone`,
+  `ScoreOptions.stoppingDistanceReferenceSpeed`, `steerAroundTime`, `stoppingDistance`,
+  `reactionTime`), `src/coach/feedback.ts`, `src/coach/drillReport.ts`,
+  `src/app/session.ts`, `src/ui/strings.ts` (`drive.drillEnded`); tests in
+  `src/scenarios/drill2AbsStop.test.ts`, `tests/validation/absStopDrill.test.ts`,
+  `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
+  `absStopScoreOptions`; the validation test states the expected ranking.
+
 ## Blocked
 
 ### B1. Hosting for the public site

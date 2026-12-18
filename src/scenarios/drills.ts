@@ -7,14 +7,17 @@
  * user-facing text here), its scenario and its success criteria, derived from the scenario's run
  * rules and scoring hooks so they can never disagree with what the worker enforces. Drills 1 to 7
  * add their entries to `DRILL_SOURCES` as their scenarios land (#36 to #43), with the scenario id
- * and title key that `PLANNED_DRILLS` (src/app/drills.ts, owner review R28) gives them; the list
- * is empty until then.
+ * and title key that `PLANNED_DRILLS` (src/app/drills.ts, owner review R28) gives them, and the
+ * drill's scoring options (`ScoreOptions`, src/coach/score.ts) when it needs more than the
+ * defaults.
  *
  * `createDrillRegistry` checks every entry once, when the app loads: the scenario passes
  * `validateScenario`, is a drill, and can be completed.
  */
 
+import type { ScoreOptions } from '../coach/score';
 import type { DrillTitleKey } from '../ui/strings';
+import { absStopDrillSource } from './drill2AbsStop';
 import type { EndCondition, Scenario, ScoringHooks, StationRange } from './types';
 import { formatScenarioErrors, validateScenario } from './validate';
 
@@ -45,6 +48,8 @@ export interface DrillEntry {
   /** The validated scenario the worker loads (`loadScenario`). */
   readonly scenario: Readonly<Scenario>;
   readonly successCriteria: Readonly<SuccessCriteria>;
+  /** The drill's scoring options (`scoreRun`, src/coach/score.ts); empty for the defaults. */
+  readonly scoreOptions: Readonly<ScoreOptions>;
 }
 
 /** A drill as written in the list: its scenario and the key of its title. */
@@ -52,6 +57,11 @@ export interface DrillSource {
   scenario: Scenario;
   /** Key of the drill's title in `STRINGS.drills.planned` (src/ui/strings.ts). */
   titleKey: DrillTitleKey;
+  /**
+   * The drill's scoring options: check weights, a reference stopping distance, an obstacle zone
+   * (`ScoreOptions`, src/coach/score.ts). The defaults when absent.
+   */
+  scoreOptions?: ScoreOptions;
 }
 
 /** The drills, in the order the drill select lists them. */
@@ -106,6 +116,7 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
       titleKey: source.titleKey,
       scenario,
       successCriteria: criteria,
+      scoreOptions: source.scoreOptions ?? {},
     });
     drills.push(entry);
     byId.set(entry.id, entry);
@@ -114,7 +125,7 @@ export function createDrillRegistry(sources: readonly DrillSource[]): DrillRegis
 }
 
 /** The drills of the MVP, in order. Drills 1 to 7 add themselves here (#36 to #43). */
-export const DRILL_SOURCES: readonly DrillSource[] = [];
+export const DRILL_SOURCES: readonly DrillSource[] = [absStopDrillSource()];
 
 /** The app's drill registry. */
 export const DRILLS: DrillRegistry = createDrillRegistry(DRILL_SOURCES);
