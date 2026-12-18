@@ -9,7 +9,13 @@
  * - **settings**: quality preset, field of view per camera, speed unit, stored through
  *   `src/ui/storage.ts` and applied at once;
  * - **driving** (and **ended**, after the recording limit): the road, the HUD;
- * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu.
+ * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu;
+ * - **about**: the disclaimer (spec 13; issue #32, owner review R35), shown first on a first launch
+ *   until acknowledged, then reachable from home's "About and safety".
+ *
+ * Settings also hold "clear my data" (spec 13), which empties `localStorage` and IndexedDB through
+ * `AppStorage.clearMyData`. On a phone or tablet (`src/ui/device.ts`) the shell starts with the
+ * desktop-only notice instead (`data-screen="desktopOnly"`), and boots only if the person goes on.
  *
  * The screen shows on `#app` as `data-screen`, the start-up state as `data-boot` (`loading`,
  * `ready`), the camera as `data-camera`, and free drive's resets to a safe point as `data-resets`
@@ -17,8 +23,11 @@
  * tests/e2e/highway.spec.ts).
  */
 
-import { createAppStorage, type AppStorage, type Settings } from '../ui/storage';
+import { browserIsTouchOnly } from '../ui/device';
+import { createAppStorage, defaultSettings, type AppStorage, type Settings } from '../ui/storage';
 import {
+  buildAbout,
+  buildDesktopOnly,
   buildDrills,
   buildFreeDrive,
   buildHome,
@@ -30,10 +39,10 @@ import {
 import { STRINGS } from '../ui/strings';
 import { DRILLS, type DrillRegistry } from '../scenarios/drills';
 import { drillSlots } from './drills';
-import { FREE_DRIVE_CHOICES, freeDriveChoice } from './freeDrive';
+import { FREE_DRIVE_CHOICES, freeDriveChoice, type FreeDriveChoiceId } from './freeDrive';
 import { DriveSession, NoWebglError } from './session';
 
-export type Screen = MenuId | 'driving' | 'ended' | 'error' | 'no-webgl';
+export type Screen = MenuId | 'driving' | 'ended' | 'error' | 'no-webgl' | 'desktopOnly';
 
 /** Screens shown over the road with the HUD. */
 const ON_ROAD: ReadonlySet<Screen> = new Set<Screen>(['driving', 'ended']);
@@ -48,9 +57,28 @@ const FIRST_CONTROL: Partial<Record<MenuId, string>> = {
 export interface AppOptions {
   storage?: AppStorage;
   drills?: DrillRegistry;
+  /** Whether to show the desktop-only notice first; by default, on touch-only devices. */
+  touchOnly?: boolean;
 }
 
 export function startApp(host: HTMLElement, options: AppOptions = {}): void {
+  if (!(options.touchOnly ?? browserIsTouchOnly())) {
+    startShell(host, options);
+    return;
+  }
+  // Phones and tablets: the notice only, without the 3D view or the worker, unless the person
+  // goes on (a tablet with a keyboard or a gamepad).
+  document.body.classList.add('scene-mode');
+  const layer = el('div', 'menu-layer');
+  const notice = buildDesktopOnly();
+  layer.append(notice.root);
+  host.replaceChildren(layer);
+  host.dataset['screen'] = 'desktopOnly';
+  notice.continueAnyway.addEventListener('click', () => startShell(host, options));
+  notice.continueAnyway.focus();
+}
+
+function startShell(host: HTMLElement, options: AppOptions): void {
   const storage = options.storage ?? createAppStorage();
   const drills = options.drills ?? DRILLS;
   let settings: Settings = storage.loadSettings();
@@ -68,9 +96,13 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   const drillScreen = buildDrills(drillRows);
   const freeDrive = buildFreeDrive(
     FREE_DRIVE_CHOICES.map((c) => c.id),
-    Object.fromEntries(FREE_DRIVE_CHOICES.map((c) => [c.id, c.label])),
+    Object.fromEntries(FREE_DRIVE_CHOICES.map((c) => [c.id, c.label])) as Record<
+      FreeDriveChoiceId,
+      string
+    >,
   );
   const pause = buildPause();
+  const about = buildAbout();
   const settingsScreen = buildSettings({
     quality: (quality) => updateSettings({ ...settings, quality }),
     fieldOfView: (camera, deg) =>
@@ -79,6 +111,7 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
         fieldOfViewDeg: { ...settings.fieldOfViewDeg, [camera]: deg },
       }),
     speedUnit: (speedUnit) => updateSettings({ ...settings, speedUnit }),
+    clearData: clearMyData,
   });
   const menus: Record<MenuId, HTMLElement> = {
     home: home.root,
@@ -86,6 +119,7 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
     freeDrive: freeDrive.root,
     settings: settingsScreen.root,
     pause: pause.root,
+    about: about.root,
   };
   layer.append(...Object.values(menus));
   if (storage.status().settingsAndScores === 'session')
@@ -151,6 +185,39 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   freeDrive.back.addEventListener('click', () => show('home'));
   settingsScreen.back.addEventListener('click', () => show(settingsReturn));
 
+  /** Opens the disclaimer; on first launch it stays until acknowledged. */
+  function openAbout(): void {
+    about.setFirstLaunch(!settings.disclaimerAcknowledged);
+    show('about');
+  }
+  about.close.addEventListener('click', () => {
+    if (!settings.disclaimerAcknowledged)
+      updateSettings({ ...settings, disclaimerAcknowledged: true });
+    show('home');
+  });
+  home.about.addEventListener('click', openAbout);
+
+  /**
+   * "Clear my data": empties both stores, then runs on the defaults for the rest of the visit
+   * without writing them back, so nothing is stored again until the person changes a setting.
+   */
+  async function clearMyData(): Promise<void> {
+    const result = await storage.clearMyData();
+    settings = defaultSettings();
+    session?.applySettings(settings);
+    settingsScreen.show(settings);
+    settingsScreen.setNote(
+      storage.status().settingsAndScores === 'session' ? STRINGS.settings.sessionOnly : null,
+    );
+    settingsScreen.setDataNote(
+      result.ok
+        ? STRINGS.myData.cleared
+        : result.reason === 'blocked'
+          ? STRINGS.myData.blocked
+          : STRINGS.myData.failed,
+    );
+  }
+
   function openSettings(from: MenuId): void {
     settingsReturn = from;
     settingsScreen.show(settings);
@@ -207,6 +274,8 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
       if (s === 'pause') resume();
       else if (s === 'settings') show(settingsReturn);
       else if (s === 'drills' || s === 'freeDrive') show('home');
+      // The first-launch disclaimer stays until "I understand".
+      else if (s === 'about' && settings.disclaimerAcknowledged) show('home');
       else return;
     } else return;
     event.preventDefault();
@@ -243,7 +312,8 @@ export function startApp(host: HTMLElement, options: AppOptions = {}): void {
   host.append(session.view);
   session.attach();
   host.dataset['boot'] = 'loading';
-  show('home');
+  if (settings.disclaimerAcknowledged) show('home');
+  else openAbout();
   setBoot('physics', 1 / 3);
   void session.boot().then(() => {
     if (screenValue === 'error') return;

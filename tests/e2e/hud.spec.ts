@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { skipDisclaimer } from './disclaimer';
 
 // The HUD while driving (src/ui/hud.ts, issue #33): the gauges move with the car, and the HUD's own
 // script time stays under 1 ms per frame (docs/spec.md, section 10; the HUD measures itself and
@@ -19,6 +20,7 @@ function collectErrors(page: Page): string[] {
 /** Home, then free drive on packed snow (the first surface), Start; waits for the car at rest. */
 async function startFreeDrive(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
+  await skipDisclaimer(page);
   await page.goto('/');
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', /^(home|no-webgl)$/);
@@ -48,6 +50,8 @@ test('the HUD follows the car and costs under 1 ms per frame', async ({ page }) 
   await expect(hud).toBeVisible();
   await expect(page.locator('.hud-grip-fill')).toHaveCount(4);
   await expect(page.locator('.hud-light')).toHaveCount(3);
+  // At rest on the road every wheel is on the ground: no grip cell reads as off the ground.
+  await expect(page.locator('.hud-grip-cell.airborne')).toHaveCount(0);
   await expect(page.locator('.hud-wheel-text')).toHaveText('Wheel centred');
   await expect(page.locator('[data-testid="running-slow"]')).toBeHidden();
 

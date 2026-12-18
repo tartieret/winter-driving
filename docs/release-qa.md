@@ -16,13 +16,38 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Training area (#36, R31).** On `/`, open Free drive, choose "Training area" and drive one
+  lap with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the
+  dry strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad
+  (the road texture is stretched across it, so the lane markings and wheel tracks look wide); that
+  the curves and the hill feel drivable at moderate speed; that a cone you hit disappears and
+  comes back after R; and that the loop's seam near the start is smooth. Also drive off the inside
+  of the loop on purpose: the ground ends about 60 m from the road, and the middle of the infield
+  (about 55 m wide beside the pad) has no ground, so a car that gets there falls until R. Note
+  whether a driver reaches it in ordinary practice. Why: the tests check the geometry, the starts
+  and that a scripted driver can lap it; they cannot judge what the area looks like, whether a
+  driver can find their way, or how often the infield gap is met.
+
+- **Disclaimer, desktop-only notice and clear my data (#32, R35).** In a fresh browser profile,
+  open the site: the disclaimer should show first; open each of its three links and check each
+  lands on the intended official page (ICBC winter driving, DriveBC, ICBC driving schools) and that
+  none is broken or redirected elsewhere. Press "I understand", reload: home shows directly, and
+  "About and safety" opens the disclaimer again. On a real phone and on a tablet (iOS and Android)
+  the desktop-only notice should show; on a touch-screen laptop it should not. In Settings, clear
+  my data after a drive, then check in the browser's developer tools (Application tab) that no
+  `winter-driving:` key and no `winter-driving` database remain. Why: the tests emulate a phone in
+  Chromium and cannot follow external links or judge real devices.
+
 - **HUD readable during a slide (#33, R33).** On `/`, free drive on packed snow, at 1280x800 and
   at 1920x1080 on a laptop screen: drive at 50 km/h, then steer hard into a bend and lift off or
   brake so the car slides, with ESC on and then off (once a drill allows it). Without pausing,
   read the grip bars (which tires are at their limit), the ABS, TCS and ESC lights, the steering
   wheel angle and the heading-against-travel inset. Each should read at a glance, from the bar
   lengths alone (try it in a greyscale display mode), without the eyes leaving the road for long;
-  the lights should not flicker too fast to read during ABS braking. Lower the graphics quality on
+  the lights should not flicker too fast to read during ABS braking. With ABS off (once a drill
+  allows it), lock the wheels: their bars should go full and red, not amber. Drive a wheel up a
+  snowbank until it lifts: its cell should show dashed and empty, with "off the ground" in its
+  tooltip. On a weak laptop at a low frame rate, short ABS or ESC interventions should still light. Lower the graphics quality on
   a weak laptop and check that the low-frame-rate warning appears only when the picture really
   stutters, and goes again. Why: the tests check that the gauges move and what they cost, not
   whether a driver can read them in the middle of a slide.
