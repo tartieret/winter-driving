@@ -5,10 +5,11 @@
  * - **Lift-off oversteer on snow** (V8's manoeuvre, V9's check on the braked wheel): the car on
  *   the 100 m circle at 0.25 g, the throttle lifted in 0.1 s with the brake at 0.3 (V8: "throttle
  *   lifted in 0.1 s or brake 0.3 applied"), the steering wheel held. Source: Transport Canada,
- *   Electronic Stability Control (against oversteer, ESC brakes the outer front wheel). The model
- *   does not yet reach V8's 5° of body slip with ESC off (it peaks at about 4.4°, with the lift
- *   alone at about 1.7°: a calibration question for the validation issue), so V9's "under 3°" is
- *   not asserted here; the run checks which wheel ESC brakes and that it lowers the slip.
+ *   Electronic Stability Control (against oversteer, ESC brakes the outer front wheel). Since the
+ *   sliding-tire direction of W15 the run reaches about 6.1° of body slip with ESC off (V8 wants
+ *   over 5°), but ESC only brings it to about 5.9° (V9 wants under 3°: a calibration question for
+ *   ESC), so neither is asserted here; the run checks which wheel ESC brakes and that it lowers
+ *   the slip.
  * - **Sine with dwell** on dry asphalt at 80 km/h: the steering of Canada's and the United States'
  *   ESC standard (CMVSS 126, which adopts FMVSS No. 126, S7.9: a 0.7 Hz sine with a 500 ms dwell
  *   at its second peak). Its stability criteria (S5.2.1, S5.2.2): one second after the steering

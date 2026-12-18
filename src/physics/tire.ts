@@ -8,8 +8,12 @@
  *   D = μ(Fz)·Fz;
  * - load sensitivity, μ(Fz) = μ0·(1 - kμ·(Fz - Fz0)/Fz0), floored at `MU_FLOOR_FRACTION`·μ0;
  * - normalised combined slip: sx = κ/κpeak, sy = α/αpeak, s = |(sx, sy)|, total force from the
- *   pure curves at s, split along (sx, sy). This reduces exactly to the pure curves under pure slip
- *   and never leaves the friction ellipse: Fx² + Fy² ≤ (μ(Fz)·Fz)².
+ *   pure curves at s, split along (sx, sy) up to the peak (s ≤ 1). Past the peak the tire slides,
+ *   and the force direction turns toward the slide velocity, (κ, α), reaching it at s = 2
+ *   (`slideWeight`): a locked wheel pushes against its slide whatever its steer angle, so locked
+ *   front wheels do not steer (Pacejka, chapter 3). The magnitude is unchanged by the direction,
+ *   so it reduces exactly to the pure curves under pure slip and never leaves the friction
+ *   ellipse: Fx² + Fy² ≤ (μ(Fz)·Fz)².
  *
  * Rolling resistance is returned as a separate magnitude, Crr·Fz, and is NOT part of `fx`: the
  * wheel model (#13) applies it as a torque opposing the wheel's spin, so a car at rest feels none
@@ -67,6 +71,21 @@ export interface TireForces {
  * 10·Fz0 where the floor starts, then grows with the load again (owner-review R6).
  */
 export const MU_FLOOR_FRACTION = 0.1;
+
+/**
+ * Combined normalised slip from which a sliding tire's force points fully along its slide velocity
+ * (calibration, docs/owner-review.md; spec 4.2). From s = 1 (the peak) to this value the direction
+ * blends linearly from the normalised split to the slide direction.
+ */
+export const FULL_SLIDE_SLIP_NORM = 2;
+
+/**
+ * Weight of the slide direction in the force direction at combined normalised slip `s`: 0 up to
+ * the peak (s ≤ 1), rising linearly to 1 at `FULL_SLIDE_SLIP_NORM` (spec 4.2).
+ */
+export function slideWeight(s: number): number {
+  return Math.min(Math.max((s - 1) / (FULL_SLIDE_SLIP_NORM - 1), 0), 1);
+}
 
 /** A zeroed `TireForces`, to be reused across steps. */
 export function createTireForces(): TireForces {
@@ -145,12 +164,33 @@ export function computeTireForces(
   const lat = surface.lateral;
   const f0x = magicFormula(s * kappaPeak, lon.B, lon.C, D, lon.E);
   const f0y = magicFormula(s * alphaPeak, lat.B, lat.C, D, lat.E);
-  const fx = (f0x * sx) / s;
-  const fy = (f0y * sy) / s;
+  // Grip-side force: the pure curves at s, split along (sx, sy).
+  let fx = (f0x * sx) / s;
+  let fy = (f0y * sy) / s;
+  const magnitude = Math.hypot(fx, fy);
+  // Past the peak the contact patch slides, and a sliding patch pushes against its slide velocity
+  // (Pacejka, 3rd ed., chapter 3, brush model in full sliding). The slide velocity in the wheel
+  // frame is -|Vx|·(κ', α') (./slip), so the force points along (κ, α). Splitting along (sx, sy)
+  // instead would scale the lateral share by κpeak/αpeak (1.8 on snow) and let locked front
+  // wheels keep steering. The direction blends from the split to the slide direction over
+  // 1 < s < 2 (weight `slideWeight`); the magnitude stays the pure curves' value, so the friction
+  // ellipse and the pure-slip curves are unchanged (both directions agree under pure slip).
+  const w = slideWeight(s);
+  if (w > 0 && magnitude > 0) {
+    const slide = Math.hypot(kappa, alpha);
+    const dx = (1 - w) * (fx / magnitude) + (w * kappa) / slide;
+    const dy = (1 - w) * (fy / magnitude) + (w * alpha) / slide;
+    const d = Math.hypot(dx, dy);
+    // d > 0 unless the two directions are opposite, which they never are (same signs per axis).
+    if (d > 0) {
+      fx = (magnitude * dx) / d;
+      fy = (magnitude * dy) / d;
+    }
+  }
   out.fx = fx;
   out.fy = fy;
   out.slipNorm = s;
   // Mathematically ≤ 1; the min only absorbs rounding.
-  out.frictionUse = Math.min(Math.hypot(fx, fy) / D, 1);
+  out.frictionUse = Math.min(magnitude / D, 1);
   return out;
 }

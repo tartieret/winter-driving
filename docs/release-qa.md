@@ -16,6 +16,14 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Locked wheels do not steer; slides (#22, once a drill with braking is wired in).** On packed
+  snow at 50 km/h with ABS off, brake fully, wait until the wheels lock, then steer hard: the car
+  should keep going straight. With ABS on, the same steering should turn it. Then provoke a slide
+  in a curve (lift off, or brake in the bend) with ESC off and catch it: the slide should build
+  and recover progressively, without a snap. Why: the tire force of a sliding tire now points
+  against its slide (W15), which changes how every skid develops; the tests check the numbers, not
+  how a slide feels to catch.
+
 - **Electronic stability control (#17).** In the drivable preview (`/`) on packed snow and on the
   dry road, with a keyboard and, if available, a gamepad: corner briskly at a steady speed and
   check that ESC never brakes (no tug, no loss of speed you did not ask for). Then swerve hard left
