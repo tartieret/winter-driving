@@ -152,6 +152,10 @@ test('the drill list shows drills 1 to 7, those not landed yet coming soon', asy
     /coming-soon/,
   );
   await expect(page.getByText('Gentle start on a hill')).toBeVisible();
+  // Drill 6 is playable (#42).
+  await expect(page.locator('.drill-item[data-drill="drill-6-lift-off"]')).not.toHaveClass(
+    /coming-soon/,
+  );
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
   expect(errors).toEqual([]);
@@ -207,6 +211,31 @@ test('drill 4: pull away up the hill, the run ends at the top with a score', asy
   // A floored pedal makes TCS act the whole climb: the gentle-throttle check loses its marks.
   expect(score).toBeGreaterThan(0);
   expect(score).toBeLessThan(90);
+  expect(errors).toEqual([]);
+});
+
+test('drill 6: braking to a stop before the curve ends the run failed, with a score', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-6-lift-off"]');
+  await item.getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // At 62 km/h, 60 m before the curve: brake straight away and hold it. The car stops on the
+  // straight (about 2.5 s with ABS on packed snow), and a car that stops does not complete the
+  // drill, which is about driving through the curve.
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(50);
+  await page.keyboard.down('ArrowDown');
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await page.keyboard.up('ArrowDown');
+  await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
+  const score = Number(await app.getAttribute('data-run-score'));
+  expect(score).toBeGreaterThan(0);
+  expect(score).toBeLessThanOrEqual(100);
   expect(errors).toEqual([]);
 });
 

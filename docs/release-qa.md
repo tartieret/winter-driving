@@ -44,6 +44,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
   feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
   visible on every surface and camera.
 
+- **Drill 6, lift-off in a curve (#42, R43).** On `/`, Drills, start "Lift-off in a curve
+  (oversteer)", with the keyboard and with a gamepad. Keep about 62 km/h into the curve and brake
+  when the "brake now" cue shows; when the rear slides, come off the brake and steer where you want
+  to go. Check that the HUD speed makes it easy to keep the speed with the keyboard; that braking
+  at the cue makes the rear slide often enough to practise (try a light, a firm and a sudden
+  pedal); that the slide can be caught with the keyboard's steering ramp and speed-sensitive
+  range as well as with a stick; that the "do not brake" cue comes after the brake cue, readable,
+  and not so late that the car has already spun; and that a spin ends the run quickly. Why: the
+  tests check with a scripted driver that braking at the cue makes the rear slide across pedal
+  levels and that the technique scores higher; they cannot judge whether a person keeps the
+  speed, reads the cues in time or can catch the slide with each device.
+
 - **Drill 1, feel the grip (#37, R38).** On `/`, open Drills and start "Feel the grip", with the
   keyboard and with a gamepad. Keep about 50 km/h, brake at the painted line beside the cones and
   hold the brake to a stop; after the notice, do the same on the snow lane. Check that the stop
