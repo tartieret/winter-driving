@@ -617,11 +617,16 @@ export const STRINGS = {
         // icbcLtds8 p. 118: skids happen when drivers "go around a corner too fast".
         // icbcLtds8 p. 117: "Ease off the accelerator, and look and steer smoothly in the
         // direction you want to go." "Don't brake [dash] this will make the situation worse."
-        // Drill 6 runs with ESC off (#42), as drill 7 does.
+        // Drill 6 runs with ESC off (#42), as drill 7 does. "Keep your speed into the curve, and
+        // brake when the cue tells you to" is our wording (the drill's set-up, R43).
         brief:
-          'Stability control is off in this drill. Braking in a curve, or going around it too fast, can make the rear of the car skid. If the rear slides, ease off the accelerator, and look and steer smoothly in the direction you want to go. Do not brake: this will make the situation worse.',
+          'Stability control is off in this drill. Keep your speed into the curve, and brake when the cue tells you to. Braking in a curve, or going around it too fast, can make the rear of the car skid. If the rear slides, ease off the accelerator, and look and steer smoothly in the direction you want to go. Do not brake: this will make the situation worse.',
         // icbcLtds8 p. 117: "Ease off the accelerator" ... "Don't brake".
         cue: 'Ease off. Do not brake. Look and steer where you want to go.',
+        // The drill's set-up, shown before `cue` and never with it (R34 review, R43): our
+        // wording, which says it is this drill's set-up, not advice for a real curve.
+        // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
+        brakeCue: 'For this drill only: brake now.',
       },
       overcorrection: {
         // tcEsc: ESC "brakes the outer front wheel to counter the drift".

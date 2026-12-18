@@ -505,6 +505,27 @@ body.scene-mode #app {
   color: #fff;
 }
 
+/* Drill prompts on the road: the brief at the start, then each marker's cue (src/ui/drillPrompts.ts). */
+.drill-prompt {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(44rem, 80%);
+  margin: 0;
+  padding: 0.6rem 1rem;
+  border-radius: 0.3rem;
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+}
+
+.drill-prompt[data-kind='cue'] {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
 /* Disclaimer links, desktop-only notice and "clear my data" (issue #32). */
 .menu-links,
 .end-of-session-links {
