@@ -998,47 +998,55 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 
 ### R26. V10: a spinning front tire on packed snow still pulls; restate "lower acceleration" as lost steering
 
-**Status:** Proposed, pending owner review (changes a spec target: the owner's call) ·
-**Date:** 2026-12-18 · **Issue:** #24 · **PR:** see the issue
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #24 ·
+**PR:** #101
 
-- **Found:** V10's second half (full throttle with TCS off accelerates less than gentle throttle
-  0.3) does not hold: on the 8 % snow grade the car gains 1.045 m/s² at full throttle with TCS
-  off, 0.967 m/s² with TCS on and 0.776 m/s² at gentle throttle (8 s runs,
+- **Found:** V10's second half as first written (full throttle with TCS off accelerates less than
+  gentle throttle 0.3) does not hold: on the 8 % snow grade the car gains 1.045 m/s² at full
+  throttle with TCS off, 0.967 m/s² with TCS on and 0.776 m/s² at gentle throttle (8 s runs,
   `tests/validation/hillStart.test.ts`, at 1 ms). The snow tire's curve (MathWorks snow shape,
   spec 4.3) keeps about 91 % of its peak at full spin.
-- **Evidence:** measured slip curves of winter tires on packed snow are flat or still rising past
-  the peak, not falling:
+- **Evidence:** measured slip curves of winter tires on packed snow show little or no drop past
+  the peak, within the measured slip range (up to about 0.4):
   - Shoop, "Three Approaches to Winter Traction Testing", CRREL Report 93-9, 1993
-    ([PDF](https://apps.dtic.mil/sti/pdfs/ADA276484.pdf)): on medium-packed snow the snow tire
-    "shows no initial peak and maintained a high traction coefficient (even increasing slightly)"
-    at high slip (figure 3); the snow test sections gave "gently decreasing" and "relatively flat"
-    curves (figures 5d, 5e).
+    ([PDF](https://apps.dtic.mil/sti/pdfs/ADA276484.pdf)): summarising Domeck (1982), on
+    medium-packed snow one radial snow tire "shows no initial peak and maintained a high traction
+    coefficient (even increasing slightly)" at high slip (figure 3; the other two tires tested
+    peak); the report's own snow test sections gave "gently decreasing" and "relatively flat"
+    drive-traction curves (figures 5d, 5e) over differential speeds up to about 12 km/h.
   - Svendenius, TFRT-7617, Lund University, 2007, VTI measurements in Arjeplog (already cited in
     spec 11, [PDF](https://lup.lub.lu.se/search/files/4590032/8627412.pdf)), section 2.3: for
-    winter and studded tires on snow, "no particular force peak".
+    winter and studded tires on snow, "no particular force peak" (braking ramps to lock-up).
   - By contrast, the friction drop at high slip is documented on ice, from frictional melting
     (Jimenez and Sandu, Tire Science and Technology 48(1), 2020,
     [PDF](https://par.nsf.gov/servlets/purl/10216180)): a Phase 2 surface, not packed snow.
-- **Proposed:**
-  - **Keep the snow curve** (no calibration): bending its post-peak shape down to pass V10 would
-    contradict the measurements above (Product Rule 1). The `it.fails` test stays, with these
-    sources, and turns red if a calibration ever makes it pass.
-  - **Restate V10's second half** (W17): "full throttle with TCS off: front slip over 0.3, and the
-    same steering turns the car less than with gentle throttle or with TCS on". Measured with the
-    road wheels at 5° from 3 s, ESC off: 16.0° of heading change with the wheels spinning, against
-    21.3° at gentle throttle and 22.3° at full throttle with TCS on. The test asserts under 85 %
-    of both. Basis: combined slip and the friction ellipse (spec 4.2; Pacejka, chapter 4): a tire
-    spending its grip on drive has little left to steer with. ICBC names the same risk:
-    "Accelerate gently. Sudden starts can send a vehicle into a skid or cause the wheels to spin."
-    (Learn to Drive Smart, chapter 8,
-    [PDF](https://icbc.com/assets/en/78p0sfcDF4A7jbd0zXgpB3/drivers8.pdf)).
-  - **Drill 4 (#40) must not teach that flooring it climbs slower or no faster than a gentle
-    start.** On packed snow the model, like the measurements, climbs a little faster with the
-    wheels spinning. The drill teaches what the sources support: spinning wheels steer poorly and
-    can start a skid, so accelerate gently, and TCS keeps the wheels near their peak.
+  - No source covers sustained full spin (the model reaches slip ratios well over 1 here).
+- **Decided:**
+  - **Keep the snow curve** (no calibration): bending its post-peak shape down to pass the old
+    wording would contradict the measurements above (Product Rule 1). The old wording stays as an
+    `it.fails` test, as documentation with these sources, and turns red if a calibration ever
+    makes it pass.
+  - **Restate V10's second half** (W17, `docs/spec.md` section 11, V10 row): "full throttle with
+    TCS off: front slip over 0.3, and with the road wheels at 5° from 3 s (ESC off) a heading
+    change per metre travelled under 85 % of that at gentle throttle with TCS on and at full
+    throttle with TCS on". Measured per metre, so a faster climb (which turns more for the same
+    steering) does not flatter the result: 1.20°/m with the wheels spinning, against 1.80°/m at
+    gentle throttle and 1.76°/m at full throttle with TCS on (67 % and 69 %). Basis: combined slip
+    and the friction ellipse (spec 4.2; Pacejka, chapter 4): a tire spending its grip on drive has
+    little left to steer with. ICBC names the same risk: "Accelerate gently. Sudden starts can send
+    a vehicle into a skid or cause the wheels to spin." (Learn to Drive Smart, chapter 8,
+    [PDF](https://icbc.com/assets/en/78p0sfcDF4A7jbd0zXgpB3/drivers8.pdf)). No number of the spec
+    is widened.
+  - **Limit, for drill 4 (#40) and free drive:** the model climbs a little faster with the wheels
+    spinning, and it does not model snow polishing or digging in under a spinning tire, which on a
+    real hill is what usually leaves a spinning car stuck. So drill 4 and free drive must not
+    reward the time or distance of a climb, and must not teach that flooring it climbs slower or
+    no faster than a gentle start. Drill 4 teaches what the sources support: spinning wheels steer
+    poorly and can start a skid, so accelerate gently, and TCS keeps the wheels near their peak.
+    Drill 4 adds a release-QA entry for this when it lands.
 - **Alternatives:**
-  - **Calibrate the snow curve's post-peak drop** (E or C, spec 4.3) so V10 passes: no source
-    supports a falling curve on packed snow, and it would also lower the locked-wheel force,
+  - **Calibrate the snow curve's post-peak drop** (E or C, spec 4.3) to pass the old wording: no
+    source supports a falling curve on packed snow, and it would also lower the locked-wheel force,
     lengthening the ABS-off stops on snow and moving the TCS and lift-off runs, with no
     measurement asking for it.
   - **Model snow polishing** (friction falling with spin time as the tire melts and polishes the
@@ -1047,10 +1055,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   - **Drop V10's second half** and keep only the slip condition: loses the teaching point.
 - **Why:** correct physics over spectacle (Product Rule 1) and teach the official technique
   (Product Rule 3), with the measurement deciding the target, not the target the curve.
-- **Where:** `tests/validation/hillStart.test.ts`, W17, `docs/spec.md` section 11 (V10 row, to
-  change once the owner agrees).
-- **To reverse:** keep spec 11's V10 as written and accept the `it.fails`, or calibrate the snow
-  curve as in the first alternative (`src/physics/surfaces.ts`).
+- **Where:** `tests/validation/hillStart.test.ts`, W17, `docs/spec.md` section 11 (V10 row).
+- **To reverse:** restore the old V10 row and calibrate the snow curve as in the first alternative
+  (`src/physics/surfaces.ts`), or drop the steering half.
 
 ## Blocked
 

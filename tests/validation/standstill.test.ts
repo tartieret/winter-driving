@@ -11,6 +11,10 @@
  * the slope's load and every wheel braked, so the target holds from the first step. Every step is
  * recorded, so "throughout" means every 1 ms sample.
  *
+ * A companion run releases the brake: the same car with no brake rolls back down the grade, so the
+ * hold comes from the brakes and the friction ellipse, not from the low-speed damping (spec 4.2,
+ * below 0.5 m/s), which must never act as a hold.
+ *
  * The production step is 1 ms (spec 5) and the target is checked there. The same run at 2 ms is
  * printed for information only: the model is never run at 2 ms in the app.
  */
@@ -20,7 +24,15 @@ import { createDriverAids } from '../../src/physics/aids/driverAids';
 import type { AidSwitches } from '../../src/physics/types';
 import { VEHICLE_STEP } from '../../src/physics/vehicle';
 import { SEDAN } from '../../src/physics/vehicles/sedan';
-import { AIDS_OFF, AIDS_ON, drift, grade, runManoeuvre, timeline } from './harness';
+import {
+  AIDS_OFF,
+  AIDS_ON,
+  displacementFrom,
+  drift,
+  grade,
+  runManoeuvre,
+  timeline,
+} from './harness';
 
 /** Held time, s (spec 11 V12). */
 const DURATION = 60;
@@ -52,6 +64,27 @@ function hold(aids: Readonly<AidSwitches>, dt: number): Held {
   return { ...drift(run.trace), samples: run.trace.t.length };
 }
 
+/** Length of the no-brake companion run, s. */
+const ROLL_DURATION = 5;
+/**
+ * Least roll-back expected in `ROLL_DURATION`, m. Free of brakes, the grade pulls the car downhill
+ * at about g·0.08 / √(1 + 0.08²) ≈ 0.78 m/s², less rolling resistance, about 9 m in 5 s; 1 m is
+ * far below that and far above any numerical creep.
+ */
+const MIN_ROLL_BACK = 1;
+
+/** Downhill travel, m, of the car on the same grade with no brake and no throttle. */
+function rollBack(): number {
+  const run = runManoeuvre({
+    world: grade('packedSnow', 0.08),
+    input: timeline([{ at: 0, set: { brake: 0 } }], AIDS_ON),
+    aids: createDriverAids(SEDAN),
+    duration: ROLL_DURATION,
+    recordEvery: 10,
+  });
+  return -displacementFrom(run.trace).forward;
+}
+
 function report(name: string, r: Held): void {
   process.stdout.write(
     `V12 ${name}: drift ${(r.maxDisplacement * 1000).toFixed(4)} mm, ` +
@@ -79,5 +112,13 @@ describe('V12: standstill, packed snow, 8 % grade, brake 0.5 held 60 s (spec 11)
     expect(off.samples).toBe(Math.round(DURATION / VEHICLE_STEP) + 1);
     expect(off.maxDisplacement).toBeLessThan(MAX_DRIFT);
     expect(off.maxSpeed).toBeLessThan(MAX_SPEED);
+  });
+
+  it('rolls back down the grade with no brake (the low-speed damping is not a hold)', () => {
+    const back = rollBack();
+    process.stdout.write(
+      `V12 companion, no brake: rolls back ${back.toFixed(2)} m in ${ROLL_DURATION} s\n`,
+    );
+    expect(back).toBeGreaterThan(MIN_ROLL_BACK);
   });
 });

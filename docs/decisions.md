@@ -259,23 +259,28 @@ R25)
 
 ## W17. V10's second half: a spinning tire on packed snow loses steering, not climb
 
-**Date:** 2026-12-18 · **Status:** Proposed in PR (#24), pending owner review
+**Date:** 2026-12-18 · **Status:** Confirmed by delegation, pending owner review
 (`docs/owner-review.md`, R26)
 
-- **Proposed:** spec 11's V10 reads "full throttle with TCS off: front slip over 0.3 and lower
-  acceleration than gentle throttle". Measured slip curves of winter tires on packed snow are flat
-  or still rising past the peak (Shoop, CRREL Report 93-9, 1993, figures 3, 5d, 5e; Svendenius,
-  TFRT-7617, 2007, section 2.3), so a spinning tire still pulls about as hard as one at its peak,
-  and full throttle climbs at least as fast. The second half becomes: "front slip over 0.3, and the
-  same steering (road wheels at 5° from 3 s, ESC off) turns the car by under 85 % of what it does
-  at gentle throttle with TCS on and at full throttle with TCS on". Basis: combined slip and the
-  friction ellipse (spec 4.2), and ICBC's warning that sudden starts spin the wheels and can start
-  a skid (Learn to Drive Smart, chapter 8).
-- **Drill 4 (#40):** teaches gentle throttle because spinning wheels steer poorly and can start a
-  skid, and TCS keeps the wheels near their peak; it does not claim that flooring it climbs slower.
+- **Decided:** spec 11's V10 read "full throttle with TCS off: front slip over 0.3 and lower
+  acceleration than gentle throttle". Measured slip curves of winter tires on packed snow show
+  little or no drop past the peak (Shoop, CRREL Report 93-9, 1993, figure 3 after Domeck 1982,
+  figures 5d, 5e; Svendenius, TFRT-7617, 2007, section 2.3), within the measured slip range (up to
+  about 0.4). No source covers sustained full spin, and snow polishing under a spinning tire is not
+  modelled, so the model climbs a little faster with the wheels spinning. The second half now
+  reads: "front slip over 0.3, and the same steering (road wheels at 5° from 3 s, ESC off) turns
+  the car per metre travelled by under 85 % of what it does at gentle throttle with TCS on and at
+  full throttle with TCS on". Basis: combined slip and the friction ellipse (spec 4.2), and ICBC's
+  warning that sudden starts spin the wheels and can start a skid (Learn to Drive Smart,
+  chapter 8). No number of the spec is widened.
+- **Drill 4 (#40) and free drive:** teach gentle throttle because spinning wheels steer poorly and
+  can start a skid, and TCS keeps the wheels near their peak; they do not claim that flooring it
+  climbs slower, and they must not reward the time or distance of a climb.
 - **Alternatives:** a falling snow curve calibrated to the old wording (no source); modelling snow
   polishing under a spinning tire (no source for its rate, Phase 2 with ice); dropping the second
   half.
 - **Why:** correct physics over spectacle (Product Rule 1); the measurement sets the target.
 - **Where:** `tests/validation/hillStart.test.ts` (the old wording stays as an `it.fails` with its
-  sources), `docs/spec.md` section 11 (V10 row, once the owner agrees).
+  sources), `docs/spec.md` section 11 (V10 row).
+- **To reverse:** restore the old V10 row and calibrate the snow curve (`src/physics/surfaces.ts`),
+  or drop the steering half.
