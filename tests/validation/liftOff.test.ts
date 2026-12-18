@@ -9,13 +9,13 @@
  *
  * - **V8**, ESC off: the body slip angle exceeds 5° within 2 s of the lift. Basis: weight transfer
  *   onto the front axle, ICBC's rear-wheel skid; the thresholds are derived (spec 11). Not met
- *   with the sourced snow tire shape (`it.fails`, owner-review R26).
+ *   with the sourced snow tire shape (`it.fails`, owner-review R27).
  * - **V9**, ESC on: the body slip angle stays under 3° and ESC brakes the outer front wheel.
  *   Source: Transport Canada, "Electronic Stability Control" (against oversteer, ESC brakes the
  *   outer front wheel).
  *
  * The lift comes once the car is steady on the circle (checked before the lift): lifting while the
- * driver still corrects its line measures that correction, not the car (owner-review R26).
+ * driver still corrects its line measures that correction, not the car (owner-review R27).
  * A brake sweep (the lift alone, then brake 0.2 to 0.5) checks that ESC never leaves the car with
  * more body slip than without it.
  */
@@ -122,11 +122,11 @@ describe('lift-off oversteer on snow, 100 m at 0.25 g (spec 11 V8, V9)', () => {
     }
   });
 
-  // Not met (owner-review R26): with the sourced snow tire shape (C 1.3, peak 10°; Shoop and
+  // Not met (owner-review R27): with the sourced snow tire shape (C 1.3, peak 10°; Shoop and
   // Coutermarsh, SAE 2006-01-1627) the lift and the brake at 0.3 give 3.7° within 2 s, the lift
-  // alone 1.5°. V8's thresholds are derived, not sourced (spec 11); R26 asks the owner to restate
+  // alone 1.5°. V8's thresholds are derived, not sourced (spec 11); R27 asks the owner to restate
   // V8 from sources. `it.fails` until then: it turns red if the model starts meeting it.
-  it.fails('V8, ESC off: the body slip angle exceeds 5° within 2 s (not met, R26)', () => {
+  it.fails('V8, ESC off: the body slip angle exceeds 5° within 2 s (not met, R27)', () => {
     const liftAlone = liftOff(false, 0);
     process.stdout.write(
       `V8 lift + brake ${BRAKE} in ${LIFT_TIME} s from ${off.lateralG.toFixed(3)} g, ESC off: ` +

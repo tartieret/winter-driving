@@ -136,7 +136,7 @@ A custom model in TypeScript (W3). Rapier provides contacts only (W4).
 | Surface     | μ0 (peak) | Longitudinal B, C, E       | Lateral (slip angle in rad)                 | Basis |
 | ----------- | --------- | -------------------------- | ------------------------------------------- | ----- |
 | Dry asphalt | 0.95      | 10, 1.9, 0.97 (peak κ ≈ 0.18) | C 1.3, E 0, B so the peak sits near 7°    | Longitudinal shape: MathWorks "dry tarmac" (sourced); μ0 calibrated to V1 |
-| Packed snow | 0.38      | 5, 2.0, 1.0 (peak κ ≈ 0.3)   | C 1.3, E 0, B so the peak sits near 10°   | Longitudinal shape: MathWorks "snow" (sourced); μ0 from Svendenius 2007, calibrated to V2; lateral shape consistent with Shoop and Coutermarsh, SAE 2006-01-1627 (gradual rise, no drop to about 17°; owner-review R26) |
+| Packed snow | 0.38      | 5, 2.0, 1.0 (peak κ ≈ 0.3)   | C 1.3, E 0, B so the peak sits near 10°   | Longitudinal shape: MathWorks "snow" (sourced); μ0 from Svendenius 2007, calibrated to V2; lateral shape consistent with Shoop and Coutermarsh, SAE 2006-01-1627 (gradual rise, no drop to about 17°; owner-review R27) |
 
 The MathWorks table gives longitudinal shapes only, so the lateral shapes and peak slip angles are
 calibration values, checked against V4 to V9. The peak friction of packed snow on winter tires sits
@@ -185,7 +185,7 @@ its activity in the vehicle state for the HUD lights and telemetry.
   with the tail out past 35 % of that threshold (a slide, not a steady corner), it acts on it from
   there and drops a demand that would add rotation (van Zanten, SAE 2000-01-1633: body slip and its
   rate come first). Its yaw rate dead band is narrower against oversteer than against understeer
-  (calibration, owner-review R21 and R26).
+  (calibration, owner-review R21 and R27).
 - **Off means off.** With an aid switched off, nothing replaces it.
 
 ## 5. Simulation loop
@@ -350,7 +350,7 @@ comment. A range is never widened without a source and a decision log entry.
 | V7  | Same as V6 on snow                                           | Front axle saturates first: understeer gradient positive, front friction use reaches 1 before rear | FWD sedan with 61 % front load (Milliken, *Race Car Vehicle Dynamics*); concept drill 5 |
 | V8  | Snow, 100 m radius at 0.25 g, ESC off, throttle lifted in 0.1 s or brake 0.3 applied | Body slip angle exceeds 5° within 2 s (lift-off oversteer) | Weight transfer; ICBC rear-wheel skid; thresholds derived |
 | V9  | Same as V8 with ESC on                                       | Body slip angle stays under 3°; ESC braking on the outer front wheel | Transport Canada, Electronic Stability Control |
-| V10 | Snow, 8 % grade, start from rest                             | Gentle throttle (0.3) with TCS on: moves off; full throttle with TCS off: front slip over 0.3 and lower acceleration than gentle throttle | Concept drill 4; derived (`tan θ ≤ μ·front load share`) |
+| V10 | Snow, 8 % grade, start from rest                             | Gentle throttle (0.3) with TCS on: moves off; full throttle with TCS off: front slip over 0.3, and with the road wheels at 5° from 3 s (ESC off) a heading change per metre travelled under 85 % of that at gentle throttle with TCS on and at full throttle with TCS on (W17) | Concept drill 4; derived (`tan θ ≤ μ·front load share`); combined slip, friction ellipse (4.2; Pacejka, ch. 4); ICBC Learn to Drive Smart, ch. 8 ("Accelerate gently"); no drop past the peak on packed snow (Shoop, CRREL 93-9, 1993; Svendenius 2007, sect. 2.3) |
 | V11 | Any 60 s scripted run, twice                                 | Bit-identical final state                                      | Product Rule 4 |
 | V12 | Snow, 8 % grade, brake 0.5 held, 60 s                        | Drift under 1 cm, speed under 1 mm/s throughout                | Numerics |
 | V13 | Same 30 s scripted run with the same input samples delivered at 30 fps and at 144 fps | Same trajectory within 1 cm (same input samples, only their delivery differs) | Product Rule 4; W16 |

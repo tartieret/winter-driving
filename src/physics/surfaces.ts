@@ -116,7 +116,7 @@ const DRY_LATERAL_PEAK = 7 * DEG;
  * as measured for winter tires on packed snow: Shoop and Coutermarsh, "Tire Cornering Force Test
  * Method for Winter Surfaces", SAE 2006-01-1627 (steer sweep to about 17°: packed snow reaches 90 %
  * of its maximum by about 7 to 10° with no drop in that range; only ice peaks and falls). This
- * curve reaches 90 % a little sooner, at about 4.5°. Owner-review R26.
+ * curve reaches 90 % a little sooner, at about 4.5°. Owner-review R27.
  */
 const SNOW_LATERAL_PEAK = 10 * DEG;
 

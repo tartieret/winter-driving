@@ -16,7 +16,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Handling on snow: understeer at the limit, lift-off, and ESC catching it (PR #102, R26).** In
+- **Handling on snow: understeer at the limit, lift-off, and ESC catching it (PR #102, R27).** In
   the drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend
   faster and faster with ESC off; the front should wash wide first, progressively. Then, in the
   same bend at a moderate speed, lift off and brake gently, then firmly: with ESC off the tail
@@ -25,7 +25,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
   acts on a growing body slip from about 2° and releases the inner rear wheel's brake while you
   brake in a slide; the tests check the angles, not how a slide builds or whether the
   intervention feels natural.
-- **ESC light activity in ordinary snow driving (PR #102, R26).** In the drivable preview on
+- **ESC light activity in ordinary snow driving (PR #102, R27).** In the drivable preview on
   packed snow with ESC on, drive for a few minutes as a careful driver would: steady bends at
   moderate speed, gentle lane changes, braking in a straight line and in a gentle bend. The ESC
   light should stay off in steady driving and come on only in a real slide or a hard manoeuvre;

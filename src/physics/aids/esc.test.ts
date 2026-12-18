@@ -188,7 +188,7 @@ describe('ESC: which wheel it brakes (spec 4.5, Transport Canada)', () => {
     expect(out.ceiling).toEqual([NO_REQUEST, NO_REQUEST, NO_REQUEST, NO_REQUEST]);
   });
 
-  describe('body slip first (owner-review R26)', () => {
+  describe('body slip first (owner-review R27)', () => {
     // A left turn whose yaw rate is below the intended one (understeer by the yaw rate alone)
     // while the car moves to the right of its heading (β < 0: the tail-out sign).
     const priorityDeg = (ESC_BODY_SLIP_PRIORITY_SHARE * ESC_BODY_SLIP_THRESHOLD * 180) / Math.PI;

@@ -57,7 +57,7 @@
  *   ESC judges stability from the body slip and its rate and gives them priority over the yaw rate
  *   error (van Zanten, SAE 2000-01-1633): a sliding car's yaw rate can fall below the intended one
  *   while its tail is out, and braking the inner rear then feeds the slide. The share and the rate
- *   are calibration (owner-review R26, V9 and the brake sweep in tests/validation/liftOff.test.ts).
+ *   are calibration (owner-review R27, V9 and the brake sweep in tests/validation/liftOff.test.ts).
  * The demand u becomes a brake pressure on one wheel, on the side of the moment (braking a wheel
  * on the left gives a moment to the left):
  * - **Oversteer** (u slows the car's rotation, u·r ≤ 0, or the body slip rule acts in the same
