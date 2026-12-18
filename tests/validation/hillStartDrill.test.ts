@@ -29,11 +29,13 @@ import type { ScoreBreakdown } from '../../src/coach/score';
 import type { AidSwitches, DriverInput, VehicleState } from '../../src/physics/types';
 import { VEHICLE_STEP } from '../../src/physics/vehicle';
 import { HILL_START_ID, HILL_START_TOP_MARKER } from '../../src/scenarios/drill4HillStart';
-import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
+import { DRILLS, SINGLE_PART_ID, type DrillEntry } from '../../src/scenarios/drills';
 import type { RunResult } from '../../src/scenarios/run';
 import { encodeInto, isSnapshotStep, ReplayRecorder } from '../../src/worker/recorder';
 import { STATE_SLOT_COUNT } from '../../src/worker/stateCodec';
 import { driveScenario, steerForRoadWheelAngle, type InputSource } from './harness';
+import { WRITE_REFERENCE_TRACES, writeReferenceTrace } from './harness/referenceTrace';
+import { runRecordedDrill } from './harness/drillRun';
 
 const drill = DRILLS.get(HILL_START_ID) as DrillEntry;
 const scenario = drill.scenario;
@@ -282,4 +284,17 @@ describe('drill 4, gentle start on a hill, scored on recorded runs of the model'
     const last = still.states[still.states.length - 1] as VehicleState;
     expect(last.position.y).toBeLessThan((still.states[0] as VehicleState).position.y);
   }, 240_000);
+});
+
+/**
+ * The drill's reference input trace (issue #51), from the gentle start (throttle 0.3, TCS on): written to
+ * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
+ * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
+ */
+describe.runIf(WRITE_REFERENCE_TRACES)('drill 4, reference trace', () => {
+  it('writes the correct technique', async () => {
+    const run = await runRecordedDrill(drill, pedal(0.3, TCS_ON));
+    expect(run.result.outcome).toBe('completed');
+    writeReferenceTrace(drill.id, SINGLE_PART_ID, run.record);
+  }, 120_000);
 });

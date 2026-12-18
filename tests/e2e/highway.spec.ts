@@ -31,10 +31,16 @@ test('the mountain highway renders, with its frame cost recorded', async ({ page
     // Let the averages fill (120 frames) before reading them.
     await page.waitForTimeout(4000);
     const frameMs = Number(await app.getAttribute('data-frame-ms'));
+    const p95Ms = Number(await app.getAttribute('data-frame-p95-ms'));
+    const renderMs = Number(await app.getAttribute('data-render-ms'));
+    const calls = await app.getAttribute('data-draw-calls');
+    const triangles = await app.getAttribute('data-triangles');
     const fps = Number(await app.getAttribute('data-fps'));
     process.stdout.write(
       `highway frame cost (${view.name}, medium, 1280x720, headless software WebGL): ` +
-        `${frameMs.toFixed(2)} ms main thread per frame, ${fps.toFixed(1)} fps\n`,
+        `${frameMs.toFixed(2)} ms main thread per frame (95th percentile ${p95Ms.toFixed(2)} ms, ` +
+        `render call ${renderMs.toFixed(2)} ms), ${fps.toFixed(1)} fps, ` +
+        `${calls} draw calls, ${triangles} triangles\n`,
     );
     expect(Number.isFinite(frameMs)).toBe(true);
     if (process.env.SCENE_SCREENSHOT_DIR) {

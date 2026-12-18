@@ -16,7 +16,9 @@
  * `validateScenario`, is a drill, and can be completed.
  */
 
+import { referenceTraceError } from '../coach/referenceTrace';
 import type { ScoreOptions } from '../coach/score';
+import type { ReferenceInputTrace } from '../coach/telemetry';
 import type { DrillTitleKey } from '../ui/strings';
 import { absOffDrillSource } from './absOffDrill';
 import { FEEL_THE_GRIP } from './drill1FeelTheGrip';
@@ -25,6 +27,7 @@ import { hillStartDrillSource } from './drill4HillStart';
 import { understeerDrillSource } from './drill5Understeer';
 import { liftOffDrillSource } from './drill6LiftOff';
 import { overcorrectionDrillSource } from './drill7Overcorrection';
+import { REFERENCE_TRACES } from './referenceTraces';
 import type { EndCondition, Scenario, ScoringHooks, StartState, StationRange } from './types';
 import { formatScenarioErrors, validateScenario } from './validate';
 
@@ -63,6 +66,12 @@ export interface DrillPart {
    * (`ScoreOptions.stoppingDistanceReference`, src/coach/score.ts), or undefined for none.
    */
   readonly stoppingDistanceReference?: number;
+  /**
+   * The part's reference input trace (spec 8.3; issue #51), drawn under the driver's inputs in the
+   * replay's telemetry strip (src/ui/telemetry.ts), or undefined for none. A drill of one part
+   * that has a trace lists its part (id `SINGLE_PART_ID`, the scenario's start) to carry it.
+   */
+  readonly referenceTrace?: ReferenceInputTrace;
 }
 
 /** The id of the one part of a drill that lists no parts. */
@@ -193,15 +202,50 @@ function drillParts(scenario: Scenario, parts: readonly DrillPart[] | undefined)
       );
     }
     const start = checked.scenario.start;
+    if (part.referenceTrace !== undefined) {
+      const error = referenceTraceError(part.referenceTrace);
+      if (error !== null) {
+        throw new Error(`drill "${scenario.id}": part "${part.id}" reference trace: ${error}`);
+      }
+    }
     return Object.freeze({
       id: part.id,
       start,
       ...(reference === undefined ? {} : { stoppingDistanceReference: reference }),
+      ...(part.referenceTrace === undefined ? {} : { referenceTrace: part.referenceTrace }),
     });
   });
 }
 
-/** The drills of the MVP, in order. Drills 1 to 7 add themselves here (#36 to #43). */
+/**
+ * `source` with the reference input traces of its parts (`traces`, by part id). A drill that lists
+ * no parts gets its one part (`SINGLE_PART_ID`, from the scenario's start) to carry its trace.
+ * Throws on a trace for a part the drill does not have.
+ */
+export function withReferenceTraces(
+  source: DrillSource,
+  traces: Readonly<Record<string, ReferenceInputTrace>> | undefined,
+): DrillSource {
+  if (traces === undefined) return source;
+  const parts = source.parts ?? [{ id: SINGLE_PART_ID, start: source.scenario.start }];
+  for (const id of Object.keys(traces)) {
+    if (!parts.some((p) => p.id === id)) {
+      throw new Error(`drill "${source.scenario.id}": reference trace for no part "${id}"`);
+    }
+  }
+  return {
+    ...source,
+    parts: parts.map((part) => {
+      const trace = traces[part.id];
+      return trace === undefined ? part : { ...part, referenceTrace: trace };
+    }),
+  };
+}
+
+/**
+ * The drills of the MVP, in order. Drills 1 to 7 add themselves here (#36 to #43), each with its
+ * reference input traces (./referenceTraces.ts; issue #51).
+ */
 export const DRILL_SOURCES: readonly DrillSource[] = [
   FEEL_THE_GRIP,
   absStopDrillSource(),
@@ -210,7 +254,7 @@ export const DRILL_SOURCES: readonly DrillSource[] = [
   understeerDrillSource(),
   liftOffDrillSource(),
   overcorrectionDrillSource(),
-];
+].map((source) => withReferenceTraces(source, REFERENCE_TRACES[source.scenario.id]));
 
 /** The app's drill registry. */
 export const DRILLS: DrillRegistry = createDrillRegistry(DRILL_SOURCES);

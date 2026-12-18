@@ -749,12 +749,7 @@ function readRun(
 }
 
 function readScoring(c: Checker, roads: Roads, value: unknown, path: string): ScoringHooks {
-  const d = c.object(value, path, [
-    'safeSpeed',
-    'safeSpeedZone',
-    'techniqueChecks',
-    'referenceTraceId',
-  ]);
+  const d = c.object(value, path, ['safeSpeed', 'safeSpeedZone', 'techniqueChecks']);
   const techniqueChecks: TechniqueCheckId[] = [];
   c.array(d?.techniqueChecks, join(path, 'techniqueChecks'), 1)?.forEach((t, i) => {
     const p = join(join(path, 'techniqueChecks'), i);
@@ -772,10 +767,6 @@ function readScoring(c: Checker, roads: Roads, value: unknown, path: string): Sc
     ),
     safeSpeedZone: readStationRange(c, roads, d?.safeSpeedZone, join(path, 'safeSpeedZone')),
     techniqueChecks,
-    referenceTraceId:
-      d?.referenceTraceId === null
-        ? null
-        : c.id(d?.referenceTraceId, join(path, 'referenceTraceId')),
   };
 }
 

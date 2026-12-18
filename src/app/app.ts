@@ -13,10 +13,13 @@
  * - **driving** (and **ended**, once a run reached its end): the road, the HUD;
  * - **postRun** (issue #48, owner review R46): after a drill, its result (`src/ui/postRun.ts`):
  *   outcome, score and its parts, the key events with their times, the coaching lines, and Retry
- *   (also R), Replay (disabled until #49) and Drill list (also Esc). Leaving it for the drill list
+ *   (also R), Replay (also P) and Drill list (also Esc). Leaving it for the drill list
  *   shows the end-of-session message there, with its official links. It replaces the drill-end
  *   notice, which stays only while the result is computed or if it cannot be (W10); free drive
  *   never gets it (no score; its resets keep their notice);
+ * - **replay** (issue #49, owner review R47): from the post-run screen, the drill's run played back
+ *   on the road from its recorded snapshots (`src/ui/replayViewer.ts`, W6), with the telemetry
+ *   strip; Esc or "Back to the results" returns to the post-run screen;
  * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu;
  * - **about**: the disclaimer (spec 13; issue #32, owner review R35), shown first on a first launch
  *   until acknowledged, then reachable from home's "About and safety".
@@ -48,17 +51,21 @@ import {
   type MenuId,
 } from '../ui/menus';
 import { buildEndOfSession, buildPostRun, postRunView } from '../ui/postRun';
+import { ReplayViewer, type ReplaySource } from '../ui/replayViewer';
 import { STRINGS } from '../ui/strings';
 import { DRILLS, type DrillEntry, type DrillRegistry } from '../scenarios/drills';
 import type { DrillResult } from '../coach/drillResult';
+import { replaySource } from './replay';
 import { drillSlots } from './drills';
 import { FREE_DRIVE_CHOICES, freeDriveChoice, type FreeDriveChoiceId } from './freeDrive';
 import { DriveSession, NoWebglError } from './session';
 
-export type Screen = MenuId | 'driving' | 'ended' | 'error' | 'no-webgl' | 'desktopOnly';
+export type Screen = MenuId | 'driving' | 'ended' | 'replay' | 'error' | 'no-webgl' | 'desktopOnly';
 
 /** Screens shown over the road with the HUD. */
 const ON_ROAD: ReadonlySet<Screen> = new Set<Screen>(['driving', 'ended']);
+/** Screens that show the road with no menu over it. */
+const NO_MENU: ReadonlySet<Screen> = new Set<Screen>([...ON_ROAD, 'replay']);
 
 /** What a menu focuses when it opens: its first enabled button, unless listed here. */
 const FIRST_BUTTON = 'button:not([disabled])';
@@ -117,6 +124,8 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   );
   const pause = buildPause();
   const postRun = buildPostRun();
+  const replayViewer = new ReplayViewer();
+  replayViewer.setSpeedUnit(settings.speedUnit);
   const endOfSession = buildEndOfSession();
   endOfSession.hidden = true;
   drillScreen.back.before(endOfSession);
@@ -178,7 +187,8 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     for (const [id, root] of Object.entries(menus)) root.hidden = id !== next;
     // Error and no-WebGL show their text on the home screen.
     if (next === 'error' || next === 'no-webgl') home.root.hidden = false;
-    layer.hidden = ON_ROAD.has(next);
+    layer.hidden = NO_MENU.has(next);
+    replayViewer.root.hidden = next !== 'replay';
     session?.setOnRoad(ON_ROAD.has(next));
     if (session) host.dataset['camera'] = session.cameraMode;
     const menu = menus[next as MenuId] as HTMLElement | undefined;
@@ -208,6 +218,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   function updateSettings(next: Settings): void {
     settings = next;
     session?.applySettings(settings);
+    replayViewer.setSpeedUnit(settings.speedUnit);
     freeDrive.setKeys(settings.bindings, settings.mouseSteering);
     const saved = storage.saveSettings(settings);
     if (!saved.ok && saved.reason !== 'unavailable')
@@ -306,6 +317,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   /** Shows the post-run screen of the drill just over. */
   const showPostRun = (): void => {
     if (drill === null || result === null) return;
+    postRun.setReplayAvailable(replayFor(drill, result) !== null);
     postRun.show(
       postRunView({
         drillTitle: STRINGS.drills.planned[drill.titleKey],
@@ -326,6 +338,33 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   };
   postRun.retry.addEventListener('click', () => restart());
   postRun.drillList.addEventListener('click', leavePostRun);
+
+  /** The replay of the drill just over, or null when its parts left no replay (#49). */
+  function replayFor(entry: DrillEntry, over: DrillResult): ReplaySource | null {
+    if (!session) return null;
+    return replaySource(entry, over, session.drillReplays, STRINGS.drills.planned[entry.titleKey]);
+  }
+  /** From the post-run screen to the replay of the run (#49, R47). */
+  const openReplay = (): void => {
+    if (!session || drill === null || result === null) return;
+    const source = replayFor(drill, result);
+    if (source === null) return;
+    // In the page only while it shows, so its texts never mix with the menus'.
+    if (!replayViewer.root.isConnected) layer.after(replayViewer.root);
+    show('replay');
+    replayViewer.open(source);
+    session.startReplay(replayViewer);
+  };
+  /** From the replay back to the post-run screen, its Replay button focused. */
+  const closeReplay = (): void => {
+    replayViewer.close();
+    replayViewer.root.remove();
+    session?.stopReplay();
+    showPostRun();
+    postRun.replay.focus();
+  };
+  postRun.replay.addEventListener('click', openReplay);
+  replayViewer.onExit = closeReplay;
 
   const openPause = (): void => {
     session?.pause();
@@ -352,8 +391,10 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   });
 
   window.addEventListener('keydown', (event) => {
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const s = screenValue;
+    // Key repeat only steps the replay (a held arrow); every other key acts once.
+    if (event.repeat && s !== 'replay') return;
     if (ON_ROAD.has(s)) {
       if (event.code === 'KeyR') restart();
       else if (event.code === 'KeyC') {
@@ -361,9 +402,17 @@ function startShell(host: HTMLElement, options: AppOptions): void {
         if (session) host.dataset['camera'] = session.cameraMode;
       } else if (event.code === 'Escape') openPause();
       else return;
-    } else if (s === 'postRun' && (event.code === 'KeyR' || event.code === 'Escape')) {
+    } else if (s === 'replay') {
+      if (!replayViewer.handleKey(event)) return;
+    } else if (
+      s === 'postRun' &&
+      (event.code === 'KeyR' || event.code === 'Escape' || event.code === 'KeyP')
+    ) {
       if (event.code === 'KeyR') restart();
-      else leavePostRun();
+      else if (event.code === 'KeyP') {
+        if (postRun.replay.disabled) return;
+        openReplay();
+      } else leavePostRun();
     } else if (event.code === 'Escape') {
       if (s === 'pause') resume();
       else if (s === 'settings') show(settingsReturn);

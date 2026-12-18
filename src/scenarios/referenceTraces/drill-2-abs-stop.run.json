@@ -1,0 +1,26 @@
+{
+  "note": "Scripted correct-technique driver of the validation tests (not a person), synthetic analog input, run through the vehicle model at the 1 ms production step; to be re-recorded by a skid-course driver in the beta (#57).",
+  "samples": [
+    { "time": 0, "steer": 0, "throttle": 0, "brake": 0 },
+    { "time": 2.991, "steer": 0, "throttle": 0, "brake": 0 },
+    { "time": 3.062, "steer": 0.0016, "throttle": 0, "brake": 0.4733 },
+    { "time": 3.141, "steer": 0.008, "throttle": 0, "brake": 1 },
+    { "time": 3.313, "steer": 0.0321, "throttle": 0, "brake": 1 },
+    { "time": 3.697, "steer": 0.098, "throttle": 0, "brake": 1 },
+    { "time": 3.868, "steer": 0.1169, "throttle": 0, "brake": 1 },
+    { "time": 3.949, "steer": 0.1223, "throttle": 0, "brake": 1 },
+    { "time": 4.11, "steer": 0.1218, "throttle": 0, "brake": 1 },
+    { "time": 4.27, "steer": 0.1102, "throttle": 0, "brake": 1 },
+    { "time": 4.436, "steer": 0.085, "throttle": 0, "brake": 1 },
+    { "time": 4.588, "steer": 0.0473, "throttle": 0, "brake": 1 },
+    { "time": 4.657, "steer": 0.0335, "throttle": 0, "brake": 1 },
+    { "time": 4.793, "steer": 0.0177, "throttle": 0, "brake": 1 },
+    { "time": 4.952, "steer": 0.011, "throttle": 0, "brake": 1 },
+    { "time": 5.288, "steer": 0.0139, "throttle": 0, "brake": 1 },
+    { "time": 5.434, "steer": 0.0196, "throttle": 0, "brake": 1 },
+    { "time": 5.678, "steer": 0.0369, "throttle": 0, "brake": 1 },
+    { "time": 5.941, "steer": 0.0623, "throttle": 0, "brake": 1 },
+    { "time": 6.113, "steer": 0.086, "throttle": 0, "brake": 1 },
+    { "time": 7.104, "steer": 0.086, "throttle": 0, "brake": 1 }
+  ]
+}

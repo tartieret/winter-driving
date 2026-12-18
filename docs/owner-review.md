@@ -2398,6 +2398,202 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** the texts are in `STRINGS.postRun`; the order of the sections is in
   `buildPostRun`; the end-of-session panel is placed in `startShell` (`src/app/app.ts`).
 
+### R47. Replay viewer and telemetry strip: controls, cameras, what the strip shows, and the 30 fps check
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #49 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Where:** Replay (also P) on the post-run screen opens the run on the road with a panel along
+    the bottom; "Back to the results" (also Esc) returns to the post-run screen with Replay
+    focused. Replay is enabled whenever the drill's parts left a replay; otherwise it stays
+    disabled with R46's note, which now reads "No replay was recorded for this run." Free drive gets no replay: its replay is
+    posted only when a run ends (a reset), so its pause menu has none to show yet.
+  - **Playback:** it starts playing at real time (1x) from the start, as the driver saw it, in the
+    chase camera. Play and pause (Space), speeds 0.25x, 0.5x and 1x, a scrubber, the arrows step
+    1 s (Shift: 0.1 s) and pause, and keep stepping while held, C switches chase and top-down, dragging across the strip
+    scrubs. Reaching the end pauses; Play then starts again from the beginning. A drill of several
+    parts (drill 1) has a button per part. The 3D picture is framed above the panel, so the car
+    stays in sight in both cameras. Cones the car hit disappear at the moment of the hit.
+  - **Frames:** the recorded snapshots only (W6): the frame at time t is the snapshot recorded at t,
+    or the blend of the two around it made the same way as the live view (needed for smooth slow
+    motion: 60 Hz at 0.25x would otherwise step at 15 Hz).
+  - **Strip, top to bottom:** speed (driver's unit, scale to the run's top speed); steering (left
+    up, full lock = full height); throttle (green) and brake (red); front (blue) and rear (yellow)
+    slip angle, the mean of each axle's two wheels, in degrees; yaw rate (white) against target
+    (violet dashed) and ESC's target (fainter violet dotted) in degrees per second; ABS, TCS and
+    ESC as bars while active. Signed rows scale to the run's largest value, at least 3 degrees
+    (slip) and 10 degrees per second (yaw), so a calm run is not blown up. The strip takes about a
+    third of the view's height, 272 px at 1280x800 (slip and yaw rows about 45 px) up to 380 px.
+    Event markers (triangle and line) for skids (red), reactions (green when they match the drill's
+    technique, yellow when not), back in control (blue), overcorrections (pink), pumping (cyan) and
+    hits (white), each its own colour, with a legend under the strip.
+  - **Yaw rate target:** the linear bicycle model's steady state r = Vx·δ / (L + K·Vx²), uncapped
+    (`bicycleYawRate`): what the steering asks for, and the target the Skid marker measures
+    against (a front skid is a shortfall of more than 20 %). In a front-wheel skid the actual yaw
+    rate lies visibly under it. ESC's own target (`VehicleState.yawRateTarget`, the same capped at
+    μ·g/|Vx| with ESC's friction estimate) is drawn as a second, fainter line: at the limit that
+    estimate falls to the friction the tires find within about half a second, so the capped line
+    drops onto the actual yaw rate (with every aid on, 60 km/h on packed snow: actual 0.23 rad/s,
+    target 0.54, ESC's 0.23, half a second into the plough; `src/coach/telemetry.test.ts`).
+  - **Reference trace (#51):** an optional `referenceTrace` per drill part
+    (`DrillPart.referenceTrace`, a list of time, steer, throttle and brake samples with a note on
+    who recorded it), drawn dashed under the driver's steering and pedals, its legend entry shown
+    only when present. Drills 1 to 7 have one since R48.
+  - **30 fps check:** headless Chromium draws WebGL in software here and on CI, which holds every 3D
+    view of the app near 10 fps, replay or not (the `?scene` view measures the same). The
+    automated check therefore scrubs a 90 s replay without the WebGL draw (everything else of the
+    frame runs, through the same `ReplayFramer` the app uses) and requires over 30 fps and under
+    2 ms of main thread per frame for the replay's part (it holds 60 fps and about 0.3 ms), and
+    with the draw checks that scrubbing is no slower than playing. The absolute frame
+    rate with the draw is a release QA check on real GPUs.
+- **Alternatives:** (1) start paused, or at 0.5x (the driver would first see a still or slowed
+  picture of a run they just drove); (2) the strip in its own screen without the 3D view (loses
+  the link between the trace and what the car did); (3) a separate `?replay` page outside the app
+  for the fps check only, without the viewer's real code (would not test what ships); (4) the
+  coach's uncapped yaw target alone, or ESC's capped target alone (the first hides the line ESC
+  acted on; the second hides a front-wheel skid, since it falls onto the actual yaw rate within
+  about half a second at the limit); (5) re-simulating from the
+  inputs for exact frames between snapshots (W6 forbids it).
+- **Why:** spec 8.3 and W6; slow motion and scrubbing are for seeing the moment the grip went and
+  what the driver did with their hands and feet then; the strip puts both on one time axis.
+- **Where:** `src/ui/replayViewer.ts`, `src/ui/telemetry.ts`, `src/coach/telemetry.ts`,
+  `src/render/replayPlayback.ts`, `src/render/replayView.ts` (`ReplayFramer`),
+  `src/render/cameras.ts` (`frameAbovePanel`), `src/app/replay.ts`,
+  `src/app/session.ts` (`startReplay`, `drillReplays`), `src/app/app.ts`, `src/ui/strings.ts`
+  (`STRINGS.replay`, `STRINGS.telemetry`), `src/ui/style.css`, `src/render/devReplay.ts`
+  (`?replay`), `tests/e2e/replay.spec.ts`.
+- **To reverse:** the start speed and camera are `DEFAULT_REPLAY_SPEED` and
+  `DEFAULT_REPLAY_CAMERA`; the rows, colours and scale floors are at the top of
+  `src/ui/telemetry.ts`; the texts are in `STRINGS.replay` and `STRINGS.telemetry`.
+
+### R49. Development views (`?scene`, `?worker`, `?replay`) stay in the production build
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #55 ·
+**PR:** (this PR)
+
+- **Decided:** the three development views stay reachable on the deployed site, by adding
+  `?scene`, `?worker` or `?replay` to its address. The security review (#55) noted them as a low
+  finding; it is accepted, not fixed. Each view only draws a test scene, a synthetic replay or the
+  physics worker's step rate from its own URL flags: it reads no stored data, sends nothing, and
+  shows nothing the default page does not already ship in its code.
+- **Alternatives:** (1) gate them behind `import.meta.env.DEV`, so a production build leaves them
+  out (the browser tests run against the production build through `vite preview`, and the release
+  QA opens `?worker` and `?scene` on a build, so both would lose them); (2) a separate test build
+  with the views and a release build without (two builds to keep in step, and the tests would no
+  longer check the build that ships).
+- **Why:** the tests and the manual checks should run on exactly what ships; the views are loaded
+  on demand, so the default page does not grow, and they open no new way in.
+- **Where:** `src/main.ts`, `tests/e2e/` (`smoke`, `highway`, `replay`, `worker`),
+  `playwright.config.ts` (`webServer` runs `vite preview` on a build), `docs/release-qa.md`,
+  `docs/reports/mvp-security.md` (L2).
+- **To reverse:** wrap the three `import()` calls of `src/main.ts` in `if (import.meta.env.DEV)`
+  and point Playwright's `webServer` at the dev server, or drop the tests that use the views.
+
+### R48. Reference input traces of drills 1 to 7: who recorded them, on what, and where they live
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #51 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Who recorded them:** not a person. Each trace is the run of the scripted correct-technique
+    driver the drill's own tests already use (tests/validation/*Drill*.test.ts), driven through
+    the real vehicle model, Rapier world and run rules at the 1 ms production step, recorded as
+    the worker records a run. Drill 1: hold 50 km/h, brake hard at the line and hold (each part).
+    Drill 2: press hard 0.75 s after the line, hold, steer into the left lane. Drill 3: threshold
+    braking at 0.28, a quarter turn into the free lane, then straight. Drill 4: a steady 0.3
+    throttle, TCS on. Drill 5: lift off 0.75 s after the front goes light, add no lock. Drill 6:
+    brake 0.5 at the cue, then off the brake and steer where you want to go. Drill 7: the lane
+    change, then straighten as the car straightens.
+  - **On which input device:** synthetic analog input: continuous steering and pedal values, as
+    a gamepad or wheel gives. Drills 2, 4, 5, 6 and 7 are driven at the 1 ms step, and the
+    closed-loop drivers among them (drills 2, 5, 6 and 7) adjust their inputs every step (1 kHz).
+    Drills 1 and 3 are driven through the worker loop at 60 Hz frames, so their inputs change at
+    most once a frame (drill 3's steering moves in 16.7 ms stairs). A later recording by a person
+    on a 60 Hz gamepad should be compared with the 60 Hz traces, not judged against a 1 kHz
+    controller. Not keyboard-equivalent: a keyboard driver's ramps would look different.
+  - **Like a person's hands:** the drill 2 driver holds the wheel still once the car is below
+    2 m/s (its path-following gain grows as the speed falls and would otherwise turn the wheel
+    over a full turn in the last metre), and the drill 7 driver's steering moves at most 2 units
+    a second (about 1050 deg/s at the steering wheel: centre to full lock in 0.5 s, a fast,
+    practised movement), so its switch from the planned lane change to the counter-steer is not
+    a reversal in one step. Every trace, driven again, moves the steering at most 0.035 in one
+    step and at most 0.1 while the car is below 2 m/s.
+  - **Labelled:** the strip's legend reads "reference (scripted)" until a person records them.
+  - **To be re-recorded by a skid-course driver in the beta (#57):** a skilled human recording,
+    on a gamepad, is the later improvement; the scripted traces show the technique, not a
+    person's hands. Each trace's `note` says so.
+  - **Stored as:** one JSON file per drill part in `src/scenarios/referenceTraces/`
+    (`<drill id>.<part id>.json`: the note and samples of time, steering, throttle and brake),
+    joined to the drill's parts by the registry (`DrillPart.referenceTrace`). Each is the
+    recorded input simplified to the points where it changes course: joined by straight lines,
+    as the strip draws them, the trace stays within 0.002 of every recorded step on every
+    channel. The traces are 2 to 94 samples, 0.4 to 7 KB each.
+  - **Checked:** each trace, driven again open loop through the model, completes its drill and
+    scores at least 85 (all score 99.5 to 100) and moves the steering as hands do (above), every
+    part of drills 1 to 7 has one, and every file is under 200 KB (`tests/validation/referenceTraces.test.ts`).
+    `scripts/generate-reference-traces.sh` writes them again after a change to the model, a drill
+    or a driver.
+  - **One hook, not two:** the scenario format's unused `ScoringHooks.referenceTraceId` (null in
+    every scenario) is removed; the trace belongs to the drill part, since drill 1 needs one per
+    part. The scenario format version is unchanged: no stored data carried the field.
+  - **Strip:** a reference longer than the driver's run is cut at the run's end.
+- **Alternatives:** (1) a fixed 20 Hz sampling (simpler, but a brake stamped on smears over 50 ms
+  and a held pedal costs 20 samples a second); (2) the trace id on the scenario
+  (`referenceTraceId`; one per scenario, so not drill 1's two parts); (3) wait for a person to
+  record them (no reference until the beta).
+- **Why:** issue #51 and spec 8.3 ("recorded once by the developers and stored with the drill");
+  nobody could record tonight, and a driver that the tests already hold to the official technique
+  gives a reference that is correct, reproducible and regenerated whenever the physics changes.
+- **Where:** `src/coach/referenceTrace.ts`, `src/scenarios/referenceTraces.ts`,
+  `src/scenarios/referenceTraces/`, `src/scenarios/drills.ts` (`withReferenceTraces`),
+  `src/ui/telemetry.ts`, `src/ui/strings.ts` (`STRINGS.telemetry.legend.reference`),
+  `tests/validation/harness/referenceTrace.ts` (`steerRateLimited`), the `reference trace`
+  test of each drill test, `tests/validation/referenceTraces.test.ts`,
+  `scripts/generate-reference-traces.sh`.
+- **To reverse:** delete a drill's entry in `REFERENCE_TRACES` to show no reference for it; the
+  tolerance is `REFERENCE_TRACE_TOLERANCE`; the note is `REFERENCE_TRACE_NOTE`; the steering rate
+  limit is `REFERENCE_STEER_RATE`; drill 2's hold speed is `REFERENCE_RELEASE_SPEED`
+  (`tests/validation/absStopDrill.test.ts`).
+
+### R50. Reference laptop for the frame-rate and physics budgets, and how they are measured
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #53 ·
+**PR:** (this PR)
+
+- **Decided:**
+  - **Reference laptop:** a 2021 business laptop with an 11th generation Intel Core i5-1135G7
+    (4 cores, 8 threads) and its **Intel Iris Xe** integrated graphics (80 execution units), 8 GB
+    of **dual-channel** memory (Iris Xe falls back to the slower "UHD Graphics" mode with a single
+    memory stick), a 1920x1080 60 Hz display, Windows 11 and current Chrome, on mains power.
+    Examples: Dell Latitude 5420, Lenovo ThinkPad T14 Gen 2 (Intel), HP EliteBook 840 G8. Any of
+    them, borrowed or second-hand, will do; the run records the exact model.
+  - **What passes (spec 10):** free drive on the mountain highway at the medium preset, browser
+    full screen at 1920x1080: the `/?perf` readout shows at least 59 fps and a mean main-thread
+    time per frame under 12 ms on the straight at the start, on the bridge and in the shaded curve;
+    the low-frame-rate and "running slow" warnings never show; in a 10 s DevTools performance
+    recording, no main-thread frame goes over 12 ms more than occasionally and the physics
+    worker's busy time is under 10 % of the recording (1 s of busy time per 10 s). The steps are in
+    `docs/release-qa.md` (issue #53 entry).
+  - **The `/?perf` readout:** the app's driving view shows, only with `perf` in the URL, the frame
+    rate, the mean and 95th percentile main-thread time of the frame callback, the share of it in
+    the `renderer.render` call, and the draw calls and triangles of the last frame. Drivers never
+    see it.
+- **Alternatives:** (1) an AMD laptop of the same year (Ryzen 5 5500U, Radeon Vega 7), similar
+  graphics, a good second reference; (2) an older 8th generation Intel laptop with UHD Graphics 620 (2018 to 2019), a harder
+  target that would push the medium preset down; (3) an Apple M1 laptop, too strong to stand for a
+  five-year-old laptop; (4) measuring the frame rate only with DevTools, without a readout (harder
+  to repeat for a tester who is not a developer).
+- **Why:** spec 10 asks for "a five-year-old laptop with integrated graphics (Intel Iris Xe class
+  or equivalent)"; the i5-1135G7 was a very common chip in 2021 business and consumer laptops, so
+  many drivers own one or something close, and it is cheap second-hand. Dual-channel memory is named because a
+  single-stick laptop of the same model has a markedly weaker GPU and would fail for a reason
+  that is not ours.
+- **Where:** `docs/release-qa.md` (steps), `docs/reports/mvp.md` (Performance), `src/app/session.ts`
+  and `src/render/frameStats.ts` (the `?perf` readout).
+- **To reverse:** name another machine here and in the release QA entry; the readout stays useful
+  on any machine.
+
 ## Blocked
 
 ### B1. Hosting for the public site
@@ -2408,6 +2604,13 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   headers) in #56.
 - **Needed:** the owner creates the Netlify site and links it to this repository, with
   `release/web` as the production branch (W14; in progress on 2026-12-17).
+
+### B3. Frame rate on the reference laptop
+
+**Status:** Blocked, waits for the owner · **Date:** 2026-12-18 · **Issue:** #146
+
+- **Needed:** a laptop of the R50 class to run the release QA performance steps. The download
+  and physics budgets of #53 are measured and pass; 60 fps and 12 ms need a real GPU.
 
 ### B2. Release QA and closed beta
 

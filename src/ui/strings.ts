@@ -327,6 +327,8 @@ export const STRINGS = {
     canvasLabel: 'The car on the road',
     /** Tooltip of the mouse steering mark (src/app/session.ts). */
     mouseCentre: 'Mouse steering: the centre mark is straight ahead, the end marks full lock.',
+    /** The `?perf` frame-cost readout before a run goes on the road (developer-facing, #53). */
+    perfWaiting: 'Frame cost: measured while driving.',
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
     /**
@@ -505,10 +507,75 @@ export const STRINGS = {
     toneParts: (tone: string, parts: readonly string[]): string => `${tone} (${parts.join(', ')})`,
     retry: 'Retry',
     replay: 'Replay',
-    /** Shown next to the replay button until replay is available (issue #49). */
-    replaySoon: 'Replay comes in a later version.',
+    /** Shown next to the replay button when the run left no replay to show. */
+    replaySoon: 'No replay was recorded for this run.',
     drillList: 'Drill list',
-    keys: 'R: retry. Esc: drill list.',
+    keys: 'R: retry. P: replay. Esc: drill list.',
+  },
+
+  /**
+   * The replay viewer and its telemetry strip (src/ui/replayViewer.ts, src/ui/telemetry.ts; spec
+   * 8.3; issue #49, owner-review R47). Labels and plain statements, not coaching.
+   */
+  replay: {
+    title: (drill: string): string => `Replay: ${drill}`,
+    /** The part buttons of a drill of several parts. */
+    partsLabel: 'Part',
+    play: 'Play',
+    pause: 'Pause',
+    speedLabel: 'Speed',
+    speed: (speed: number): string => `${speed}x`,
+    speedTitle: (speed: number): string =>
+      speed === 1 ? 'Real time' : `Slow motion, ${speed} times real time`,
+    cameraLabel: 'Camera',
+    exit: 'Back to the results',
+    scrubLabel: 'Replay time',
+    /** The time readout and the scrubber's spoken value. */
+    time: (now: number, total: number): string => `${now.toFixed(1)} s / ${total.toFixed(1)} s`,
+    keys: 'Space: play or pause. Left and right arrows: 1 s back or forward (Shift: 0.1 s). C: camera. Esc: back to the results.',
+  },
+
+  /** The telemetry strip of the replay viewer (src/ui/telemetry.ts; spec 8.3). */
+  telemetry: {
+    label:
+      'Telemetry of the run: speed, steering, pedals, slip angles, yaw rate against target and driver aids over time, with event markers. Drag across it to move through the replay.',
+    speed: (unit: string): string => `Speed (${unit})`,
+    steering: 'Steering (left up)',
+    pedals: 'Throttle, brake',
+    pedalRange: '0 to 1',
+    slip: 'Slip angle (°)',
+    yaw: 'Yaw rate (°/s)',
+    aids: 'Aids',
+    abs: 'ABS',
+    tcs: 'TCS',
+    esc: 'ESC',
+    /** Legend entries. */
+    legend: {
+      throttle: 'throttle',
+      brake: 'brake',
+      front: 'front',
+      rear: 'rear',
+      yawRate: 'actual',
+      yawTarget: 'target',
+      yawEscTarget: 'ESC target',
+      // "scripted" until a person records the traces (owner review R48; #57).
+      reference: 'reference (scripted)',
+    },
+    /** The scale of a row: its top value. */
+    scale: (value: number): string => `±${value < 10 ? value.toFixed(1) : Math.round(value)}`,
+    max: (value: number): string => `max ${Math.round(value)}`,
+    seconds: (t: number): string => `${t} s`,
+    markers: {
+      skid: 'Skid',
+      reaction: 'Reaction',
+      recovery: 'Back in control',
+      overcorrection: 'Overcorrection',
+      pumping: 'Pumping',
+      hit: 'Hit',
+    },
+    markersTitle: 'Markers',
+    reactionCorrect: 'Reaction, technique',
+    reactionWrong: 'Reaction, not the technique',
   },
 
   cameras: {

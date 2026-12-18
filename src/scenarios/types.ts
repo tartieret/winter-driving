@@ -349,8 +349,8 @@ export interface ScoringHooks {
   safeSpeedZone: StationRange;
   /** The technique checks this drill scores, at least one, no duplicates. */
   techniqueChecks: TechniqueCheckId[];
-  /** Id of the reference input trace stored with the drill (spec 8.3), or null if none yet. */
-  referenceTraceId: string | null;
+  // The drill's reference input traces (spec 8.3) are not scenario data: each belongs to a part
+  // of the drill (`DrillPart.referenceTrace`, ./drills.ts; issue #51).
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -29,7 +29,7 @@ import {
   ABS_OFF_DRILL_ID,
   ABS_OFF_SCORE_OPTIONS,
 } from '../../src/scenarios/absOffDrill';
-import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
+import { DRILLS, SINGLE_PART_ID, type DrillEntry } from '../../src/scenarios/drills';
 import {
   driveScenario,
   type KeyChange,
@@ -40,6 +40,7 @@ import {
   timeline,
   type Phase,
 } from './harness';
+import { WRITE_REFERENCE_TRACES, writeReferenceTrace } from './harness/referenceTrace';
 
 /** The registered drill, as the app reports its runs. */
 const DRILL = DRILLS.get(ABS_OFF_DRILL_ID) as DrillEntry;
@@ -402,4 +403,18 @@ describe('drill 3: threshold braking by pulsing a key is not a smoothness fault'
       expect(keys(drill)).not.toContain('components.smoothness');
     }, 120_000);
   }
+});
+
+/**
+ * The drill's reference input trace (issue #51), from a correct threshold stop (pedal 0.28, a quarter turn into the free lane, straightened): written to
+ * src/scenarios/referenceTraces/ only with WRITE_REFERENCE_TRACES=1
+ * (scripts/generate-reference-traces.sh); referenceTraces.test.ts drives it again and scores it.
+ */
+describe.runIf(WRITE_REFERENCE_TRACES)('drill 3, reference trace', () => {
+  it('writes the correct technique', async () => {
+    const run = await report(driver(0.28, NINETY_DEG, null, 0, STEER_HOLD));
+    print('reference', run);
+    expect(run.result.outcome).toBe('completed');
+    writeReferenceTrace(DRILL.id, SINGLE_PART_ID, run.record);
+  }, 120_000);
 });

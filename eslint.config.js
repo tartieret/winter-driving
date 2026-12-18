@@ -68,7 +68,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['*.config.ts', '*.config.js', 'tests/e2e/**/*.ts'],
+    files: ['*.config.ts', '*.config.js', 'tests/e2e/**/*.ts', 'scripts/**/*.mjs'],
     languageOptions: { globals: { ...globals.node } },
   },
   prettier,
