@@ -99,7 +99,7 @@ import type { ReplayFrame } from '../ui/replayViewer';
 import { FrameStats, formatFrameStats, writeFrameStats } from '../render/frameStats';
 import { SnapshotBuffer } from '../render/interpolation';
 import { ReplayFramer, type ReplayScene } from '../render/replayView';
-import { renderSettingsFor } from '../render/quality';
+import { renderSettingsFor, type RenderSettings } from '../render/quality';
 import { createScenarioWorld, type ScenarioWorld } from '../render/roadMesh';
 import {
   applyMaterialTier,
@@ -227,6 +227,8 @@ export class DriveSession {
   /** Share of the trees drawn (the quality preset's `treeDensity`). */
   private treeDensity = 1;
   private worldScenarioId: string | null = null;
+  /** The quality preset's settings last applied (the world built next gets them too). */
+  private renderSettings: RenderSettings | null = null;
   private runId = 0;
   /** A run is loaded and its clock goes (not paused, not ended). */
   private running = false;
@@ -406,8 +408,10 @@ export class DriveSession {
     this.mouse.setEnabled(settings.mouseSteering);
     this.showMouseMark();
     const render = renderSettingsFor(settings.quality, window.devicePixelRatio);
-    applySceneSettings(this.winter, render);
+    this.renderSettings = render;
+    applySceneSettings(this.winter, render, this.renderer);
     applyRendererSettings(this.renderer, render);
+    this.world?.applySettings(render);
     this.car.setContactShadow(render.contactShadow);
     this.car.applyQuality(render);
     this.materialTier = render.materialTier;
@@ -692,7 +696,7 @@ export class DriveSession {
       this.world.dispose();
       this.trees?.dispose();
     }
-    this.world = createScenarioWorld(scenario);
+    this.world = createScenarioWorld(scenario, {}, this.renderSettings ?? undefined);
     const trees = createScenarioTrees(scenario, this.world.terrain);
     this.world.group.add(trees.group);
     this.trees = trees;

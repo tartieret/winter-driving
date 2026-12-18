@@ -434,7 +434,7 @@ export const STRINGS = {
     notRun: 'not driven',
     /** In a drill of several parts: how the drill's score comes from them. */
     meanOfParts: 'The drill score is the mean of its parts.',
-    /** The drill capped the total of a failed run (owner-review R40). */
+    /** The total of a failed run is capped, in every drill (owner-review R51). */
     capped: (cap: number, uncapped: number): string =>
       `A failed run scores at most ${Math.round(cap)}: this run would have scored ${Math.round(uncapped)}.`,
     /** The stops of the drill, side by side. */

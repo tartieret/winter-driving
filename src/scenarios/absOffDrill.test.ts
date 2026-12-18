@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLANNED_DRILLS } from '../app/drills';
 import { drillRunReport } from '../coach/drillReport';
 import { drillPrompt } from '../coach/feedback';
-import { SCORING_CALIBRATION } from '../coach/score';
+import { DRILL_FAILED_TOTAL_CAP, SCORING_CALIBRATION } from '../coach/score';
 import { COACH_MESSAGE_SOURCES } from '../coach/sources';
 import { STRINGS } from '../ui/strings';
 import { ABS_OFF_DRILL_ID, ABS_OFF_SCORE_OPTIONS, absOffDrillScenario } from './absOffDrill';
@@ -18,8 +18,12 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     const entry = DRILLS.get(ABS_OFF_DRILL_ID);
     expect(entry?.titleKey).toBe('absOff');
     expect(entry?.scenario).toEqual(absOffDrillScenario());
-    // Its scoring options travel with the registry entry (the shared report, drillReport.ts).
-    expect(entry?.scoreOptions).toBe(ABS_OFF_SCORE_OPTIONS);
+    // Its scoring options travel with the registry entry (the shared report, drillReport.ts), with
+    // the failed-run cap of every drill (owner-review R51).
+    expect(entry?.scoreOptions).toEqual({
+      failedTotalCap: DRILL_FAILED_TOTAL_CAP,
+      ...ABS_OFF_SCORE_OPTIONS,
+    });
   });
 
   it('is a valid drill on the training area, ABS off and fixed', () => {
@@ -72,7 +76,7 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     expect(ABS_OFF_SCORE_OPTIONS.calibration?.pedalCycleAllowance).toBeGreaterThan(
       SCORING_CALIBRATION.pedalCycleAllowance * 10,
     );
-    // No cap on a failed run (owner-review R40: tried and dropped, an open question).
+    // No cap of its own: the registry gives every drill the same one (owner-review R51).
     expect(ABS_OFF_SCORE_OPTIONS.failedTotalCap).toBeUndefined();
   });
 

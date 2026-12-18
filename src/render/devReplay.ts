@@ -12,7 +12,8 @@
  * playhead) and `ReplayFramer.apply` (./replayView.ts: camera, framing, cones, car, sun), as the
  * driving session does; then the WebGL draw.
  *
- * URL parameters: `seconds=90` the length of the recording; `render=off` skips the WebGL draw
+ * URL parameters: `seconds=90` the length of the recording; `quality=low|medium|high` the preset
+ * (medium by default); `render=off` skips the WebGL draw
  * (everything else of the frame still runs), so a headless browser on software WebGL, whose draw
  * alone holds it near 10 fps, can still measure what the replay itself costs. `#app` carries
  * `data-replay="ready"` once the first frame is done, `data-frame-ms`, the mean main-thread time
@@ -30,7 +31,7 @@ import { CameraRig, frameAbovePanel } from './cameras';
 import { ReplayFramer, type ReplayScene } from './replayView';
 import { roadDriveState } from './devStream';
 import { SNAPSHOT_INTERVAL_S } from './interpolation';
-import { DEFAULT_QUALITY_PRESET, renderSettingsFor } from './quality';
+import { DEFAULT_QUALITY_PRESET, parseQualityPreset, renderSettingsFor } from './quality';
 import { createScenarioWorld } from './roadMesh';
 import {
   applyRendererSettings,
@@ -125,13 +126,14 @@ export function startDevReplay(host: HTMLElement, search: string): void {
   }
   const winter = createWinterScene();
   const dims = GENERIC_SEDAN_DIMENSIONS;
-  const world = createScenarioWorld(tinyScenario);
+  const preset = parseQualityPreset(params.get('quality')) ?? DEFAULT_QUALITY_PRESET;
+  const settings = renderSettingsFor(preset, window.devicePixelRatio);
+  const world = createScenarioWorld(tinyScenario, {}, settings);
   winter.scene.add(world.group);
   winter.ground.position.y = world.minY - 0.5;
   const car = new SedanModel(dims);
   winter.scene.add(car.root, car.contactShadow);
-  const settings = renderSettingsFor(DEFAULT_QUALITY_PRESET, window.devicePixelRatio);
-  applySceneSettings(winter, settings);
+  applySceneSettings(winter, settings, renderer);
   applyRendererSettings(renderer, settings);
   car.setContactShadow(settings.contactShadow);
   car.applyQuality(settings);

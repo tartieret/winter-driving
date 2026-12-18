@@ -12,7 +12,7 @@
  * Frame cost (./frameStats.ts): a readout at the top of the view, and on `#app` the data attributes
  * `data-fps`, `data-frame-ms` (mean main-thread time of the frame callback, ms), `data-frame-p95-ms`
  * and `data-render-ms` (the `renderer.render` call's share), over the last `FRAME_STATS_WINDOW`
- * frames, for the Playwright check that records them (tests/e2e/highway.spec.ts).
+ * frames, and `data-texture-ms` (time spent generating the ground textures, ms), for the Playwright check that records them (tests/e2e/highway.spec.ts).
  */
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { mountainHighway } from '../scenarios/highway';
@@ -38,6 +38,7 @@ import {
   focusSunOn,
 } from './scene';
 import { applyMaterialTier } from './materials/tier';
+import { textureStats } from './materials/textures';
 import { createScenarioWorld } from './roadMesh';
 import { createScenarioTrees } from './trees';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
@@ -74,7 +75,8 @@ export function startDevScene(host: HTMLElement, search: string): void {
   const dims = GENERIC_SEDAN_DIMENSIONS;
   const scenario = params.get('scenario') === 'highway' ? mountainHighway : tinyScenario;
   host.dataset['scenario'] = scenario.id;
-  const world = createScenarioWorld(scenario);
+  const settings = renderSettingsFor(preset, window.devicePixelRatio);
+  const world = createScenarioWorld(scenario, {}, settings);
   const trees = createScenarioTrees(scenario, world.terrain);
   world.group.add(trees.group);
   winter.scene.add(world.group);
@@ -96,9 +98,10 @@ export function startDevScene(host: HTMLElement, search: string): void {
   const car = new SedanModel(dims);
   winter.scene.add(car.root, car.contactShadow);
 
-  const settings = renderSettingsFor(preset, window.devicePixelRatio);
   trees.setDensity(settings.treeDensity);
-  applySceneSettings(winter, settings);
+  applySceneSettings(winter, settings, renderer);
+  // Time spent generating the ground textures so far (#108 budget: about 150 ms at medium).
+  host.dataset['textureMs'] = textureStats.generationMs.toFixed(1);
   applyRendererSettings(renderer, settings);
   car.setContactShadow(settings.contactShadow);
   car.applyQuality(settings);
