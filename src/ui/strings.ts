@@ -88,12 +88,17 @@ export const STRINGS = {
   freeDrive: {
     title: 'Free drive',
     intro:
-      'A closed loop of about 1.4 km with two hairpins, to drive as you like. The mountain highway comes later.',
-    surface: 'Road surface',
+      'Drive as you like: a closed loop of about 1.4 km with two hairpins, or a mountain highway of about 9 km on packed snow.',
+    surface: 'Road',
+    /** The practice loop on each surface. */
     surfaces: {
-      packedSnow: 'Packed snow',
-      dryAsphalt: 'Dry road',
+      packedSnow: 'Loop on packed snow',
+      dryAsphalt: 'Loop on a dry road',
     } satisfies FreeDriveSurfaceLabels,
+    /** The other roads of free drive (src/app/freeDrive.ts). */
+    roads: {
+      mountainHighway: 'Mountain highway',
+    },
     start: 'Start',
     aids: 'ABS, traction control and stability control are on (lights on the HUD).',
   },
@@ -145,6 +150,15 @@ export const STRINGS = {
     canvasLabel: 'The car on the road',
     camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
+    /**
+     * Shown while free drive puts the car back on the road (src/app/session.ts), by why the run
+     * ended. Plain statements of what happens, not coaching.
+     */
+    reset: {
+      leftRoad: 'You left the road. The car goes back in its lane, a little behind.',
+      collision: 'You hit something. The car goes back in its lane, a little behind.',
+      endOfRoad: 'End of the road. The car goes back to the start.',
+    },
   },
 
   cameras: {
@@ -153,7 +167,10 @@ export const STRINGS = {
     topDown: 'Top-down',
   } satisfies Readonly<Record<CameraMode, string>>,
 
-  /** The preview HUD (src/app/previewHud.ts) until the HUD of #33 replaces it. */
+  /**
+   * The HUD while driving (src/ui/hud.ts, spec 8.1 and 10; issue #33, owner review R33). Not
+   * coaching text: labels, tooltips and the two performance warnings.
+   */
   hud: {
     abs: 'ABS',
     tcs: 'TCS',
@@ -161,11 +178,34 @@ export const STRINGS = {
     absTitle: 'Lights while ABS is regulating a wheel',
     tcsTitle: 'Lights while traction control is limiting wheel spin',
     escTitle: 'Lights while stability control is braking a wheel',
+    aidOff: (name: string): string => `${name} is switched off for this drive`,
     steering: 'Steering',
     throttle: 'Throttle',
     brake: 'Brake',
     legend: 'Bar: what the car gets. Line: what you ask for (before smoothing).',
+    wheelAngle: (deg: number, side: 'left' | 'right' | 'centre'): string =>
+      side === 'centre' ? 'Wheel centred' : `Wheel ${deg}° ${side}`,
+    grip: 'Grip in use',
+    gripTitle:
+      "How much of each tire's grip is in use. A full bar: the tire is at its limit and slides.",
+    wheels: {
+      FL: 'FL',
+      FR: 'FR',
+      RL: 'RL',
+      RR: 'RR',
+    },
+    wheelNames: {
+      FL: 'Front left',
+      FR: 'Front right',
+      RL: 'Rear left',
+      RR: 'Rear right',
+    },
+    travel: 'Heading and travel',
+    travelTitle:
+      'Seen from above, the car points up. The arrow shows where it is actually going; the gap between them is the slide.',
     runningSlow: 'Running slow: this computer cannot keep up, the simulation slows down.',
+    lowFrameRate:
+      'Low frame rate: under 30 frames per second. Try a lower graphics quality in Settings (Esc). The handling is not affected.',
     gear: (gear: string): string => `Gear ${gear}`,
     neutral: 'N',
     reverse: 'R',

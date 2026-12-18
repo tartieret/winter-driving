@@ -1281,7 +1281,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R30. Run score: how each component is measured, and its calibration
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #46 ·
-**PR:** (this PR)
+**PR:** #118
 
 - **Decided:** the score out of 100 keeps the W12 weights (technique 30, prevention 25, reaction
   time 15, smoothness 15, overcorrection 10, outcome 5) and measures each part from the replay
@@ -1319,10 +1319,123 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `SCORING_CALIBRATION` or `SCORE_WEIGHTS` (W12), or a
   measure's function in `src/coach/score.ts`; the tests state the expected ranking.
 
+### R32. Mountain highway: layout, scenery and the reset to a safe point
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #44 ·
+**PR:** #117
+
+- **Decided:**
+  - **Layout:** a fictional road (W11) of about 8.8 km, two 3.6 m lanes (7.2 m paved, no paved
+    shoulder), packed snow end to end (spec 6.1: one surface per road outside drill 1). Twelve
+    curves of 150 m to 600 m radius, each with spiral transitions of 50 m to 90 m, alternating left
+    and right so the road winds up a valley and never comes back within 350 m of itself. Grades
+    from -7 % to +7 %, changing by at most 2 % between legs (the road builder blends a change over
+    20 m, so a bigger step would make a crest that lightens the car). The road climbs about 100 m
+    and comes back down.
+  - **Superelevation:** 0.06 rad on curves of 200 m or less, 0.05 up to 350 m, 0.04 up to 500 m,
+    0.03 beyond, half of it on the spirals. 0.06 is the usual maximum on rural roads where snow and
+    ice are common (TAC Geometric Design Guide), so a car stopped on a curve does not slide inward.
+  - **Bridge:** one 140 m level bridge on a straight, a third of the way along; the terrain drops
+    8 m under it (as the terrain builder does). Drawn with a concrete deck, piers about every 35 m
+    and a frozen creek bed. The car drives on the road surface and meets the rails, as elsewhere.
+  - **Guard rails:** on both sides of the bridge and 30 m beyond each end, and on the outside of
+    six curves (20 m beyond each end), 0.6 m beyond the paved edge, drawn as a W-beam on posts
+    every 2 m from the same pieces the car collides with.
+  - **Shaded corners:** four curves, 30 m beyond each end, drawn darker and bluer (colour
+    multiplier 0.72, 0.77, 0.88, fading over 20 m). Visual only: the grip is the same (spec 6.2).
+  - **Snowbanks:** 0.9 m high along both edges, terrain 60 m out from each edge.
+  - **Start:** at rest, 20 m from the start, in the right-hand lane, aids on, the driver may switch
+    them. Free drive offers the highway as "Mountain highway", next to the practice loop (the
+    loop's choices now read "Loop on packed snow" and "Loop on a dry road" under "Road").
+  - **End conditions in free drive:** leaving the road (every wheel off the paving), a collision
+    with a rail and an invisible line 40 m before the end each end a run, and the app starts a new
+    one at once: the picture holds still for 1.5 s with a line saying what happened ("You left
+    the road. The car goes back in its lane, a little behind."), then the car is put back at rest,
+    at the safe point below, or at the start after the end line. Past either end of the road there
+    is no ground. A car nosed into a snowbank with a wheel still on the paving has not left the
+    road and is not reset: the driver steers out, or presses R.
+  - **Free drive at the 10 minute recording cap:** the drive goes on. The worker stops recording
+    the replay at the cap and keeps simulating (free drive keeps no replay yet); a reset or R starts
+    a new recording. Restarting the car to begin a new recording was rejected: it would drop the
+    car's yaw and slip mid-drive, which is hidden help. This needed two optional, compatible fields
+    in the worker protocol (`src/worker/protocol.ts`, no version change): `recordLimit:
+    'continue'` on `loadScenario`, and a `start` state on `reset` (a new start for the run,
+    validated by the worker, so a reset does not rebuild the 9 km world, which takes about half a
+    second).
+  - **Reset to a safe point:** after leaving the road or a collision, the car goes back to the
+    nearest road, 30 m behind where it is along the road, in the centre of the right-hand lane for
+    the way it was moving (from its velocity, or its heading under 1 m/s, so a car sliding tail
+    first keeps its lane), facing along the road, at rest, keeping the driver's aid switches. A
+    station is safe 10 m or more from either end of the road with no cone, stopped car or rail
+    across the lane within 15 m; the search steps back 5 m at a time, then forward. A car past
+    either end of the road, still going away from it, is turned around and put back at that end.
+  - **Ground rays on a mesh edge:** a wheel ray that lands exactly on an edge shared by two road
+    triangles can miss both in Rapier's single precision (found by the full-length check of this
+    PR, at one point in 2 million). The ground query now casts once more from 2 mm away when the
+    first cast misses, and still measures the contact on the true ray: a missed wheel contact for
+    one step becomes a normal one.
+- **Alternatives:** a dry or bare-pavement patch in the sunny wheel tracks (realistic, but the spec
+  keeps one surface per road in the MVP); a real BC highway profile (W11 rules it out); resetting
+  to the scenario's start (loses the driver's progress on a 9 km road); resetting at the point
+  where the car left the road (the driver would start facing the same hazard at rest); 0.08
+  superelevation (allowed on some rural roads, but a stopped car on packed snow is closer to
+  sliding inward).
+- **Why:** the issue and spec 6.2 set the length, lanes, grades, radii, bridge and shaded corners;
+  the rest follows common Canadian rural highway practice so the road feels ordinary, which is the
+  point: the skills are tested when the driver is not expecting a skid.
+- **Where:** `src/scenarios/highway.ts` (`HIGHWAY_LEGS`, `superelevation`, rail and shade
+  run-outs, end conditions), `src/scenarios/safeReset.ts` (`RESET_*`), `src/app/session.ts`
+  (`RESET_DELAY_MS`, free-drive resets), `src/app/freeDrive.ts`, `src/worker/loop.ts`
+  (`recordLimit`, `reset` with a start), `src/render/shade.ts`,
+  `src/render/guardRail.ts`, `src/render/bridge.ts`, `src/worker/world/rapierWorld.ts`
+  (`EDGE_NUDGE`).
+- **To reverse:** edit a leg or a constant; the tests in `src/scenarios/highway.test.ts`,
+  `src/scenarios/safeReset.test.ts` and `src/worker/world/highway.test.ts` check the spec's limits,
+  the reset rules and that the full length has ground and no rail in a lane;
+  `src/worker/loop.test.ts` checks the reset start and the recording cap, and
+  `tests/e2e/highway.spec.ts` drives the highway off the road and back.
+
+### R33. HUD: layout, grip meter colours, aid light hold and the low-frame-rate warning
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #33 ·
+**PR:** see the issue
+
+- **Decided:**
+  - **Layout.** Top left: speed and gear in the chosen unit, the ABS, TCS and ESC lights, the
+    steering wheel (drawn and as text, such as "Wheel 90° left"), then the steering, throttle and
+    brake bars as the car uses them, each with a thin line for what the driver asks for before
+    smoothing (kept from the preview HUD, Product Rule 2). Top right: the grip meter, one upright
+    bar per tire laid out as the car seen from above, and a top-down inset where the car always
+    points up, its front wheels turn with the road-wheel angle, and an arrow shows the direction of
+    travel (hidden under 1 m/s; it covers a full spin). Top centre: the warnings. The camera hint
+    stays at the bottom left. Translucent dark panels, as in the menus (R28).
+  - **Grip meter.** The bar's length is the tire's friction use |F|/(μ·Fz) (spec 8.1), 0 to 100 %.
+    Colour is secondary: blue under 70 %, amber from 70 %, red from 95 % (the tire is at the
+    friction ellipse).
+  - **Aid lights.** Lit while the aid acts, and for 0.15 s after (by simulation time), so ABS's
+    rapid release and reapply does not flicker below what the eye can read. An aid switched off
+    for the drive shows its light struck through, with a tooltip saying so.
+  - **Low frame rate warning.** Spec 10's "under 30 fps for 5 s", measured over 0.5 s windows (so
+    one long frame neither triggers nor clears it); it goes after 2 s at 30 fps or more. Only time
+    on the road while a run goes counts: menus, pause and a hidden tab reset it. The text says the
+    handling is not affected and points to a lower graphics quality. The running-slow warning
+    (worker, R16) keeps its text and moves next to it.
+- **Alternatives:** a single front and rear axle meter (spec 8.2's axle friction use) instead of
+  four tires; a needle or ring gauge for each tire; a north-up inset with the car turning;
+  aid lights without a hold; a warning on a single slow second.
+- **Why:** per-tire bars show which end of the car lets go first, which is the point of the drills;
+  a car-up inset makes the angle between heading and travel (the slide) read directly; the hold
+  and the windows keep the HUD calm enough to read during a slide.
+- **Where:** `src/ui/hud.ts`, `src/ui/hudModel.ts` (thresholds `GRIP_HIGH`, `GRIP_LIMIT`,
+  `AID_LIGHT_HOLD_S`, `LOW_FRAME_RATE_DEFAULTS`), `src/ui/style.css`, `src/ui/strings.ts`
+  (`hud`), `src/app/session.ts`.
+- **To reverse:** each threshold is one constant in `src/ui/hudModel.ts`; the layout is the
+  `.hud-*` rules in `src/ui/style.css`.
+
 ### R34. Coaching text: wording, sources, and which feedback lines a run shows
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #47 ·
-**PR:** (this PR)
+**PR:** #118
 
 - **Decided:** every coaching message is in `STRINGS.coach` (`src/ui/strings.ts`), in the
   sources' own words where they have them, each with the quote it follows in a comment:
