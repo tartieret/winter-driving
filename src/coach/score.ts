@@ -37,9 +37,11 @@
  * - `brakeReleasedInRearSkid` (rear skids): a brake in use at onset was released (to
  *   `brakeReleased` or less) during the skid; a brake not in use was not applied.
  * - `steerTowardIntendedPath` (rear skids): the driver steered against the nose's swing (look and
- *   steer where you want to go), and the first steering move was not toward the swing. Steering
- *   the wrong way first, then right, earns `correctedCredit`. A skid that recovered within
- *   `quickRecovery` without a wrong move needs no steering.
+ *   steer where you want to go), and the first steering move did not turn the wheel toward the
+ *   swing (taking back a counter-steer, the wheel still turned against the swing or straight, is
+ *   not a wrong move; owner-review R44). Steering the wrong way first, then right, earns
+ *   `correctedCredit`. A skid that recovered within `quickRecovery` without a wrong move needs no
+ *   steering.
  * - `straightenAsCarRecovers` (rear skids): the skid recovered and no overcorrection followed it
  *   (the wheels were straightened as the car straightened).
  *
@@ -527,12 +529,20 @@ function steerTowardIntendedPath(run: Run): number | null {
     (s) => s.onset.type === 'rear',
     (skid) => {
       const direction = skid.onset.direction;
-      // The first steering move the coach saw (its ramp handling applies), from the reactions.
-      const steerMoves = skid.reactions
-        .flatMap((r) => r.changes)
-        .filter((ch) => ch.channel === 'steer');
+      // The first steering move the coach saw (its ramp handling applies), from the reactions,
+      // with the steering it left the wheel at.
+      const steerMoves = skid.reactions.flatMap((r) =>
+        r.changes
+          .filter((ch) => ch.channel === 'steer')
+          .map((ch) => ({ delta: ch.delta, steer: run.inputs.steer[r.step] ?? 0 })),
+      );
       const firstSteer = steerMoves[0];
-      const wrongFirst = firstSteer !== undefined && Math.sign(firstSteer.delta) === direction;
+      // Toward the swing, leaving the wheel turned toward it: taking back a counter-steer (the
+      // wheel still turned against the swing, or straight) is not steering into the skid (R44).
+      const wrongFirst =
+        firstSteer !== undefined &&
+        Math.sign(firstSteer.delta) === direction &&
+        direction * firstSteer.steer > 0;
       // Any counter-steer during the skid, against the steering held at onset.
       const atOnset = inputAtOnset(run, skid).steer;
       let counter = steerMoves.some((ch) => Math.sign(ch.delta) === -direction);

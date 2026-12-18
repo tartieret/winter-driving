@@ -377,6 +377,23 @@ describe('skid technique checks', () => {
     expect(score(none, quick)).toBe(1);
   });
 
+  it('steer toward the intended path: taking back a counter-steer is not a wrong first move (R44)', () => {
+    const s = drill(['steerTowardIntendedPath']);
+    // Nose swinging left: counter-steered right before onset, then straightened as the car did
+    // (the wheel still right of straight), against turned past straight toward the swing.
+    const straightened = synth(3, (t) => ({ steer: t < 1.3 ? -0.15 : -0.02 }));
+    const intoSwing = synth(3, (t) => ({ steer: t < 1.3 ? -0.15 : 0.1 }));
+    const events = (delta: number): CoachEvent[] => [
+      onset(1, 0, 'rear', 1),
+      reaction(1.35, 0, 1, delta < 0.2, [{ channel: 'steer', delta }]),
+      recovery(1.5, 0, 1, 5),
+    ];
+    const score = (r: ReplayRecord, e: CoachEvent[]) =>
+      check(scoreRun(s, r, 'completed', { events: e }), 'steerTowardIntendedPath')?.score;
+    expect(score(straightened, events(0.13))).toBe(1);
+    expect(score(intoSwing, events(0.25))).toBe(0);
+  });
+
   it('ease off: easing the throttle earns 1, holding it half, pressing harder 0', () => {
     const s = drill(['easeOffInSkid']);
     const events = [onset(1, 0, 'rear', 1), recovery(2, 0, 1, 6)];

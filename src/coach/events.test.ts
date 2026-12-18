@@ -534,6 +534,42 @@ describe('driver reaction (spec 8.2, 8.4)', () => {
     expect(classifyReaction({ ...base, changes: [{ channel: 'steer', delta: 0.1 }] })).toBe(false);
     expect(classifyReaction({ ...base, changes: [{ channel: 'brake', delta: 0.5 }] })).toBe(false);
   });
+
+  it('calls taking back a counter-steer in a rear skid right, not steering into it (R44)', () => {
+    const base = {
+      direction: 1 as const,
+      inputAtOnset: {
+        steer: -0.1,
+        throttle: 0,
+        brake: 0,
+        handbrake: false,
+        aids: { abs: true, tcs: true, esc: false },
+      },
+      changes: [{ channel: 'steer' as const, delta: 0.05 }],
+    };
+    // Nose swinging left: unwinding a right-hand counter-steer, the wheel still right or straight.
+    expect(classifyReaction({ ...base, type: 'rear', steer: -0.05 })).toBe(true);
+    expect(classifyReaction({ ...base, type: 'rear', steer: 0 })).toBe(true);
+    // Past straight, toward the swing: steering into the skid.
+    expect(classifyReaction({ ...base, type: 'rear', steer: 0.01 })).toBe(false);
+    // Without the steering, every move toward the swing is wrong, as before.
+    expect(classifyReaction({ ...base, type: 'rear' })).toBe(false);
+    // A front skid: more lock toward the turn is wrong wherever the wheel is.
+    expect(classifyReaction({ ...base, type: 'front', steer: -0.05 })).toBe(false);
+  });
+
+  it('finds a counter-steer held at onset and taken back as the car straightens correct', () => {
+    // The driver counter-steers before the slip reaches 4°, then straightens the wheel as the
+    // slip goes: the first change after onset is toward the swing, the wheel still turned right.
+    const found = events(2, (t) => {
+      const frame = rearSkidLeft(t);
+      if (t < 1.2) return frame;
+      return { ...frame, steer: t < 1.6 ? -0.15 : -0.05 };
+    });
+    const reaction = ofKind(found, 'reaction')[0];
+    expect(reaction?.changes).toEqual([{ channel: 'steer', delta: expect.closeTo(0.1, 4) }]);
+    expect(reaction).toMatchObject({ first: true, correct: true });
+  });
 });
 
 describe('pumping (spec 8.2)', () => {

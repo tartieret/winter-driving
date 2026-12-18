@@ -1917,6 +1917,75 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `HILL_START_CALIBRATION`; drop the `tcs.active` term in
   `gentleThrottle` (the floored run with TCS on then scores 100 again).
 
+### R44. Drill 7, overcorrection: a lane change as the set-up, end of the run, scoring, and a counter-steer taken back
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #43
+
+- **Decided:**
+  - **Set-up (changes R31's drill 7 start):** the lane-change lane instead of the curve: the right
+    lane at **70 km/h**, packed snow, ESC off and fixed (ABS and TCS on), **40 m** before the
+    painted line and 75 m before R31's cones that close the right lane. The drill's cue
+    ("Straighten the wheels as the car straightens.") shows at the painted line. Why not the
+    curve: a gentle lift does not step the tail out on packed snow with the sourced tire (W18), so
+    drill 6's set-up would leave drill 7 without a first skid. At 70 km/h a lane change brisk
+    enough to clear the cones slides the rear by itself (the physics, not the drill), and a
+    counter-steer held after the car has straightened swings the tail the other way. Nothing acts
+    on the car during the run (Product Rule 1).
+  - **End of the run:** it completes when the car crosses a painted finish line **100 m past the
+    cones** (about 5 s), far enough for a second skid to start and settle before the run ends;
+    it fails on a hit, when every wheel leaves the road, or at **30 s**.
+  - **Scoring:** the rear-skid checks `easeOffInSkid`, `steerTowardIntendedPath` and
+    `straightenAsCarRecovers`, the last weighted **2** (the drill is scored on the second skid);
+    component weights W12's with **10 points moved from prevention to overcorrection**
+    (technique 30, prevention 15, reaction time 15, smoothness 15, overcorrection 20, outcome 5),
+    since the drill sets the speed and prevention judges little; prevention's safe speed is the
+    start speed, from the start to the cones.
+  - **Taking back a counter-steer is not steering into the skid (R23 and R30, every drill):** the
+    coach called a rear skid's reaction wrong whenever the steering moved toward the nose's swing.
+    A driver who counter-steers before the slip reaches the coach's 4° onset and then straightens
+    the wheels as the car straightens (the technique this drill teaches) was scored as steering
+    into the skid: no reaction-time marks and no `steerTowardIntendedPath` marks. Now a move
+    toward the swing is wrong only when it leaves the wheel turned toward the swing; a wheel
+    still turned against the swing, or straight, is taking back a counter-steer. Zero is the
+    straight-ahead wheel, so on a curve, easing the curve's steering while the nose swings out of
+    the curve also counts as straightening (rare; a nose swinging into the curve is unaffected).
+  - **Scored on the model** (`tests/validation/overcorrectionDrill.test.ts`, scripted lane
+    changes of 80° and 95° of steering wheel over 2.3 s and 3 s, no pedal): each makes a rear
+    skid (peak body slip about 4°). Caught by pointing the front wheels along the car's path and
+    straightening as the slip goes: recovered, no second skid, completed, **100**. Counter-steered
+    1.5 to 2 times as much and held 0.4 to 0.8 s past the slide's peak: a skid the other way every
+    time (rear, or the front washing out at 1.5 times), the coach's overcorrection, a hit on the
+    cones, **60 to 77**. A gentle lane change (55° over 3 s) makes no skid and scores 98.5.
+- **Known limits, waiting on other PRs:**
+  - A run that hits the cones without skidding scores about 95 (only the outcome's 5 points are
+    lost; the skid checks give a run without a skid full marks, R30). Drill 3's
+    `failedTotalCap` (PR #124, R40) can cap it; **proposed:** cap a failed drill 7 run at 50
+    whatever its technique, once #124 merges.
+  - The finish line counts a car that crosses it sliding tail first (R29), and the snowbank
+    beside the lane catches a car that runs wide without ending the run (#133). PR #132 (drill 5)
+    adds a heading tolerance on line conditions and an any-wheel `leftRoad`; this drill should
+    take both once it merges.
+- **Alternatives:** drill 6's curve with a lift or brake cue (W18: a lift barely moves the tail,
+  and the braked response is not monotonic in the pedal); a sharper tire for a bigger lift-off
+  (no source, W18); a stopped car as the obstacle (format.test's sketch; R31's cones already close
+  the lane); scoring with W12's weights (the second skid would weigh 10 of 100 in the drill about
+  it); a drill-specific reaction rule instead of the shared change (it would leave
+  `steerTowardIntendedPath` scoring the same driver down, and drill 6 has the same case).
+- **Why:** the skid must come from physics (Product Rule 1, W18), and the score must reward what
+  Manitoba Public Insurance's skid control asks: "As the vehicle straightens out (assuming the
+  brakes haven't locked)" straighten the front wheels "to prevent a skid in the opposite
+  direction".
+- **Where:** `src/scenarios/drill7Overcorrection.ts` (`OVERCORRECTION_CALIBRATION`,
+  `OVERCORRECTION_WEIGHTS`), `src/scenarios/trainingArea.ts` (`TRAINING_STARTS.drill7`),
+  `src/scenarios/drills.ts` (`DRILL_SOURCES`), `src/coach/events.ts` (`classifyReaction`,
+  `ReactionContext.steer`), `src/coach/score.ts` (`steerTowardIntendedPath`); tests in
+  `src/scenarios/drill7Overcorrection.test.ts`, `src/coach/events.test.ts`,
+  `src/coach/score.test.ts`, `tests/validation/overcorrectionDrill.test.ts`,
+  `tests/e2e/app.spec.ts`.
+- **To reverse:** change the values in `OVERCORRECTION_CALIBRATION` and `TRAINING_STARTS.drill7`;
+  drop the `unwinding` test in `classifyReaction` and the wheel-side test in
+  `steerTowardIntendedPath` (the scripted correct driver then scores about 77).
+
 ### R45. Input sampled independently of the frame rate, smoothed in the worker per physics step
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #100

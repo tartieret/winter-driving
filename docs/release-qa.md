@@ -16,6 +16,17 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Drill 7, overcorrection (#43, R44).** With the keyboard, then a gamepad, run drill 7 a few
+  times: change lanes around the cones at 70 km/h, briskly enough that the rear slides, catch it,
+  and straighten the wheels as the car straightens; then hold the counter-steer on purpose. Check
+  that the first slide is catchable and feels like a slide (not a spin from nowhere), that holding
+  the counter-steer swings the tail the other way, that the cue shows at the painted line, and
+  that the finish line 100 m past the cones is visible. With the keyboard, check whether taps are
+  enough for a lane change at this speed (the keyboard's range is about half of full lock at
+  70 km/h, so a held key turns far more than a lane change needs). Why: the tests drive scripted
+  steering through the model; they cannot judge the feel, or whether a keyboard driver can do the
+  lane change without spinning.
+
 - **Input sampled independently of the frame rate (#100, R45).** On the reference laptop, in
   Chrome, Firefox and Safari, drive free drive on packed snow with the keyboard, then a gamepad,
   then mouse steering, at the high quality preset and again at the low one (or with Chrome's

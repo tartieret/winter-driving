@@ -233,6 +233,11 @@ export interface ReactionContext {
   /** The input held at onset. */
   inputAtOnset: Readonly<DriverInput>;
   changes: readonly InputChange[];
+  /**
+   * The steering at the reaction, normalised (+ left). When given, the default rule can tell
+   * taking back a counter-steer from steering into a rear skid (see `classifyReaction`).
+   */
+  steer?: number;
 }
 
 /** Decides whether a reaction is correct (a drill may give its own, spec 8.4). */
@@ -246,7 +251,12 @@ export type ReactionRule = (context: ReactionContext) => boolean;
  *
  * - throttle or brake pressed harder: wrong in either skid;
  * - rear-wheel skid: steering toward the nose's swing is wrong; steering against it (toward
- *   where the car is going) is right;
+ *   where the car is going) is right. Taking back a counter-steer is not steering into the skid:
+ *   a move toward the swing that leaves the wheel still turned against it, or straight (`steer`
+ *   on the far side of zero from the swing), is right (Manitoba Public Insurance, skid control:
+ *   as the vehicle straightens out, straighten the front wheels; owner-review R44). Zero is the
+ *   straight-ahead wheel, so on a curve a driver who eases the curve's own steering while the
+ *   nose swings out of the curve counts as straightening too;
  * - front-wheel skid: adding lock in the direction of the turn is wrong; unwinding is right.
  *
  * Easing off a pedal is always right.
@@ -258,7 +268,13 @@ export function classifyReaction(context: ReactionContext): boolean {
       continue;
     }
     // Steering toward the skid's direction: more rotation (rear) or more lock (front).
-    if (Math.sign(change.delta) === context.direction) return false;
+    if (Math.sign(change.delta) !== context.direction) continue;
+    // A rear skid's counter-steer being taken back, the wheel not turned toward the swing.
+    const unwinding =
+      context.type === 'rear' &&
+      context.steer !== undefined &&
+      context.direction * context.steer <= 0;
+    if (!unwinding) return false;
   }
   return true;
 }
@@ -586,6 +602,7 @@ export class CoachEventDetector {
       direction: a.direction,
       inputAtOnset: a.inputAtOnset,
       changes,
+      steer: now.steer,
     });
     const first = !a.reacted;
     a.reacted = true;
