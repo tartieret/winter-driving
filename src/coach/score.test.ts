@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { keyboardSteerRange } from '../input/mapping';
+import { INPUT_TUNING } from '../input/tuning';
 import type { DriverInput, VehicleState } from '../physics/types';
 import { degreesToRadians } from '../physics/units';
 import { createVehicleState } from '../physics/vehicle';
@@ -349,6 +351,70 @@ describe('skid technique checks', () => {
     expect(
       check(scoreRun(s, quiet, 'completed', { events: right }), 'noAddedLockInUndersteer')?.score,
     ).toBe(1);
+  });
+
+  it('lock added later in a front skid, after a correct first reaction, earns half (R42)', () => {
+    // Front skid to the left at 1 s, recovered at 3 s; the first reaction (1.2 s) lifts off.
+    const events: CoachEvent[] = [
+      onset(1, 0, 'front', 1),
+      reaction(1.2, 0, 1, true, [{ channel: 'throttle', delta: -0.3 }]),
+      recovery(3, 0, 1, 2),
+    ];
+    const s = drill(['noAddedLockInUndersteer']);
+    const score = (steer: (t: number) => number) =>
+      check(
+        scoreRun(
+          s,
+          synth(4, (t) => ({ steer: steer(t), throttle: t < 1.2 ? 0.3 : 0 })),
+          'completed',
+          {
+            events,
+          },
+        ),
+        'noAddedLockInUndersteer',
+      )?.score;
+    // Wheel held where it was: full marks.
+    expect(score(() => 0.1)).toBe(1);
+    // Still turning in within the reaction grace (0.7 s), then held: what was under way, not added.
+    expect(score((t) => 0.1 + 0.1 * Math.min(1, Math.max(0, (t - 1) / 0.5)))).toBe(1);
+    // A small correction toward the turn (under `addedLockSteer`, 0.05) later: not added lock.
+    expect(score((t) => (t < 2 ? 0.1 : 0.13))).toBe(1);
+    // More lock wound on 1 s into the skid: half credit.
+    expect(score((t) => (t < 2 ? 0.1 : 0.2))).toBe(0.5);
+    // After the skid recovered, steering into the curve is driving, not added lock.
+    expect(score((t) => (t < 3.1 ? 0.1 : 0.3))).toBe(1);
+    // Unwinding (away from the turn) is never added lock.
+    expect(score((t) => (t < 2 ? 0.1 : 0))).toBe(1);
+  });
+
+  it('a steering key held as the keyboard range widens with the car slowing adds no lock (R42)', () => {
+    // Front skid to the left at 1 s, recovered at 3.5 s; the first reaction (1.2 s) lifts off and
+    // the car slows from 75 to 55 km/h, so the keyboard range widens from about 0.48 to 0.67.
+    const events: CoachEvent[] = [
+      onset(1, 0, 'front', 1),
+      reaction(1.2, 0, 1, true, [{ channel: 'throttle', delta: -0.3 }]),
+      recovery(3.5, 0, 1, 2.5),
+    ];
+    const s = drill(['noAddedLockInUndersteer']);
+    const speed = (t: number) => (75 - 20 * Math.min(1, Math.max(0, (t - 1.2) / 2))) / 3.6;
+    const range = (t: number) => keyboardSteerRange(speed(t), INPUT_TUNING);
+    expect(range(3.5) - range(1)).toBeGreaterThan(0.15);
+    const score = (steer: (t: number) => number) =>
+      check(
+        scoreRun(
+          s,
+          synth(4, (t) => ({ steer: steer(t), throttle: t < 1.2 ? 0.3 : 0, speed: speed(t) })),
+          'completed',
+          { events },
+        ),
+        'noAddedLockInUndersteer',
+      )?.score;
+    // The left key held from before the skid: the steering follows the widening range.
+    expect(score(range)).toBe(1);
+    // The same widening with the wheel short of the keyboard range (a gamepad): added lock.
+    expect(score((t) => range(t) - 0.1)).toBe(0.5);
+    // The key held, then the wheel turned past the keyboard range (the gamepad took over): added.
+    expect(score((t) => (t < 2 ? range(t) : range(t) + 0.1))).toBe(0.5);
   });
 
   it('brake released in a rear skid: released earns 1, held or applied earns 0', () => {

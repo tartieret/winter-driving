@@ -21,6 +21,7 @@ import type { DrillTitleKey } from '../ui/strings';
 import { FEEL_THE_GRIP } from './drill1FeelTheGrip';
 import { absStopDrillSource } from './drill2AbsStop';
 import { hillStartDrillSource } from './drill4HillStart';
+import { understeerDrillSource } from './drill5Understeer';
 import { liftOffDrillSource } from './drill6LiftOff';
 import type { EndCondition, Scenario, ScoringHooks, StartState, StationRange } from './types';
 import { formatScenarioErrors, validateScenario } from './validate';
@@ -203,6 +204,7 @@ export const DRILL_SOURCES: readonly DrillSource[] = [
   FEEL_THE_GRIP,
   absStopDrillSource(),
   hillStartDrillSource(),
+  understeerDrillSource(),
   liftOffDrillSource(),
 ];
 

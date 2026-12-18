@@ -141,6 +141,39 @@ describe('ScenarioRunMonitor: end conditions', () => {
     expect(jump.check(stateAt(2, 51, -1.75))).toBeNull();
   });
 
+  it('crossedLine with a heading tolerance: not for a car sliding over tail first (R29)', () => {
+    const tolerance = Math.PI / 4;
+    const lineWith = (relativeHeading: number) => {
+      const m = monitorFor(
+        straightScenario([
+          {
+            kind: 'crossedLine',
+            marker: 'line',
+            outcome: 'completed',
+            headingTolerance: tolerance,
+          },
+        ]),
+      );
+      expect(m.check(stateAt(1, 49.99, -1.75, 10, relativeHeading))).toBeNull();
+      const end = m.check(stateAt(2, 50.01, -1.75, 10, relativeHeading));
+      return { end, events: m.takeEvents().map((e) => e.kind) };
+    };
+    // Heading along the road, or turned by less than the tolerance either way: the line counts.
+    expect(lineWith(0).end).toBe('crossedLine');
+    expect(lineWith(0.7).end).toBe('crossedLine');
+    expect(lineWith(-0.7).end).toBe('crossedLine');
+    // Sideways or tail first (headings past ±π wrap): still a crossing, not the end condition.
+    for (const heading of [0.9, -Math.PI / 2, Math.PI, 3 * Math.PI]) {
+      expect(lineWith(heading)).toEqual({ end: null, events: ['markerCrossed'] });
+    }
+    // Without a tolerance, any heading counts (as before).
+    const any = monitorFor(
+      straightScenario([{ kind: 'crossedLine', marker: 'line', outcome: 'completed' }]),
+    );
+    expect(any.check(stateAt(1, 49.99, -1.75, 10, Math.PI))).toBeNull();
+    expect(any.check(stateAt(2, 50.01, -1.75, 10, Math.PI))).toBe('crossedLine');
+  });
+
   it('crossedLine: counts a crossing during the first step from the placed start state', () => {
     const scenario = straightScenario([
       { kind: 'crossedLine', marker: 'line', outcome: 'completed' },
@@ -222,6 +255,39 @@ describe('ScenarioRunMonitor: end conditions', () => {
       if (m.check(stateAt(k, 50, -half - halfTrack - 0.05)) === 'leftRoad') ended = k;
     }
     expect(ended).toBe(21);
+  });
+
+  it("leftRoad with wheels 'any' and an edge margin: one wheel that far past the edge (R42)", () => {
+    const condition: EndCondition = {
+      kind: 'leftRoad',
+      outcome: 'failed',
+      wheels: 'any',
+      edgeMargin: 0.4,
+    };
+    const half = 3.5;
+    const halfTrack = SEDAN.trackFront / 2;
+    // The car's centre of gravity on the paving, its right wheels past the edge by less than the
+    // margin, then by more: the run ends at once (the centre of gravity is still on the paving).
+    const m = monitorFor(straightScenario([condition]));
+    expect(m.check(stateAt(1, 50, -half + halfTrack - 0.35))).toBeNull();
+    expect(m.check(stateAt(2, 50, -half + halfTrack - 0.45))).toBe('leftRoad');
+    // On the left side and past the road's end alike.
+    const left = monitorFor(straightScenario([condition]));
+    expect(left.check(stateAt(1, 50, half - halfTrack + 0.45))).toBe('leftRoad');
+    const a = SEDAN.wheelbase * (1 - SEDAN.frontLoadShare);
+    const end = monitorFor(straightScenario([condition]));
+    expect(end.check(stateAt(1, 100 - a + 0.35, 0))).toBeNull();
+    expect(end.check(stateAt(2, 100 - a + 0.45, 0))).toBe('leftRoad');
+    // Without the options the same car is on the road: the rule is unchanged for older data.
+    const all = monitorFor(straightScenario([{ kind: 'leftRoad', outcome: 'failed' }]));
+    expect(all.check(stateAt(1, 50, -half + halfTrack - 0.45))).toBeNull();
+    // Every wheel past the edge but within the margin is still on the road with wheels 'all'.
+    const wide = monitorFor(
+      straightScenario([{ kind: 'leftRoad', outcome: 'failed', edgeMargin: 0.4 }]),
+    );
+    for (let k = 1; k <= 21; k++) {
+      expect(wide.check(stateAt(k, 50, -half - halfTrack - 0.35))).toBeNull();
+    }
   });
 
   it('leftRoad: follows a car that slides across from one leg of a hairpin to the other', () => {
