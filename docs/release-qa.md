@@ -16,6 +16,22 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Trees: BC conifers in winter, near and far (issue #108, R55, PR #157).** On the reference
+  laptop of R50 with `/?perf` at medium, free drive on the mountain highway: check the readout
+  still shows at least 59 fps and under 12 ms main-thread time per frame at the start, in the
+  forest past the bridge and in the shaded curve, and the same at high on a stronger GPU. Then
+  look, at medium and high: from the driver's seat, trees at 30 to 200 m read as spruce, fir and
+  pine with snow on the branches, not as cones; no tree pops, flickers or changes shape where it
+  passes from the full model to the flat far version (about 80 m at medium, 160 m at high: drive
+  past a stand and watch it); the needles' edges do not crawl or shimmer while driving; trees in
+  the shaded curve look darker and bluer like the ground there; at low, the far versions alone
+  still look like trees. Far stands near the vanishing point show no pale or white specks, and
+  the snow on far trees fades out gradually rather than at one distance (on a real GPU with
+  MSAA, at 1280x800 and 1920x1080). Right after a first load, the trees may appear a moment after the road:
+  check it is not noticeable once a drive starts. Why: the tests check the models, textures,
+  placement and the gathering of near trees, not how the forest looks or what it costs on a real
+  GPU (the software renderer used in the tests draws the alpha-tested cards slower than a GPU).
+
 - **A failed run scores at most 60, in every drill (R51, the failed-run cap PR).** Run each of
   drills 2 to 7 once to a failure (drive into the obstacle, off the road, or let the time run out)
   and once to completion. Check that every failed run shows 60 or less, that the results screen

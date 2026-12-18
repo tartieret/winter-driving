@@ -36,6 +36,11 @@ export interface QualityPreset {
    * so the trees drawn at low are a subset of those at medium.
    */
   treeDensity: number;
+  /**
+   * Distance up to which the conifers are drawn in full, with trunk and branch cards, m
+   * (./trees.ts); beyond it they are flat impostors turned toward the camera. 0: impostors only.
+   */
+  treeDetailDistance: number;
   /** Softness of the shadow edges: the shadow filter's radius, shadow map texels. */
   shadowSoftness: number;
   /**
@@ -67,6 +72,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     carDetail: 'low',
     carSnow: false,
     treeDensity: 0.4,
+    treeDetailDistance: 0,
     shadowSoftness: 1,
     physicalMaterials: false,
     environmentLighting: false,
@@ -84,6 +90,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     carDetail: 'full',
     carSnow: false,
     treeDensity: 1,
+    treeDetailDistance: 80,
     shadowSoftness: 2,
     physicalMaterials: true,
     environmentLighting: true,
@@ -101,6 +108,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     carDetail: 'full',
     carSnow: true,
     treeDensity: 1,
+    treeDetailDistance: 160,
     shadowSoftness: 3,
     physicalMaterials: true,
     environmentLighting: true,
@@ -138,6 +146,7 @@ export interface RenderSettings {
   carDetail: 'low' | 'full';
   carSnow: boolean;
   treeDensity: number;
+  treeDetailDistance: number;
   shadowSoftness: number;
   physicalMaterials: boolean;
   environmentLighting: boolean;
@@ -172,6 +181,7 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     carDetail: preset.carDetail,
     carSnow: preset.carSnow,
     treeDensity: preset.treeDensity,
+    treeDetailDistance: preset.treeDetailDistance,
     shadowSoftness: preset.shadowSoftness,
     physicalMaterials: preset.physicalMaterials,
     environmentLighting: preset.environmentLighting,

@@ -343,6 +343,8 @@ review (`docs/owner-review.md`, R52 for the light, sky and ground, R53 for the c
   on every run (the generators are deterministic for a seed, so tests can check them), and every
   object type gets its own look from its own module. The cost moves to the main thread at load:
   kept under about 150 ms at the medium preset.
+- **Trees (R55):** the trees' textures are painted in a worker, from the same deterministic
+  generators, so they add nothing to the main thread's load time.
 - **Where:** `src/render/materials/` (generators, including `noise.ts` and `proceduralMaps.ts`, and
   one material module per object type), `src/render/sky.ts`.
 - **To reverse:** add image files under `public/` with their licence and load them in the same

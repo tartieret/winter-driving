@@ -5,15 +5,24 @@
  * Placement (`treePlacements`, pure and deterministic for a seed): trees stand on the terrain
  * mesh's own triangles (so on the ground exactly), from `TREE_CLEARANCE` beyond every road's paved
  * edge (any road, so the legs of a switchback stay clear too) out to the terrain's extent, thicker
- * further out and in seeded clusters, and never in the open creek under a bridge.
+ * further out and in seeded clusters, and never in the open creek under a bridge. Each tree's
+ * species comes from seeded stands (`treeSpecies`): spruce, subalpine fir and lodgepole pine.
  *
- * Drawing (`createTrees`): one small geometry (a trunk and three branch layers whose upper faces
- * carry snow, as per-vertex colours), instanced in square cells of `TREE_CELL` m so Three.js skips
- * the cells out of view. Each tree gets its own height, width, turn and tint. Trees cast no
- * shadow: the sun's shadow covers only the few metres around the car (src/render/scene.ts), which
- * trees never reach. Materials: ./materials/tree.ts. `setDensity` draws an even share of them (the
- * quality preset's `treeDensity`): each cell's trees are ordered by a fixed rank, and only the
- * first instances are drawn, so a lower density is a subset and nothing is rebuilt.
+ * Drawing (`createTrees`), in two levels of detail that cross-fade by distance
+ * (./materials/tree.ts):
+ *
+ * - Near trees, within the preset's `treeDetailDistance`: each species' model of a trunk and
+ *   branch cards (./treeSpecies.ts), one instanced mesh per species. `update(camera)` refills
+ *   them with the trees around the camera (looked up in cells of `TREE_CELL` m) whenever the
+ *   camera has moved a little; the shader fades each tree by its own distance every frame.
+ * - Far trees: one impostor quad per tree, turned toward the camera, all in one instanced mesh.
+ *
+ * So the trees cost a handful of draw calls whatever their number. Each tree gets its own height,
+ * width, turn, lean, tint and snow load; in a shaded corner (spec 6.2, ./shade.ts) it is darker and
+ * bluer, as the ground is. Trees cast no shadow: the sun's shadow covers only the few metres around
+ * the car (src/render/scene.ts), which trees never reach. `setDensity` draws an even share of them
+ * (the quality preset's `treeDensity`): trees are ordered by a fixed rank, and only the first are
+ * drawn, so a lower density is a subset and nothing is rebuilt.
  */
 
 import {
@@ -21,10 +30,12 @@ import {
   BufferGeometry,
   Color,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Quaternion,
   Vector3,
+  type Camera,
 } from 'three';
 import {
   buildRoadGeometry,
@@ -34,20 +45,23 @@ import {
 } from '../scenarios/geometry';
 import { BRIDGE_RAMP, valueNoise, type TerrainMesh } from '../scenarios/terrain';
 import type { Scenario } from '../scenarios/types';
-import { TREE_COLOURS, treeMaterials } from './materials/tree';
+import { keepCanvasOpaque, treeAssets, treeMaterials } from './materials/tree';
+import { IMPOSTOR_OUTLINE } from './materials/treeTextures';
 import { disposeTiered, useTieredMaterial } from './materials/tier';
+import { SHADE_COLOUR, shadeAmount } from './shade';
+import { TREE_SPECIES, type TreeModel, type TreeSpeciesId } from './treeSpecies';
 
 /** Closest a tree stands to any road's paved edge, m. */
 export const TREE_CLEARANCE = 10;
 /** Mean ground area per tree where the forest is at its thickest, m². */
 export const TREE_AREA = 55;
-/** Side of the square cells the trees are drawn in, m. */
-export const TREE_CELL = 200;
+/** Side of the square cells the near trees are looked up in, m. */
+export const TREE_CELL = 32;
 /** Tree heights, m. */
 export const TREE_HEIGHT = { min: 7, max: 17 } as const;
 
 /** Values per tree in `treePlacements`' output. */
-export const TREE_STRIDE = 6;
+export const TREE_STRIDE = 8;
 
 /** A uniform number in [0, 1) from integers (seeded hash through the terrain's value noise). */
 function random(seed: number, a: number, b: number): number {
@@ -110,7 +124,8 @@ function clearOfRoads(grid: RoadGrid, x: number, z: number, clearance: number): 
 
 /**
  * Where the trees stand: `TREE_STRIDE` values per tree (x, y, z of its foot, m; height, m; turn
- * about +Y, rad; tint, 0..1). Pure: the same terrain, roads and seed give the same trees.
+ * about +Y, rad; tint, 0..1; the station, m, and the index of the road the ground beside it
+ * belongs to, for the shaded corners). Pure: the same terrain, roads and seed give the same trees.
  */
 export function treePlacements(
   scenario: Readonly<Pick<Scenario, 'terrain'>>,
@@ -180,158 +195,98 @@ export function treePlacements(
         TREE_HEIGHT.min + (TREE_HEIGHT.max - TREE_HEIGHT.min) * size * size,
         2 * Math.PI * random(seed + 2, t, k),
         random(seed + 3, t, k),
+        station,
+        terrain.roadIndices[a] as number,
       );
     }
   }
   return new Float32Array(out);
 }
 
-/** Width of a tree over its height, before the per-tree variation. */
-const TREE_WIDTH_RATIO = 0.5;
+/** Share of each species in the forest (spruce, fir, pine), before the stands' noise. */
+const SPECIES_SHARE = [0.5, 0.3, 0.2] as const;
+/**
+ * Width of a tree over its species' usual width: range of the per-tree variation. Wide on the
+ * whole: roadside conifers grow in the open, with fuller crowns than the narrow spires inside a
+ * stand, and the forest should read as full as a wall of cones from the road.
+ */
+export const WIDTH_VARIATION = [0.98, 1.52] as const;
+/** Largest lean of a trunk from the vertical, rad. */
+const MAX_LEAN = 0.05;
+/** How far a tree's foot sinks below the ground, in tree heights (the trunk starts below it). */
+const SINK = 0.01;
+/** Snow load per tree: range of the factor on the textures' snow. */
+const SNOW_LOAD = [0.75, 1.1] as const;
+/** Margin beyond the detail distance within which `update` gathers near trees, m. */
+const GATHER_MARGIN = 16;
+/** Camera travel after which `update` gathers the near trees again, m. */
+const GATHER_STEP = 2;
 
-/** Branch layers of the unit tree (height 1): foot and tip heights, foot radius. */
-const LAYERS = [
-  { foot: 0.14, tip: 0.56, radius: 0.36 },
-  { foot: 0.36, tip: 0.78, radius: 0.27 },
-  { foot: 0.58, tip: 1.0, radius: 0.18 },
-] as const;
-/** Segments around a branch layer. */
-const LAYER_SEGMENTS = 7;
-/** Trunk radius of the unit tree, and how far its foot sinks below the ground (unit heights). */
-const TRUNK = { radius: 0.025, sink: 0.04 } as const;
-
-/** Linear RGB of an sRGB hex colour. */
-function linear(hex: number): [number, number, number] {
-  const c = new Color(hex);
-  return [c.r, c.g, c.b];
+/**
+ * The species of a tree at (x, z): seeded stands about 120 m across, each favouring one species,
+ * with single trees of the others mixed in. `pick` is a uniform number in [0, 1).
+ */
+export function treeSpecies(seed: number, x: number, z: number, pick: number): TreeSpeciesId {
+  // The stand's lean toward each species, from three noise fields.
+  const weights = TREE_SPECIES.map((_, i) =>
+    Math.max(
+      0.05,
+      (SPECIES_SHARE[i] as number) * (1 + 1.6 * valueNoise(seed + 17 * (i + 1), x, z, 120)),
+    ),
+  );
+  const total = weights.reduce((a, b) => a + b, 0);
+  let acc = 0;
+  for (let i = 0; i < weights.length; i++) {
+    acc += (weights[i] as number) / total;
+    if (pick < acc) return TREE_SPECIES[i] as TreeSpeciesId;
+  }
+  return TREE_SPECIES[TREE_SPECIES.length - 1] as TreeSpeciesId;
 }
 
-/**
- * The shape of a branch layer: its shoulder ring sits `SHOULDER.drop` of the layer's height below
- * the tip, at `SHOULDER.radius` of the foot radius, so the upper face is shallow (snow lies on it)
- * and the skirt below it steep (the needles show).
- */
-const SHOULDER = { drop: 0.45, radius: 0.75 } as const;
-/**
- * Snow cover of a facet from the up component of its normal (with the tree at its usual width):
- * none on facets steeper than `steep`, full on facets flatter than `flat`.
- */
-const SNOW_BY_SLOPE = { steep: 0.17, flat: 0.32 } as const;
-
-/**
- * The unit conifer: height 1 from its foot at the origin, a short trunk and `LAYERS` of branches,
- * each a cone with a shallow upper face and a steep, drooping, ragged skirt, closed underneath.
- * Each facet's snow comes from how flat it is (its normal at the tree's usual width), so snow lies
- * on the upper faces and the dark green needles show on the skirts. Non-indexed, with per-vertex
- * colours (linear RGB).
- */
-export function coniferGeometry(seed = 3): BufferGeometry {
-  const positions: number[] = [];
-  const colours: number[] = [];
-  const snow = linear(TREE_COLOURS.snow);
-  const needles = linear(TREE_COLOURS.needles);
-  const shade = linear(TREE_COLOURS.shadow);
-  const trunk = linear(TREE_COLOURS.trunk);
-  const mix = (a: number[], b: number[], t: number): number[] =>
-    a.map((x, i) => x + ((b[i] as number) - x) * t);
-  const tri = (p: number[][], c: number[][]): void => {
-    for (let i = 0; i < 3; i++) {
-      positions.push(...(p[i] as number[]));
-      colours.push(...(c[i] as number[]));
-    }
-  };
-  /** Up component of a facet's normal once the tree is scaled to its usual width. */
-  const upness = (p: number[][]): number => {
-    const [a, b, c] = p.map((q) => [
-      (q[0] as number) * TREE_WIDTH_RATIO,
-      q[1] as number,
-      (q[2] as number) * TREE_WIDTH_RATIO,
-    ]) as [number[], number[], number[]];
-    const u = [0, 1, 2].map((i) => (b[i] as number) - (a[i] as number));
-    const v = [0, 1, 2].map((i) => (c[i] as number) - (a[i] as number));
-    const n = [
-      (u[1] as number) * (v[2] as number) - (u[2] as number) * (v[1] as number),
-      (u[2] as number) * (v[0] as number) - (u[0] as number) * (v[2] as number),
-      (u[0] as number) * (v[1] as number) - (u[1] as number) * (v[0] as number),
-    ];
-    return Math.abs(n[1] as number) / Math.hypot(...(n as [number, number, number]));
-  };
-  /** A branch facet coloured by its slope; `edge` thins the snow toward the rim corners. */
-  const branch = (p: number[][], edge: number[], salt: number): void => {
-    const t = Math.min(
-      Math.max((upness(p) - SNOW_BY_SLOPE.steep) / (SNOW_BY_SLOPE.flat - SNOW_BY_SLOPE.steep), 0),
-      1,
-    );
-    const cover = Math.min(
-      Math.max(t * t * (3 - 2 * t) + 0.25 * (random(seed, salt, 9) - 0.5), 0),
-      1,
-    );
-    tri(
-      p,
-      edge.map((e) => mix(needles, snow, cover * e)),
-    );
-  };
-  // Trunk: an open prism from below the ground to the first layer.
-  const n = 5;
-  for (let i = 0; i < n; i++) {
-    const a0 = (2 * Math.PI * i) / n;
-    const a1 = (2 * Math.PI * (i + 1)) / n;
-    const p = (a: number, y: number): number[] => [
-      TRUNK.radius * Math.cos(a),
-      y,
-      -TRUNK.radius * Math.sin(a),
-    ];
-    const lo = -TRUNK.sink;
-    const hi = (LAYERS[0].foot as number) + 0.05;
-    tri([p(a0, lo), p(a1, lo), p(a1, hi)], [trunk, trunk, trunk]);
-    tri([p(a0, lo), p(a1, hi), p(a0, hi)], [trunk, trunk, trunk]);
-  }
-  LAYERS.forEach((layer, li) => {
-    const h = layer.tip - layer.foot;
-    const tip = [0, layer.tip, 0];
-    const ring = (y: number, r: number, jitter: number, droop: number, salt: number): number[][] =>
-      Array.from({ length: LAYER_SEGMENTS }, (_, i) => {
-        const a = (2 * Math.PI * (i + 0.5 * (li % 2))) / LAYER_SEGMENTS;
-        const rr = r * (1 + jitter * valueNoise(seed + salt, li * 31 + i, 7, 1));
-        return [
-          rr * Math.cos(a),
-          y - droop * (0.5 + 0.5 * valueNoise(seed + salt, i, li, 1)),
-          -rr * Math.sin(a),
-        ];
-      });
-    const shoulder = ring(
-      layer.tip - SHOULDER.drop * h,
-      layer.radius * SHOULDER.radius,
-      0.1,
-      0.02,
-      11,
-    );
-    const rim = ring(layer.foot, layer.radius, 0.22, 0.05, 17);
-    const under = [0, layer.foot + 0.12 * h, 0];
-    for (let i = 0; i < LAYER_SEGMENTS; i++) {
-      const j = (i + 1) % LAYER_SEGMENTS;
-      const m0 = shoulder[i] as number[];
-      const m1 = shoulder[j] as number[];
-      const r0 = rim[i] as number[];
-      const r1 = rim[j] as number[];
-      // Some rim corners keep a fleck of snow on the branch tips, most stay dark.
-      const fleck = (k: number): number => 0.35 * random(seed, li * 13 + k, 5) ** 2;
-      const salt = li * LAYER_SEGMENTS + i;
-      branch([tip, m0, m1], [1, 1, 1], 3 * salt);
-      branch([m0, r0, r1], [1, fleck(i), fleck(j)], 3 * salt + 1);
-      branch([m0, r1, m1], [1, fleck(j), 1], 3 * salt + 2);
-      // Underside, closing the layer.
-      tri([under, r1, r0], [shade, shade, shade]);
-    }
-  });
+/** A species model as a Three.js geometry (indexed, with the card attributes). */
+export function treeGeometry(model: Readonly<TreeModel>): BufferGeometry {
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(colours), 3));
-  g.computeVertexNormals();
+  g.setAttribute('position', new BufferAttribute(model.positions, 3));
+  g.setAttribute('normal', new BufferAttribute(model.normals, 3));
+  g.setAttribute('uv', new BufferAttribute(model.uvs, 2));
+  g.setAttribute('color', new BufferAttribute(model.colours, 3));
+  g.setAttribute('aSnowFace', new BufferAttribute(model.snowFaces, 1));
+  g.setIndex(new BufferAttribute(model.indices, 1));
   return g;
 }
 
-/** The trees of a scenario as instanced meshes in cells (an empty group when there are none). */
+/**
+ * The impostor: a quad from x = -0.25 to 0.25 and y = 0 to 1 cut to the impostor's outline (its
+ * corners cut off above the shoulder, as the trees narrow), uv with v down from the top.
+ */
+function impostorGeometry(): BufferGeometry {
+  const { base, shoulder, top } = IMPOSTOR_OUTLINE;
+  const points = [
+    [-base, 0],
+    [base, 0],
+    [base, shoulder],
+    [top, 1],
+    [-top, 1],
+    [-base, shoulder],
+  ] as const;
+  const g = new BufferGeometry();
+  g.setAttribute(
+    'position',
+    new BufferAttribute(new Float32Array(points.flatMap(([x, y]) => [x, y, 0])), 3),
+  );
+  g.setAttribute(
+    'normal',
+    new BufferAttribute(new Float32Array(points.flatMap(() => [0, 0, 1])), 3),
+  );
+  g.setAttribute(
+    'uv',
+    new BufferAttribute(new Float32Array(points.flatMap(([x, y]) => [(x + 0.25) / 0.5, 1 - y])), 2),
+  );
+  g.setIndex([0, 1, 2, 0, 2, 5, 5, 2, 3, 5, 3, 4]);
+  return g;
+}
+
+/** The trees of a scenario, near and far (an empty group when there are none). */
 export function createTrees(
   scenario: Readonly<Scenario>,
   geometries: readonly RoadGeometry[],
@@ -341,78 +296,228 @@ export function createTrees(
   group.name = 'trees';
   const placements = treePlacements(scenario, geometries, terrain);
   const count = placements.length / TREE_STRIDE;
-  const geometry = coniferGeometry();
-  const material = treeMaterials();
-  const cells = new Map<string, number[]>();
-  for (let i = 0; i < count; i++) {
-    const x = placements[TREE_STRIDE * i] as number;
-    const z = placements[TREE_STRIDE * i + 2] as number;
-    const key = `${Math.floor(x / TREE_CELL)},${Math.floor(z / TREE_CELL)}`;
-    let list = cells.get(key);
-    if (!list) cells.set(key, (list = []));
-    list.push(i);
-  }
-  const meshes: { mesh: InstancedMesh; ranks: number[] }[] = [];
+  const seed = scenario.terrain.seed;
+  const { models } = treeAssets();
+  const materials = treeMaterials();
+
+  // Every tree's matrix (near model), impostor matrix, colour, snow load and species, ordered by
+  // rank so that the first `n` are an even share of the forest.
+  const order = Array.from({ length: count }, (_, i) => i).sort(
+    (a, b) => treeRank(a) - treeRank(b),
+  );
+  const ranks = new Float32Array(count);
+  const matrices = new Float32Array(16 * count);
+  const colours = new Float32Array(3 * count);
+  const snow = new Float32Array(count);
+  const species = new Uint8Array(count);
+  const feet = new Float32Array(2 * count);
+  const impostorMatrices = new Float32Array(16 * count);
+  const impostorData = new Float32Array(2 * count);
   const matrix = new Matrix4();
   const position = new Vector3();
   const rotation = new Quaternion();
+  const lean = new Quaternion();
   const scale = new Vector3();
   const up = new Vector3(0, 1, 0);
+  const axis = new Vector3();
   const tint = new Color();
-  let cell = 0;
-  for (const list of cells.values()) {
-    list.sort((a, b) => treeRank(a) - treeRank(b));
-    const mesh = new InstancedMesh(geometry, material.pbr, list.length);
-    meshes.push({ mesh, ranks: list.map(treeRank) });
-    useTieredMaterial(mesh, material);
-    mesh.name = `trees-${cell++}`;
-    list.forEach((tree, k) => {
-      const o = TREE_STRIDE * tree;
-      const height = placements[o + 3] as number;
-      const shape = placements[o + 5] as number;
-      // Taper: from slim to broad, apart from the tint (a second draw from the same number), and
-      // a little slimmer for the tallest trees.
-      const taper = (shape * 7.31) % 1;
-      const tall = (height - TREE_HEIGHT.min) / (TREE_HEIGHT.max - TREE_HEIGHT.min);
-      const width = height * TREE_WIDTH_RATIO * (0.72 + 0.5 * taper) * (1.08 - 0.16 * tall);
-      position.set(
-        placements[o] as number,
-        placements[o + 1] as number,
-        placements[o + 2] as number,
-      );
-      rotation.setFromAxisAngle(up, placements[o + 4] as number);
-      scale.set(width, height, width);
-      mesh.setMatrixAt(k, matrix.compose(position, rotation, scale));
-      // A slight per-tree tint: some greener, some greyer.
-      tint.setRGB(0.86 + 0.14 * shape, 0.9 + 0.1 * (1 - shape), 0.88 + 0.12 * shape);
-      mesh.setColorAt(k, tint);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+  const shaded = scenario.scenery.shaded;
+  const perSpecies = TREE_SPECIES.map(() => 0);
+  order.forEach((tree, k) => {
+    const o = TREE_STRIDE * tree;
+    const x = placements[o] as number;
+    const z = placements[o + 2] as number;
+    const height = placements[o + 3] as number;
+    const turn = placements[o + 4] as number;
+    const shape = placements[o + 5] as number;
+    const kind = treeSpecies(seed, x, z, (shape * 13.37) % 1);
+    const s = TREE_SPECIES.indexOf(kind);
+    perSpecies[s] = (perSpecies[s] as number) + 1;
+    ranks[k] = treeRank(tree);
+    species[k] = s;
+    feet[2 * k] = x;
+    feet[2 * k + 1] = z;
+    const width =
+      height *
+      (WIDTH_VARIATION[0] + (WIDTH_VARIATION[1] - WIDTH_VARIATION[0]) * ((shape * 7.31) % 1));
+    position.set(x, (placements[o + 1] as number) - SINK * height, z);
+    rotation.setFromAxisAngle(up, turn);
+    const leanAngle = MAX_LEAN * ((shape * 3.17) % 1);
+    axis.set(Math.cos(turn * 2.3), 0, Math.sin(turn * 2.3));
+    rotation.premultiply(lean.setFromAxisAngle(axis, leanAngle));
+    scale.set(width, height, width);
+    matrix.compose(position, rotation, scale).toArray(matrices, 16 * k);
+    matrix.compose(position, rotation.identity(), scale).toArray(impostorMatrices, 16 * k);
+    // A slight tint per tree (some greener, some greyer), darker and bluer in a shaded corner.
+    const road = geometries[placements[o + 7] as number]?.road.id ?? '';
+    const shade = shadeAmount(shaded, road, placements[o + 6] as number);
+    tint.setRGB(
+      (0.88 + 0.12 * shape) * (1 + (SHADE_COLOUR[0] - 1) * shade),
+      (0.92 + 0.08 * (1 - shape)) * (1 + (SHADE_COLOUR[1] - 1) * shade),
+      (0.9 + 0.1 * shape) * (1 + (SHADE_COLOUR[2] - 1) * shade),
+    );
+    tint.toArray(colours, 3 * k);
+    snow[k] = SNOW_LOAD[0] + (SNOW_LOAD[1] - SNOW_LOAD[0]) * ((shape * 5.71) % 1);
+    impostorData[2 * k] = s;
+    impostorData[2 * k + 1] = snow[k] as number;
+  });
+
+  // Far trees: one quad each, in one mesh.
+  const quad = impostorGeometry();
+  const impostors = new InstancedMesh(quad, materials.impostor.pbr, Math.max(count, 1));
+  impostors.name = 'tree-impostors';
+  useTieredMaterial(impostors, materials.impostor);
+  impostors.instanceMatrix.array.set(impostorMatrices);
+  impostors.instanceColor = new InstancedBufferAttribute(colours.slice(), 3);
+  quad.setAttribute('aTree', new InstancedBufferAttribute(impostorData, 2));
+  impostors.count = count;
+  impostors.frustumCulled = false;
+  impostors.visible = count > 0;
+  group.add(impostors);
+
+  // Near trees: one mesh per species, refilled by `update`.
+  const near = TREE_SPECIES.map((kind, s) => {
+    const geometry = treeGeometry(models[kind]);
+    const capacity = Math.max(perSpecies[s] as number, 1);
+    const mesh = new InstancedMesh(geometry, materials.near.pbr, capacity);
+    mesh.name = `trees-${kind}`;
+    useTieredMaterial(mesh, materials.near);
+    const colour = new InstancedBufferAttribute(new Float32Array(3 * capacity), 3);
+    mesh.instanceColor = colour;
+    const load = new InstancedBufferAttribute(new Float32Array(capacity), 1);
+    geometry.setAttribute('aTreeSnow', load);
+    // Visible (to be compiled with the scene) even when empty; `setDetailDistance(0)` hides them.
+    mesh.count = 0;
+    mesh.frustumCulled = false;
     group.add(mesh);
+    const uploads = [uploaded(mesh.instanceMatrix), uploaded(colour), uploaded(load)];
+    return { mesh, geometry, colour, load, uploads };
+  });
+  for (const object of group.children) {
+    object.castShadow = false;
+    object.receiveShadow = false;
+    keepCanvasOpaque(object);
   }
+
+  // The near trees' lookup: tree indices (in rank order) per cell.
+  const cells = new Map<number, number[]>();
+  for (let k = 0; k < count; k++) {
+    const key = cellKey(
+      Math.floor((feet[2 * k] as number) / TREE_CELL),
+      Math.floor((feet[2 * k + 1] as number) / TREE_CELL),
+    );
+    let list = cells.get(key);
+    if (!list) cells.set(key, (list = []));
+    list.push(k);
+  }
+
+  let drawn = count;
+  let density = 1;
+  let detail = 0;
+  const last = { x: Number.NaN, z: Number.NaN };
+  // Reused by every gather, so that a gather allocates nothing.
+  const counts = near.map(() => 0);
+  const gather = (x: number, z: number): void => {
+    last.x = x;
+    last.z = z;
+    const reach = detail + GATHER_MARGIN;
+    counts.fill(0);
+    if (detail > 0) {
+      const i0 = Math.floor((x - reach) / TREE_CELL);
+      const i1 = Math.floor((x + reach) / TREE_CELL);
+      const j0 = Math.floor((z - reach) / TREE_CELL);
+      const j1 = Math.floor((z + reach) / TREE_CELL);
+      for (let i = i0; i <= i1; i++)
+        for (let j = j0; j <= j1; j++) {
+          const list = cells.get(cellKey(i, j));
+          if (!list) continue;
+          for (let l = 0; l < list.length; l++) {
+            const k = list[l] as number;
+            if (k >= drawn) continue;
+            const dx = (feet[2 * k] as number) - x;
+            const dz = (feet[2 * k + 1] as number) - z;
+            if (dx * dx + dz * dz > reach * reach) continue;
+            const s = species[k] as number;
+            const target = near[s] as (typeof near)[number];
+            const n = counts[s] as number;
+            // Copied value by value: a typed-array view per tree would allocate.
+            const matrixOut = target.mesh.instanceMatrix.array as Float32Array;
+            for (let e = 0; e < 16; e++) matrixOut[16 * n + e] = matrices[16 * k + e] as number;
+            const colourOut = target.colour.array as Float32Array;
+            for (let e = 0; e < 3; e++) colourOut[3 * n + e] = colours[3 * k + e] as number;
+            (target.load.array as Float32Array)[n] = snow[k] as number;
+            counts[s] = n + 1;
+          }
+        }
+    }
+    for (let s = 0; s < near.length; s++) {
+      const { mesh, uploads } = near[s] as (typeof near)[number];
+      const n = counts[s] as number;
+      mesh.count = n;
+      mesh.visible = detail > 0;
+      if (n === 0) continue;
+      for (let u = 0; u < uploads.length; u++) markRange(uploads[u] as Uploaded, n);
+    }
+  };
+
   return {
     group,
     count,
-    setDensity(density: number): number {
-      let drawn = 0;
-      for (const { mesh, ranks } of meshes) {
-        let n = 0;
-        while (n < ranks.length && (ranks[n] as number) < density) n++;
-        mesh.count = n;
-        mesh.visible = n > 0;
-        drawn += n;
-      }
-      return drawn;
+    setDensity(share: number): number {
+      density = share;
+      // Trees are in rank order: those with a rank below the share are the first ones.
+      let n = 0;
+      while (n < count && (ranks[n] as number) < density) n++;
+      drawn = n;
+      impostors.count = n;
+      impostors.visible = n > 0;
+      last.x = Number.NaN;
+      return n;
+    },
+    setDetailDistance(distance: number): void {
+      detail = Math.max(distance, 0);
+      materials.lod.value.x = detail;
+      last.x = Number.NaN;
+    },
+    update(camera: Camera): void {
+      // The cameras stand at the scene's top level (./cameras.ts), so their position is in the
+      // world frame: no need to update the matrices the renderer updates anyway.
+      const { x, z } = camera.position;
+      const moved = Math.hypot(x - last.x, z - last.z);
+      if (moved < GATHER_STEP) return;
+      gather(x, z);
+    },
+    nearCount(): number {
+      return near.reduce((sum, { mesh }) => sum + mesh.count, 0);
     },
     dispose() {
-      geometry.dispose();
-      disposeTiered(material);
+      quad.dispose();
+      for (const { geometry } of near) geometry.dispose();
+      disposeTiered(materials.near, materials.impostor);
     },
   };
+}
+
+/** An instance attribute and the one update range it is uploaded by, kept to be reused. */
+interface Uploaded {
+  attribute: InstancedBufferAttribute;
+  range: { start: number; count: number };
+}
+
+function uploaded(attribute: InstancedBufferAttribute): Uploaded {
+  return { attribute, range: { start: 0, count: 0 } };
+}
+
+/**
+ * Marks the first `n` items of an instance attribute for upload. The renderer empties
+ * `updateRanges` once it has uploaded them; the same range object goes back in each time, so a
+ * gather allocates nothing.
+ */
+function markRange({ attribute, range }: Uploaded, n: number): void {
+  range.count = n * attribute.itemSize;
+  attribute.updateRanges.length = 0;
+  attribute.updateRanges.push(range);
+  attribute.needsUpdate = true;
 }
 
 /** A scenario's trees (`createTrees`). */
@@ -422,6 +527,15 @@ export interface ScenarioTrees {
   count: number;
   /** Draws the share `density` (0..1) of the trees, evenly thinned; returns how many are drawn. */
   setDensity(density: number): number;
+  /** Distance up to which trees are drawn in full (branch cards), m; 0 draws impostors only. */
+  setDetailDistance(distance: number): void;
+  /**
+   * Gathers the near trees around `camera` (call before each frame is drawn; cheap when still).
+   * The camera must stand at the scene's top level: its position is read as a world position.
+   */
+  update(camera: Camera): void;
+  /** Trees currently in the near meshes. */
+  nearCount(): number;
   dispose(): void;
 }
 

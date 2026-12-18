@@ -13,6 +13,7 @@
  * `data-fps`, `data-frame-ms` (mean main-thread time of the frame callback, ms), `data-frame-p95-ms`
  * and `data-render-ms` (the `renderer.render` call's share), over the last `FRAME_STATS_WINDOW`
  * frames, and `data-texture-ms` (time spent generating the ground textures, ms), for the Playwright check that records them (tests/e2e/highway.spec.ts).
+ * `data-near-trees`: how many trees are drawn in full (./trees.ts) around the camera.
  */
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { mountainHighway } from '../scenarios/highway';
@@ -99,6 +100,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
   winter.scene.add(car.root, car.contactShadow, car.effects.group);
 
   trees.setDensity(settings.treeDensity);
+  trees.setDetailDistance(settings.treeDetailDistance);
   applySceneSettings(winter, settings, renderer);
   // Time spent generating the ground textures so far (#108 budget: about 150 ms at medium).
   host.dataset['textureMs'] = textureStats.generationMs.toFixed(1);
@@ -180,6 +182,8 @@ export function startDevScene(host: HTMLElement, search: string): void {
       focusSunOn(winter, state.position);
       rig.update(state, dtS);
       car.setDriverView(rig.mode === 'driver');
+      trees.update(winter.camera);
+      host.dataset['nearTrees'] = String(trees.nearCount());
       const renderBegan = performance.now();
       renderer.render(winter.scene, winter.camera);
       const ended = performance.now();
