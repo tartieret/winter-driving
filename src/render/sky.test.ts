@@ -1,6 +1,6 @@
-import type { ShaderMaterial, Vector2 } from 'three';
+import { Color, type ShaderMaterial, type Vector2 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CLOUDS, SUN_DISC, createSky } from './sky';
+import { CLOUDS, SUN_DISC, acesFilmic, createSky } from './sky';
 
 const sun = { x: -0.5, y: 0.36, z: -0.7 };
 
@@ -33,5 +33,16 @@ describe('sky', () => {
     expect(SUN_DISC.brightness).toBeGreaterThan(10);
     const { uniforms } = createSky(sun).mesh.material as ShaderMaterial;
     expect(uniforms['sunCos']?.value).toBeCloseTo(Math.cos(SUN_DISC.radius), 12);
+  });
+
+  it("ports three's ACES Filmic curve: mid grey, black and a bright white", () => {
+    // At an exposure of 0.6 a grey of 1 enters the curve at 1 (both matrices' rows sum to about 1):
+    // (1 * 1.0245786 - 0.000090537) / (0.983729 + 0.432951 + 0.238081).
+    const grey = acesFilmic(new Color(1, 1, 1), 0.6);
+    for (const v of [grey.r, grey.g, grey.b]) expect(v).toBeCloseTo(0.6191, 4);
+    const black = acesFilmic(new Color(0, 0, 0), 0.8);
+    expect([black.r, black.g, black.b]).toEqual([0, 0, 0]);
+    const white = acesFilmic(new Color(100, 100, 100), 0.8);
+    for (const v of [white.r, white.g, white.b]) expect(v).toBeGreaterThan(0.99);
   });
 });

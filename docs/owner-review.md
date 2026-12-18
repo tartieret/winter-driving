@@ -2850,21 +2850,24 @@ R40, R43 and R44
 **PR:** #155
 
 - **Decided:**
-  - **Sky:** a deeper winter blue toward the zenith, still exactly the fog's colour at the
-    horizon. Soft fair-weather clouds (about two fifths of the sky) on a flat layer overhead,
-    thinning toward the horizon and drifting slowly; drawn in the sky's own shader, so they cost
-    no draw call. The sun is a small bright disc (about 0.9 degrees across, a little larger than
-    the real sun so it reads on a screen) with a tight warm glow and a wider haze; a cloud
-    passing in front dims it. The sky's environment light on the ground has no clouds and no
-    disc, as before.
-  - **Distant mountains:** three snow-capped ranges in a ring around the horizon, 6.5 to 24 km
-    out, at most about 7 degrees above the horizon (a skyline, well below the 21-degree sun).
-    Low-poly and flat-shaded like the trees: snow on the high, gentle faces, dark rock on cliffs,
-    forest low down, lit by the same sun. Aerial perspective: the farther the range, the bluer
-    and paler, and every range fades into exactly the fog's colour at its foot, where it meets
-    the fogged terrain. They are scenery drawn like the sky (centred on the camera), so they
-    never come closer than any draw distance, have no collider and cast no shadow. Seeded, so
-    they are the same on every load. One draw call, about 35,000 triangles.
+  - **Sky:** a deeper winter blue toward the zenith, still exactly the fog's colour at the horizon
+    as it shows on screen (three.js mixes the fog in after the tone curve when it draws straight to
+    the screen, so at medium and low the fog takes the horizon colour as the curve leaves it;
+    otherwise distant snow showed a pale band under the sky). Soft fair-weather clouds (about two
+    fifths of the sky) on a flat layer overhead, thinning toward the horizon and drifting slowly;
+    drawn in the sky's own shader, so they cost no draw call. The sun is a small bright disc (about
+    0.9 degrees across, a little larger than the real sun so it reads on a screen) with a tight warm
+    glow and a wider haze; a cloud passing in front dims it. The sky's environment light on the
+    ground has no clouds and no disc, as before.
+  - **Distant mountains:** three snow-capped ranges in a ring around the horizon, 6.5 to 24 km out,
+    at most about 7 degrees above the horizon (a skyline, well below the 21-degree sun). Low-poly
+    and flat-shaded like the trees: snow on the high, gentle faces, dark rock on cliffs, forest low
+    down, lit by the same sun. Aerial perspective: the farther the range, the bluer and paler, and
+    every range fades into exactly the fog's colour at its foot, where it meets the fogged terrain
+    (worked out per pixel, so the fade follows the true height). They are scenery drawn like the sky
+    (centred on the camera), so they never come closer than any draw distance, have no collider and
+    cast no shadow. Seeded, so they are the same on every load. One draw call, about 35,000
+    triangles.
   - **Quality presets** (spec 9) gain four explicit fields: `skyClouds` (medium and high),
     `distantMountains` (every preset: one draw call), `bloom` and `postAntialias` (high only).
     Low keeps a plain gradient sky with the sun disc and the mountains.
@@ -2875,6 +2878,14 @@ R40, R43 and R44
     and SMAA anti-aliasing (three.js examples), which also smooths the shimmer of thin lines and
     glints. Medium and low draw straight to the screen as before: FXAA at medium was left out,
     since the canvas already smooths edges and FXAA would soften the snow's texture.
+  - **Cost at high, above the brief's guide:** the scene itself gains one draw call (the
+    mountains), but the post-processing adds about 17 full-screen passes (about 12 for the bloom,
+    1 for the output, 3 for SMAA), so the draw calls the `?perf` view reports grow about 25 to
+    30 % at high on the highway (62 to 80 in the sun, 53 to 68 in the shade), above the 20 %
+    guide for #108. Full-screen passes cannot be merged or instanced; each costs the CPU little
+    (+0.4 ms per frame in all), but the GPU pays for each pass over the whole screen. If the
+    owner wants the 20 % guide to count these passes, dropping the bloom at high (`bloom: false`)
+    removes most of them and keeps SMAA. Medium and low gain one draw call (under 3 %).
   - **Start of a run:** the warm-up before a run (R53) draws one frame through the
     post-processing chain, so its programs are compiled before the clock starts.
 - **Alternatives:** (1) clouds as a textured dome or billboards (a texture to generate or

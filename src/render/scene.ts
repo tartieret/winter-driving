@@ -24,7 +24,7 @@ import {
 } from 'three';
 import type { RenderSettings } from './quality';
 import { createMountains } from './mountains';
-import { createSky, createSkyEnvironment, type Sky } from './sky';
+import { acesFilmic, createSky, createSkyEnvironment, type Sky } from './sky';
 
 /** Scene colours (look and feel: docs/owner-review.md). */
 export const SCENE_COLOURS = {
@@ -216,6 +216,25 @@ export function applySceneSettings(
     winter.sun.shadow.map?.dispose();
     winter.sun.shadow.map = null;
   }
+}
+
+/**
+ * Sets the fog's and the background's colour so that whatever the fog swallows at its far end
+ * shows exactly the colour of the sky at the horizon, with no pale band between them.
+ *
+ * three.js mixes the fog in after the tone curve when it draws straight to the screen (medium and
+ * low), but the sky's shader puts its horizon colour through the curve: the fog must then be the
+ * horizon as the curve leaves it. Drawn into the post-processing buffer (high), nothing is tone
+ * mapped until the output pass, which maps the fog and the sky alike: the fog is the horizon
+ * itself. The distant mountains fade to the horizon in their own shader, through the curve, so
+ * they match the sky either way.
+ */
+export function setFogForOutput(winter: WinterScene, toneMappedLater: boolean, exposure: number) {
+  const colour = toneMappedLater
+    ? new Color().copy(winter.sky.horizon)
+    : acesFilmic(winter.sky.horizon, exposure);
+  if (winter.scene.fog) winter.scene.fog.color.copy(colour);
+  if (winter.scene.background instanceof Color) winter.scene.background.copy(colour);
 }
 
 /** Creates the WebGL renderer (W2). Throws when the browser cannot create a WebGL context. */

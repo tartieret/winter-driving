@@ -19,7 +19,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { RenderSettings } from './quality';
-import type { WinterScene } from './scene';
+import { setFogForOutput, type WinterScene } from './scene';
 
 /**
  * Bloom (look and feel: docs/owner-review.md): its strength, its spread (0..1) and the linear
@@ -34,6 +34,16 @@ const MSAA_SAMPLES = 4;
 /** Whether a preset draws through the post-processing chain. */
 export function usesPostProcessing(settings: Pick<RenderSettings, 'bloom' | 'postAntialias'>) {
   return settings.bloom || settings.postAntialias !== 'none';
+}
+
+/**
+ * Frees a composer: every pass's own buffers, materials and textures (the bloom's blur targets,
+ * SMAA's lookup textures), then the composer's two buffers and its copy pass. The composer's own
+ * `dispose` frees only the latter.
+ */
+export function disposeComposer(composer: Pick<EffectComposer, 'passes' | 'dispose'>): void {
+  for (const pass of composer.passes) pass.dispose();
+  composer.dispose();
 }
 
 export class FrameRenderer {
@@ -54,10 +64,11 @@ export class FrameRenderer {
   apply(settings: RenderSettings): void {
     const chain = usesPostProcessing(settings) ? `${settings.bloom}:${settings.postAntialias}` : '';
     if (chain !== this.chain) {
-      this.composer?.dispose();
+      if (this.composer) disposeComposer(this.composer);
       this.composer = chain === '' ? null : this.buildComposer(settings);
       this.chain = chain;
     }
+    setFogForOutput(this.winter, this.composer !== null, this.renderer.toneMappingExposure);
     this.resizeComposer();
   }
 
@@ -77,7 +88,7 @@ export class FrameRenderer {
 
   /** Frees the chain's buffers and programs. */
   dispose(): void {
-    this.composer?.dispose();
+    if (this.composer) disposeComposer(this.composer);
     this.composer = null;
     this.chain = '';
   }

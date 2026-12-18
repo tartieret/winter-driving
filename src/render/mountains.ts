@@ -235,19 +235,14 @@ export function buildMountainGeometry(
 
 const VERTEX = /* glsl */ `
 attribute vec3 albedo;
-uniform float hazeDistance;
-uniform float footY;
-uniform float footHeight;
 varying vec3 vAlbedo;
 varying vec3 vNormal;
-varying float vAir;
-varying float vLow;
+varying vec3 vPosition;
 void main() {
   vAlbedo = albedo;
   vNormal = normal;
-  float distance = length(position.xz);
-  vAir = 1.0 - exp(-distance / hazeDistance);
-  vLow = 1.0 - smoothstep(footY, footY + footHeight, position.y);
+  // The haze is worked out per pixel: a face spans hundreds of metres of height and distance.
+  vPosition = position;
   // Rotation only, like the sky dome: centred on the camera, at the back of the depth range.
   vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
   gl_Position = vec4(clip.xy, clip.w * ${DEPTH}, clip.w);
@@ -260,16 +255,20 @@ uniform vec3 sunLight;
 uniform vec3 skyLight;
 uniform vec3 horizon;
 uniform vec3 air;
+uniform float hazeDistance;
+uniform float footY;
+uniform float footHeight;
 varying vec3 vAlbedo;
 varying vec3 vNormal;
-varying float vAir;
-varying float vLow;
+varying vec3 vPosition;
 void main() {
   vec3 n = normalize(vNormal);
+  float haze = 1.0 - exp(-length(vPosition.xz) / hazeDistance);
+  float low = 1.0 - smoothstep(footY, footY + footHeight, vPosition.y);
   float sun = max(dot(n, sunDirection), 0.0);
   vec3 lit = vAlbedo * (sunLight * sun + skyLight * (0.55 + 0.45 * n.y));
   // The air's blue haze with distance, then the fog's colour toward the foot.
-  gl_FragColor = vec4(mix(mix(lit, air, vAir), horizon, vLow), 1.0);
+  gl_FragColor = vec4(mix(mix(lit, air, haze), horizon, low), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

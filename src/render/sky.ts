@@ -140,6 +140,32 @@ void main() {
 }
 `;
 
+/**
+ * three.js's ACES Filmic tone curve (its `tonemapping_pars_fragment`), on a linear colour: what
+ * the sky's shader turns a colour into before the sRGB encoding. Lets a colour that three mixes in
+ * after the tone curve (the fog and the background, when drawn straight to the screen) show
+ * exactly as the sky does.
+ */
+export function acesFilmic(colour: Color, exposure: number, target = new Color()): Color {
+  const scale = exposure / 0.6;
+  const r = colour.r * scale;
+  const g = colour.g * scale;
+  const b = colour.b * scale;
+  // Input matrix (sRGB to the curve's space), rows of three's transposed GLSL matrix.
+  const input = [
+    0.59719 * r + 0.35458 * g + 0.04823 * b,
+    0.076 * r + 0.90834 * g + 0.01566 * b,
+    0.0284 * r + 0.13383 * g + 0.83777 * b,
+  ].map((v) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081));
+  const [x, y, z] = input as [number, number, number];
+  const clamp = (v: number) => Math.min(Math.max(v, 0), 1);
+  return target.setRGB(
+    clamp(1.60475 * x - 0.53108 * y - 0.07367 * z),
+    clamp(-0.10208 * x + 1.10813 * y - 0.00605 * z),
+    clamp(-0.00327 * x - 0.07276 * y + 1.07602 * z),
+  );
+}
+
 export interface Sky {
   /** The dome: add it to the scene. */
   mesh: Mesh;
