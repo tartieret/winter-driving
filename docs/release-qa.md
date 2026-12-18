@@ -16,6 +16,16 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **HUD readable during a slide (#33, R33).** On `/`, free drive on packed snow, at 1280x800 and
+  at 1920x1080 on a laptop screen: drive at 50 km/h, then steer hard into a bend and lift off or
+  brake so the car slides, with ESC on and then off (once a drill allows it). Without pausing,
+  read the grip bars (which tires are at their limit), the ABS, TCS and ESC lights, the steering
+  wheel angle and the heading-against-travel inset. Each should read at a glance, from the bar
+  lengths alone (try it in a greyscale display mode), without the eyes leaving the road for long;
+  the lights should not flicker too fast to read during ABS braking. Lower the graphics quality on
+  a weak laptop and check that the low-frame-rate warning appears only when the picture really
+  stutters, and goes again. Why: the tests check that the gauges move and what they cost, not
+  whether a driver can read them in the middle of a slide.
 - **App shell menus with the keyboard and a gamepad (#31, R28).** On `/`: wait for "Ready to
   drive", then go through Free drive, Drills and Settings with the mouse and with Tab, Enter and
   Esc only. In Settings, move each field-of-view slider and switch quality and the speed unit:
