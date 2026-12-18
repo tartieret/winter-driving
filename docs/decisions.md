@@ -324,3 +324,26 @@ sources"); the wording below is the lead's, pending owner review (`docs/owner-re
 - **Where:** `docs/spec.md` section 11 (V8, V9 rows), `tests/validation/liftOff.test.ts`.
 - **To reverse:** restore the old V8 row and its `it.fails`; a published lift-off measurement on
   packed snow would let V8 assert a magnitude.
+
+## W19. Graphics upgrade uses procedural textures generated at load, no downloaded image assets
+
+**Date:** 2026-12-18 · **Status:** Decided by the lead (graphics upgrade, #108), pending owner
+review (`docs/owner-review.md`, R52 for the light, sky and ground, R53 for the car and roadside)
+
+- **Decided:** the graphics upgrade (#108) draws its textures from code when the page loads:
+  seeded noise into small pixel maps, turned into textures once, cached and shared by every mesh.
+  This covers the ground (snow, packed snow, asphalt, their normal and roughness maps) and the car
+  and roadside objects (tyre tread, W-beam ridges, galvanised zinc, concrete, cone collars). No
+  image file ships, downloads or is committed for them.
+- **Alternatives:** CC0 texture sets from Poly Haven or ambientCG (photographic detail, but a few
+  MB each, a licence the owner would need to confirm for a public repository, and the hosts cannot
+  be reached from the build environment); textures streamed after the first drill starts (#108's
+  proposal for the high preset, more moving parts, still open if photo textures are wanted later).
+- **Why:** no download cost against the 10 MB budget (spec 10), no licence question, the same bytes
+  on every run (the generators are deterministic for a seed, so tests can check them), and every
+  object type gets its own look from its own module. The cost moves to the main thread at load:
+  kept under about 150 ms at the medium preset.
+- **Where:** `src/render/materials/` (generators, including `noise.ts` and `proceduralMaps.ts`, and
+  one material module per object type), `src/render/sky.ts`.
+- **To reverse:** add image files under `public/` with their licence and load them in the same
+  material modules in place of the generators; the meshes already carry the UVs the maps read.

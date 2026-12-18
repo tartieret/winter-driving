@@ -22,8 +22,77 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
+/**
+ * The longest time without a drawn frame allowed in the first 1.5 s after a run starts, ms, on
+ * the software renderer of the tests, in the `FRAME_GAP_VIEWPORT` (a frame there takes up to about
+ * 200 ms at medium; compiling the scene's shaders at the start took 630 to 810 ms).
+ */
+const START_MAX_GAP_MS = 400;
+
+/**
+ * Viewport of the start-gap checks. The software renderer's cost grows with the pixels drawn: at
+ * 1280x800 a steady frame with the physically based ground takes about 420 ms, as long as the
+ * stall the check looks for, while compiling shaders costs the same at any size.
+ */
+const FRAME_GAP_VIEWPORT = { width: 640, height: 400 };
+
 async function speed(page: Page): Promise<number> {
   return Number(await page.locator('[data-testid="speed"]').textContent());
+}
+
+/**
+ * Arms the brake for the next run, in the page: the HUD speed is integrated every 10 ms over the
+ * page's own clock while the driving screen shows, and once the car has covered `metres` (or a
+ * drill cue shows, if that comes first) the page presses the brake key itself, at once. Call it
+ * before starting the run. The press happens where the distance is measured, so no Playwright
+ * round trip or polling interval delays it. With software WebGL on a loaded runner the main thread
+ * can be busy for a second or more as a run's first frames draw, with the car already moving in
+ * the worker: a press timed from the test then came late enough for the car to reach drill 2's
+ * cones. The press now comes at the first moment the page can run any script past `metres`.
+ */
+async function armBrakeAtDistance(page: Page, metres: number): Promise<void> {
+  await page.evaluate((target) => {
+    const w = window as unknown as { travelled: number; peakKmh: number; brakedAt?: number };
+    w.travelled = 0;
+    w.peakKmh = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      if (document.getElementById('app')?.dataset['screen'] === 'driving') {
+        const kmh = Number(document.querySelector('[data-testid="speed"]')?.textContent ?? 0);
+        w.travelled += ((kmh / 3.6) * (now - last)) / 1000;
+        w.peakKmh = Math.max(w.peakKmh, kmh);
+        const prompt = document.querySelector<HTMLElement>('[data-testid="drill-prompt"]');
+        if (w.travelled >= target || prompt?.dataset['kind'] === 'cue') {
+          w.brakedAt = w.travelled;
+          clearInterval(timer);
+          window.dispatchEvent(
+            new KeyboardEvent('keydown', { code: 'ArrowDown', key: 'ArrowDown' }),
+          );
+        }
+      }
+      last = now;
+    }, 10);
+  }, metres);
+}
+
+/**
+ * Waits for the brake `armBrakeAtDistance` pressed, then holds the key from the test as well (the
+ * release at the end of the run comes from the test); returns the peak speed before it, km/h.
+ */
+async function holdArmedBrake(page: Page): Promise<number> {
+  await page.waitForFunction(
+    () => (window as unknown as { brakedAt?: number }).brakedAt !== undefined,
+    undefined,
+    { timeout: 15_000 },
+  );
+  await page.keyboard.down('ArrowDown');
+  const { brakedAt, peakKmh } = await page.evaluate(() => {
+    const w = window as unknown as { brakedAt: number; peakKmh: number };
+    return { brakedAt: w.brakedAt, peakKmh: w.peakKmh };
+  });
+  process.stdout.write(`drill 2: brake pressed ${brakedAt.toFixed(1)} m after the start\n`);
+  return peakKmh;
 }
 
 /**
@@ -228,15 +297,24 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   const item = page.locator('.drill-item[data-drill="drill-2-abs-stop"]');
+  await armBrakeAtDistance(page, 10);
+  await page.setViewportSize(FRAME_GAP_VIEWPORT);
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
-  // At 50 km/h, 30 m (about 2.2 s) before the braking line: brake about 1.5 s after the start
-  // and hold it until the run ends (the keyboard ramps it to full in 0.5 s). The car stops past
-  // the line, well short of the cones 35 m after it.
-  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
-  await page.waitForTimeout(1500);
-  await page.keyboard.down('ArrowDown');
+  // At 50 km/h, 30 m (about 2.2 s) before the braking line: brake 10 m after the start, or at
+  // the drill's cue if that comes first, and hold it until the run ends (the keyboard ramps it to
+  // full in 0.5 s). The car stops near the line, well short of the cones 35 m after it.
+  const peakKmh = await holdArmedBrake(page);
+  expect(peakKmh).toBeGreaterThan(40);
+  // The clock starts only once the new world's shaders are compiled (src/app/session.ts, "Start
+  // without a frozen screen"): in the first 1.5 s of the run, frames keep coming. A compile
+  // stall here took over 1 s.
+  const view = page.locator('.scene-view');
+  await expect(view).toHaveAttribute('data-start-max-gap-ms', /^\d+$/);
+  const startGapMs = Number(await view.getAttribute('data-start-max-gap-ms'));
+  expect(startGapMs).toBeLessThan(START_MAX_GAP_MS);
+  await page.setViewportSize({ width: 1280, height: 800 });
   // The run ends on the post-run screen (issue #48): a score and at least one event with a time.
   await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');
@@ -394,7 +472,12 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThanOrEqual(0);
-  expect(score).toBeLessThanOrEqual(100);
+  // Every drill caps a failed run at 60 (owner-review R51). Without a skid the run would score
+  // about 95, so the results screen says the cap lowered it.
+  expect(score).toBeLessThanOrEqual(60);
+  await expect(
+    page.getByText(/^A failed run scores at most 60: this run would have scored \d+\.$/),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -443,7 +526,8 @@ test('drill 6: braking to a stop before the curve ends the run failed, with a sc
   await expect(app).toHaveAttribute('data-run-outcome', 'failed', { timeout: 10_000 });
   const score = Number(await app.getAttribute('data-run-score'));
   expect(score).toBeGreaterThan(0);
-  expect(score).toBeLessThanOrEqual(100);
+  // Every drill caps a failed run at 60 (owner-review R51).
+  expect(score).toBeLessThanOrEqual(60);
   // The post-run screen says why, and the drill's prompt line is gone from the road.
   const postRun = page.locator('[data-menu="postRun"]');
   await expect(postRun.locator('.post-run-result')).toHaveText(/^Not completed: /);
@@ -511,6 +595,35 @@ test('settings persist across a reload and apply to the HUD', async ({ page }) =
   await page.getByRole('button', { name: 'Free drive' }).click();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.locator('.hud-unit')).toHaveText('mph');
+  expect(errors).toEqual([]);
+});
+
+test('a quality change from the pause menu does not freeze the resumed run', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.setViewportSize(FRAME_GAP_VIEWPORT);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByLabel('Low').check();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Free drive' }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(page.locator('[data-testid="speed"]')).toHaveText('0', { timeout: 10_000 });
+  await page.keyboard.press('Escape');
+  await expect(app).toHaveAttribute('data-screen', 'pause');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // Low to high compiles the physically based materials and rebuilds the car.
+  await page.locator('input[name="quality"][value="high"]').check();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // The clock restarts only once the new shaders are compiled (src/app/session.ts).
+  const view = page.locator('.scene-view');
+  await expect(view).toHaveAttribute('data-start-max-gap-ms', /^\d+$/, { timeout: 10_000 });
+  await page.waitForTimeout(1600);
+  expect(Number(await view.getAttribute('data-start-max-gap-ms'))).toBeLessThan(START_MAX_GAP_MS);
   expect(errors).toEqual([]);
 });
 

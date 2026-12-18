@@ -16,6 +16,61 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **A failed run scores at most 60, in every drill (R51, the failed-run cap PR).** Run each of
+  drills 2 to 7 once to a failure (drive into the obstacle, off the road, or let the time run out)
+  and once to completion. Check that every failed run shows 60 or less, that the results screen
+  shows "A failed run scores at most 60: this run would have scored N." when the cap lowered it,
+  and that the breakdown and coaching lines still say what went right. In drill 3, brake at the
+  threshold but late enough to clip the cones, then drive into them without braking: both read
+  60. Note whether the breakdown makes the difference clear enough, since the coaching lines are
+  the same for both (R51). In drill 1, make a good dry stop, then run off the snow pad: the drill
+  reads 60, with one note giving the mean of the parts before the cap. Why: the tests check the
+  totals and the note's text; whether a driver
+  reads a capped score as fair, next to the breakdown, needs a person.
+
+- **Graphics upgrade: light, sky and ground (issue #108, R52).** On the reference laptop of R50
+  (Iris Xe, 1920x1080, current Chrome), free drive on the mountain highway with `/?perf` at the
+  medium preset: check the readout still shows at least 59 fps and under 12 ms main-thread time per
+  frame on the straight at the start, on the bridge and in the shaded curve. Then look, at medium
+  and high, and on a second GPU if one is at hand (an AMD or NVIDIA laptop, a Mac): the sky is
+  blue overhead with no seam where the fog meets it; sunlit snow is bright but keeps its texture
+  (not flat white); the car's shadow is crisp near the car with soft edges and does not flicker or
+  crawl while driving; the polished wheel tracks on packed snow look glossy at a low angle without
+  shimmering or moire into the distance; from the driver's seat on packed snow (highway, drill 2
+  start) the dashed centre line and both edge lines read at a glance, partly covered, and the
+  road's edges stand out from the snowbank; the faint sheen on dry asphalt (drill 1's dry strip)
+  stays at the edges, out of the wheel paths; the car's shadow at medium and high ends at a 24 m
+  square around the car, so a long shadow (the guard rail's, with the low sun) can stop short in
+  the chase view, which is expected; the snowbanks look soft; at high, the snow glints here and there as the view moves, without
+  flickering noise. At low, check the ground looks as plain as before and the frame rate is the
+  best of the three. Why: headless tests draw with a software renderer, so neither the look on a
+  real GPU nor its frame rate can be judged there; the new materials cost GPU time at medium.
+
+- **Graphics upgrade: the car, trees, guard rails and cones (issue #108, R53).** On a laptop
+  with a real GPU (the reference laptop of R50 if at hand), production build, full screen at
+  1920x1080. (1) Free drive on the mountain highway at medium with `/?perf`: drive the start
+  straight, the bridge and the shaded curve, and record the frame rate and the mean main-thread
+  time; it should stay at the R50 targets (at least 59 fps, under 12 ms). Repeat at high and
+  note the figures, with the triangle count the readout shows (most of it is trees); at low,
+  the trees are thinned to 40 %: check the forest still reads as one. (2) At medium and high, chase camera: the car reads as a modern sedan, the
+  paint shows a clear-coat highlight, the tail lamps brighten the moment the brake is pressed and
+  dim when released, the wheels steer and spin; the rims and tyre tread show when the car turns.
+  At high, check the snow on the roof. At low, check the car still reads (no clear coat, fewer
+  segments) and that switching low, medium, high in Settings from the pause menu changes the look
+  when the run resumes, and the run does not go on behind a frozen picture. Start each drill once:
+  the picture may hold still for a moment before the car moves, never once it moves. (3) The guard rails on the bridge look like steel W-beams on posts; the
+  trees stand on the snow (none floating or sunk), none on the road or in the creek under the
+  bridge; cones in drill 2 show their white collars; the trees read as dark green spruces with
+  snow on the upper face of each branch layer, some slim, some broad. (4) Driver camera (the
+  default) at low, medium and high: a dark dashboard across the bottom with the red hood beyond
+  it, the A-pillar on the left, the roof's edge along the top and the interior mirror at the top
+  right; no door mirror floating in view; the hood reads as red paint with a soft reflection,
+  not a pale glare. Step the field of view with `[` and `]` from 40° to 90°: the cabin stays
+  attached to the view and never covers the road ahead of the hood. Switch to the chase camera
+  with C: the door mirrors are back and no dashboard shows. Why: headless tests run software
+  WebGL, where the frame rate and the look of the lighting say nothing about a laptop GPU, and
+  whether the cabin frames the view well is a judgement no test makes.
+
 - **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
   browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
   the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the
@@ -451,8 +506,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
   of it. The pulses should not cost smoothness points (the drill allows them, R40). Check that the
   run ends with "The run is over. Press R to try again." once the car stops, and that R restarts
   it. Then drive into the cones braking lightly or not at all, and stamp and hold the brake in
-  another run: the failed run scores about 80, above the completed stamp and hold (55 to 70),
-  since drill 3 caps no failed run (R40). Note whether that reads as wrong next to the post-run
-  screen's "failed", for R40's owner question. Why: the tests drive the model with scripted pedals
+  another run: the failed run scores 60 (every failed run is capped, R51), under a completed stamp
+  and hold without steering (about 70) but above one with steering (about 55). Why: the tests drive the model with scripted pedals
   and keys; they cannot judge whether threshold braking is learnable on a keyboard or a trigger,
   how the lock feels, or how a driver reads a high score on a failed run.

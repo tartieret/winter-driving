@@ -7,11 +7,11 @@
  * (the Rapier world has no deck or pier). The terrain ribbons stop at the paved edges, so without
  * the creek bed the gap between the two dropped ribbons would show the far snowfield below.
  *
- * The bridge's materials live here and nowhere else (spec 9: one module per object type, #108).
+ * The bridge's materials live in ./materials/bridge.ts (spec 9: one module per object type, #108).
  * Sizes and colours are look and feel (owner-review R32).
  */
 
-import { Group, MeshLambertMaterial } from 'three';
+import { Group } from 'three';
 import { rotateVec3 } from '../physics/math';
 import { roadSurfacePoint, sampleRoad, type RoadGeometry } from '../scenarios/geometry';
 import { BRIDGE_DROP, BRIDGE_RAMP } from '../scenarios/terrain';
@@ -19,11 +19,8 @@ import type { Scenario, StationRange } from '../scenarios/types';
 import { objectRotation } from '../worker/world/objects';
 import type { Vec3 } from '../physics/types';
 import { boxInstances, type BoxInstance } from './boxInstances';
-
-/** Concrete, sRGB. */
-export const BRIDGE_CONCRETE_COLOUR = 0x9c9a94;
-/** Snow on the frozen creek, sRGB (a little greyer than the terrain's snow, to read as ice). */
-export const CREEK_COLOUR = 0xd5dde4;
+import { bridgeMaterials } from './materials/bridge';
+import { disposeTiered } from './materials/tier';
 
 /** Deck slab: thickness, m, how far it reaches past each paved edge, m, and past each end, m. */
 export const DECK = { thickness: 0.9, edge: 1.0, overhang: 2 } as const;
@@ -132,8 +129,7 @@ export function createBridges(
   const group = new Group();
   group.name = 'bridges';
   const bridges = bridgeBoxes(scenario, geometries);
-  const concrete = new MeshLambertMaterial({ color: BRIDGE_CONCRETE_COLOUR });
-  const ice = new MeshLambertMaterial({ color: CREEK_COLOUR });
+  const { concrete, creek: ice } = bridgeMaterials();
   const parts = [
     boxInstances(
       'bridge-deck',
@@ -159,8 +155,7 @@ export function createBridges(
     group,
     dispose() {
       for (const part of parts) part.dispose();
-      concrete.dispose();
-      ice.dispose();
+      disposeTiered(concrete, ice);
     },
   };
 }

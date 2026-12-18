@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { drillPrompt } from '../coach/feedback';
+import { DRILL_FAILED_TOTAL_CAP } from '../coach/score';
 import { COACH_MESSAGE_SOURCES } from '../coach/sources';
 import { PLANNED_DRILLS } from '../app/drills';
 import { GRAVITY } from '../physics/units';
@@ -36,7 +37,10 @@ describe('drill 5, too fast into a curve: the scenario', () => {
     const entry = DRILLS.get(UNDERSTEER_ID);
     expect(entry?.titleKey).toBe('understeer');
     expect(entry?.scenario).toEqual(scenario);
-    expect(entry?.scoreOptions).toEqual(understeerScoreOptions());
+    expect(entry?.scoreOptions).toEqual({
+      failedTotalCap: DRILL_FAILED_TOTAL_CAP,
+      ...understeerScoreOptions(),
+    });
   });
 
   it("starts at the training area's drill 5 start: 72 km/h before the first curve, aids on and fixed", () => {

@@ -244,6 +244,7 @@ describe('postRunView', () => {
       finished: true,
       outcome: 'completed',
       total: 80,
+      failedTotalCap: null,
     };
     const view = postRunView({
       drillTitle: 'Feel the grip',
@@ -293,6 +294,7 @@ describe('postRunView', () => {
         finished: true,
         outcome: 'completed',
         total: 70,
+        failedTotalCap: null,
       },
       speedUnit: 'kmh',
     });
@@ -330,6 +332,7 @@ describe('postRunView', () => {
         finished: true,
         outcome: 'completed',
         total: 80,
+        failedTotalCap: null,
       },
       speedUnit: 'mph',
     });
@@ -349,6 +352,7 @@ describe('postRunView', () => {
         finished: false,
         outcome: 'failed',
         total: 10,
+        failedTotalCap: null,
       },
       speedUnit: 'kmh',
     });
@@ -372,11 +376,39 @@ describe('postRunView', () => {
         finished: true,
         outcome: 'failed',
         total: 30,
+        failedTotalCap: null,
       },
       speedUnit: 'kmh',
     });
     expect(view.scoreNotes).toEqual([S.capped(30, 62.4)]);
     expect(view.outcomeLines).toEqual([S.outcome.failed.collision]);
+  });
+
+  it('notes the drill cap once, with the whole drill uncapped, when it held a multi-part drill', () => {
+    // Drill 1: a dry stop at 95, then a snow part that ran off the pad (90 before its cap).
+    const dry = breakdown({ total: 95 });
+    const snow = {
+      ...breakdown({ total: 60, outcome: 'failed' }),
+      failedTotalCap: { cap: 60, uncappedTotal: 90 },
+    };
+    const view = postRunView({
+      drillTitle: 'Feel the grip',
+      partIds: ['dry', 'snow'],
+      result: {
+        drillId: 'drill-1',
+        parts: [
+          part('dry', dry),
+          part('snow', snow, [], runResult({ reason: 'leftRoad', outcome: 'failed' })),
+        ],
+        finished: true,
+        outcome: 'failed',
+        total: 60,
+        failedTotalCap: { cap: 60, uncappedTotal: 92.5 },
+      },
+      speedUnit: 'kmh',
+    });
+    expect(view.score).toBe('Score: 60 / 100');
+    expect(view.scoreNotes).toEqual([S.meanOfParts, S.capped(60, 92.5)]);
   });
 
   it('never words a recording-limit end as anything but the limit', () => {

@@ -1,7 +1,11 @@
 /**
- * Quality presets (docs/spec.md, section 9): they change shadows, draw distance and pixel ratio
- * only, never the physics, the camera's field of view or what is drawn near the car.
+ * Quality presets (docs/spec.md, section 9): they change shadows, draw distance, pixel ratio and
+ * how detailed the lighting, the ground, the car and the roadside objects are, never the physics,
+ * the camera's field of view or where anything is drawn. Every cost of the look sits behind an
+ * explicit field here (#108): low stays light, medium has the main look, high adds the extras.
  */
+
+import type { MaterialTier } from './materials/tier';
 
 export const QUALITY_PRESET_IDS = ['low', 'medium', 'high'] as const;
 export type QualityPresetId = (typeof QUALITY_PRESET_IDS)[number];
@@ -18,12 +22,81 @@ export interface QualityPreset {
   drawDistance: number;
   /** Upper bound on the renderer's pixel ratio (device pixels per CSS pixel). Dimensionless. */
   maxPixelRatio: number;
+  /**
+   * Materials of the car and the roadside objects (./materials/tier.ts): light ones without
+   * generated maps, or physically based ones with them (car paint with a clear coat).
+   */
+  materialTier: MaterialTier;
+  /** Mesh detail of the car: fewer segments on its curved parts and wheels when 'low'. */
+  carDetail: 'low' | 'full';
+  /** A little snow lying on the car's roof and at the base of the windscreen. */
+  carSnow: boolean;
+  /**
+   * Share of the roadside conifers drawn, 0..1 (./trees.ts): an even thinning of the same forest,
+   * so the trees drawn at low are a subset of those at medium.
+   */
+  treeDensity: number;
+  /** Softness of the shadow edges: the shadow filter's radius, shadow map texels. */
+  shadowSoftness: number;
+  /**
+   * Physically based ground materials (roughness and normal maps, src/render/materials/); when
+   * false, the road and terrain use cheap Lambert materials with the colour texture only.
+   */
+  physicalMaterials: boolean;
+  /** Light from the sky's prefiltered environment map (src/render/sky.ts) on PBR materials. */
+  environmentLighting: boolean;
+  /** Finer snow maps with ice-crystal facets that glint in the sun. Needs physicalMaterials. */
+  snowSparkle: boolean;
+  /** Anisotropic filtering of the generated textures (samples); the GPU's maximum caps it. */
+  textureAnisotropy: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
-  low: { shadows: false, shadowMapSize: 512, drawDistance: 300, maxPixelRatio: 1 },
-  medium: { shadows: true, shadowMapSize: 1024, drawDistance: 600, maxPixelRatio: 1.5 },
-  high: { shadows: true, shadowMapSize: 2048, drawDistance: 1200, maxPixelRatio: 2 },
+  low: {
+    shadows: false,
+    shadowMapSize: 512,
+    drawDistance: 300,
+    maxPixelRatio: 1,
+    materialTier: 'basic',
+    carDetail: 'low',
+    carSnow: false,
+    treeDensity: 0.4,
+    shadowSoftness: 1,
+    physicalMaterials: false,
+    environmentLighting: false,
+    snowSparkle: false,
+    textureAnisotropy: 4,
+  },
+  medium: {
+    shadows: true,
+    shadowMapSize: 1024,
+    drawDistance: 600,
+    maxPixelRatio: 1.5,
+    materialTier: 'pbr',
+    carDetail: 'full',
+    carSnow: false,
+    treeDensity: 1,
+    shadowSoftness: 2,
+    physicalMaterials: true,
+    environmentLighting: true,
+    snowSparkle: false,
+    textureAnisotropy: 8,
+  },
+  high: {
+    shadows: true,
+    shadowMapSize: 2048,
+    drawDistance: 1200,
+    maxPixelRatio: 2,
+    materialTier: 'pbr',
+    carDetail: 'full',
+    carSnow: true,
+    treeDensity: 1,
+    shadowSoftness: 3,
+    physicalMaterials: true,
+    environmentLighting: true,
+    snowSparkle: true,
+    textureAnisotropy: 16,
+  },
 };
 
 /**
@@ -48,6 +121,16 @@ export interface RenderSettings {
   cameraFar: number;
   /** Pixel ratio passed to the renderer. Dimensionless. */
   pixelRatio: number;
+  /** As in `QualityPreset`. */
+  materialTier: MaterialTier;
+  carDetail: 'low' | 'full';
+  carSnow: boolean;
+  treeDensity: number;
+  shadowSoftness: number;
+  physicalMaterials: boolean;
+  environmentLighting: boolean;
+  snowSparkle: boolean;
+  textureAnisotropy: number;
 }
 
 /** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
@@ -71,5 +154,14 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     fogFar: preset.drawDistance,
     cameraFar: preset.drawDistance,
     pixelRatio: Math.min(deviceRatio, preset.maxPixelRatio),
+    materialTier: preset.materialTier,
+    carDetail: preset.carDetail,
+    carSnow: preset.carSnow,
+    treeDensity: preset.treeDensity,
+    shadowSoftness: preset.shadowSoftness,
+    physicalMaterials: preset.physicalMaterials,
+    environmentLighting: preset.environmentLighting,
+    snowSparkle: preset.physicalMaterials && preset.snowSparkle,
+    textureAnisotropy: preset.textureAnisotropy,
   };
 }
