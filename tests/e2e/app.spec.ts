@@ -27,6 +27,61 @@ async function speed(page: Page): Promise<number> {
 }
 
 /**
+ * Arms the brake for the next run, in the page: the HUD speed is integrated every 10 ms over the
+ * page's own clock while the driving screen shows, and once the car has covered `metres` (or a
+ * drill cue shows, if that comes first) the page presses the brake key itself, at once. Call it
+ * before starting the run. The press happens where the distance is measured, so no Playwright
+ * round trip or polling interval delays it. With software WebGL on a loaded runner the main thread
+ * can be busy for a second or more as a run's first frames draw, with the car already moving in
+ * the worker: a press timed from the test then came late enough for the car to reach drill 2's
+ * cones. The press now comes at the first moment the page can run any script past `metres`.
+ */
+async function armBrakeAtDistance(page: Page, metres: number): Promise<void> {
+  await page.evaluate((target) => {
+    const w = window as unknown as { travelled: number; peakKmh: number; brakedAt?: number };
+    w.travelled = 0;
+    w.peakKmh = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      if (document.getElementById('app')?.dataset['screen'] === 'driving') {
+        const kmh = Number(document.querySelector('[data-testid="speed"]')?.textContent ?? 0);
+        w.travelled += ((kmh / 3.6) * (now - last)) / 1000;
+        w.peakKmh = Math.max(w.peakKmh, kmh);
+        const prompt = document.querySelector<HTMLElement>('[data-testid="drill-prompt"]');
+        if (w.travelled >= target || prompt?.dataset['kind'] === 'cue') {
+          w.brakedAt = w.travelled;
+          clearInterval(timer);
+          window.dispatchEvent(
+            new KeyboardEvent('keydown', { code: 'ArrowDown', key: 'ArrowDown' }),
+          );
+        }
+      }
+      last = now;
+    }, 10);
+  }, metres);
+}
+
+/**
+ * Waits for the brake `armBrakeAtDistance` pressed, then holds the key from the test as well (the
+ * release at the end of the run comes from the test); returns the peak speed before it, km/h.
+ */
+async function holdArmedBrake(page: Page): Promise<number> {
+  await page.waitForFunction(
+    () => (window as unknown as { brakedAt?: number }).brakedAt !== undefined,
+    undefined,
+    { timeout: 15_000 },
+  );
+  await page.keyboard.down('ArrowDown');
+  const { brakedAt, peakKmh } = await page.evaluate(() => {
+    const w = window as unknown as { brakedAt: number; peakKmh: number };
+    return { brakedAt: w.brakedAt, peakKmh: w.peakKmh };
+  });
+  process.stdout.write(`drill 2: brake pressed ${brakedAt.toFixed(1)} m after the start\n`);
+  return peakKmh;
+}
+
+/**
  * Screenshots at 1280x800 and 1920x1080 into SCENE_SCREENSHOT_DIR, when set (the review sizes of
  * docs/workflow.md, section 8); back to 1280x800 after.
  */
@@ -228,15 +283,15 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   const item = page.locator('.drill-item[data-drill="drill-2-abs-stop"]');
+  await armBrakeAtDistance(page, 10);
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
-  // At 50 km/h, 30 m (about 2.2 s) before the braking line: brake about 1.5 s after the start
-  // and hold it until the run ends (the keyboard ramps it to full in 0.5 s). The car stops past
-  // the line, well short of the cones 35 m after it.
-  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
-  await page.waitForTimeout(1500);
-  await page.keyboard.down('ArrowDown');
+  // At 50 km/h, 30 m (about 2.2 s) before the braking line: brake 10 m after the start, or at
+  // the drill's cue if that comes first, and hold it until the run ends (the keyboard ramps it to
+  // full in 0.5 s). The car stops near the line, well short of the cones 35 m after it.
+  const peakKmh = await holdArmedBrake(page);
+  expect(peakKmh).toBeGreaterThan(40);
   // The run ends on the post-run screen (issue #48): a score and at least one event with a time.
   await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');

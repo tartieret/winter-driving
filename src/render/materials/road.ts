@@ -6,10 +6,12 @@
  * Two textures per surface, both generated in code (W19, no image file):
  * - a road-scale texture (`uv`: across the road and along one marking period) with the colour
  *   and the roughness: two lanes with a dashed yellow centre line and solid white edge lines (the
- *   usual BC two-lane highway marking). On packed snow the markings show only in patches through
- *   the snow, and the wheel tracks in each lane are packed darker and polished smooth by tires
- *   (glossier). On dry asphalt the markings are clear, a little snow lies along the edges, and the
- *   band just inside it is wet from melt (darker and glossier).
+ *   usual BC two-lane highway marking). On packed snow the markings are partly covered (a thin
+ *   film everywhere, brighter patches where traffic wore it thin), the road is a step greyer than
+ *   the snowbank beside it so its edges read, and the wheel tracks in each lane are packed darker
+ *   and polished smooth by tires (glossier; the grip is the same, Product Rule 1). On dry asphalt
+ *   the markings are clear, a little snow lies along the edges, with a faint damp sheen just
+ *   inside it that stays out of the wheel paths.
  * - a fine detail normal map (`uv1`: world x and z in metres, so it never lines up with the
  *   road-scale texture's repeat): snow grain on packed snow, aggregate on asphalt. Mipmaps flatten
  *   it with distance, which fades the detail out before it can shimmer.
@@ -53,24 +55,28 @@ export const ROAD_TEXTURE_HEIGHT = 512;
 export const ROAD_COLOURS = {
   asphalt: [62, 64, 68],
   wetAsphalt: [44, 46, 50],
-  packedSnow: [214, 220, 226],
-  wheelTrack: [168, 175, 184],
+  packedSnow: [184, 190, 199],
+  wheelTrack: [150, 157, 168],
   white: [236, 236, 230],
   yellow: [222, 176, 40],
 } as const;
 
 /**
  * Surface roughness (the material's microfacet roughness, 0 mirror to 1 matte). Polished wheel
- * tracks and the wet band are the glossy parts that catch the low sun.
+ * tracks are the glossy parts that catch the low sun. Paint is as matte as the snow around it (a
+ * film of snow and grime), so the sky's reflection at grazing angles does not wash it out.
  */
 export const ROAD_ROUGHNESS = {
   packedSnow: 0.72,
   wheelTrack: 0.3,
-  paint: 0.55,
+  paint: 0.78,
   asphalt: 0.86,
   wetAsphalt: 0.32,
   edgeSnow: 0.8,
 } as const;
+
+/** How far the damp edge sheen on dry asphalt goes towards wet (0 dry, 1 fully wet). */
+export const WET_SHEEN = 0.35;
 
 /** Side of the detail normal map, px, and the ground it covers, m. */
 const DETAIL_SIZE = 256;
@@ -107,6 +113,21 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/**
+ * How much of the paint shows through packed snow (0 none, 1 all) for a snow-cover noise value
+ * `blotch` (about -0.5..0.5, high means thin cover). Every stretch of line keeps `PAINT_FLOOR`,
+ * so the centre line and edge lines stay readable as lane cues (owner review R9), with brighter
+ * patches where traffic has worn the cover thin. Tested in road.test.ts.
+ */
+export const PAINT_FLOOR = 0.3;
+const PAINT_PATCH_GAIN = 3.4;
+const PAINT_MAX = 0.85;
+/** How much more of the white edge lines shows than of the centre line on packed snow. */
+const EDGE_LINE_BOOST = 0.25;
+export function paintVisibility(blotch: number): number {
+  return Math.min(Math.max(PAINT_FLOOR + blotch * PAINT_PATCH_GAIN, PAINT_FLOOR), PAINT_MAX);
+}
+
 /** Coverage of a painted line of width `width` centred at `centre`, both in metres across. */
 function lineCoverage(x: number, centre: number, width: number, pixel: number): number {
   const d = Math.abs(x - centre) - width / 2;
@@ -116,88 +137,144 @@ function lineCoverage(x: number, centre: number, width: number, pixel: number): 
 /** The road-scale texture bytes of one surface (RGBA each, the roughness in every channel). */
 export interface RoadTextureData {
   albedo: Uint8Array;
-  roughness: Uint8Array;
+  roughness: Uint8Array | null;
+}
+
+/** The noise fields every road surface shares (built once, reused: generation time, #108). */
+interface RoadNoise {
+  /** Fine grain, -1..1. */
+  grain: Float32Array;
+  /** Snow cover over the paint, about -0.5..0.5: high values mean thin cover. */
+  blotch: Float32Array;
+}
+let sharedNoise: RoadNoise | null = null;
+
+/**
+ * Noise fields over the road-scale texture, tiling along v (the period) so the pattern repeats
+ * seamlessly: a fine grain (about 2 px), and two layers of snow cover over the paint, elongated
+ * along the road as traffic smears it.
+ */
+function roadNoise(): RoadNoise {
+  if (sharedNoise) return sharedNoise;
+  const width = ROAD_TEXTURE_WIDTH;
+  const height = ROAD_TEXTURE_HEIGHT;
+  const grain = tileableNoise(width, 7, [{ cells: 64, cellsY: 256, weight: 1 }], height);
+  const blotchA = tileableNoise(width, 23, [{ cells: 8, cellsY: 128, weight: 1 }], height);
+  const blotchB = tileableNoise(width, 29, [{ cells: 32, cellsY: 256, weight: 1 }], height);
+  const blotch = new Float32Array(width * height);
+  for (let k = 0; k < blotch.length; k++) {
+    grain[k] = 2 * (grain[k] as number) - 1;
+    blotch[k] = (2 * (blotchA[k] as number) - 1) * 0.6 + (2 * (blotchB[k] as number) - 1) * 0.4;
+  }
+  sharedNoise = { grain, blotch };
+  return sharedNoise;
 }
 
 /**
  * The road-scale textures of one road surface for a reference 7 m two-lane road: u runs from the
  * right edge (0) to the left edge (1), v along one `MARKING_PERIOD`. Plain bytes, so it builds
- * without a DOM, and the same bytes on every call.
+ * without a DOM, and the same bytes on every call. The roughness bytes are left out (null) when
+ * `withRoughness` is false: the basic tier never reads them.
  */
-export function buildRoadTextureData(surface: SurfaceId, roadWidth = 7): RoadTextureData {
+export function buildRoadTextureData(
+  surface: SurfaceId,
+  roadWidth = 7,
+  withRoughness = true,
+): RoadTextureData {
   const width = ROAD_TEXTURE_WIDTH;
   const height = ROAD_TEXTURE_HEIGHT;
   const albedo = new Uint8Array(4 * width * height);
-  const roughness = new Uint8Array(4 * width * height);
+  const roughness = withRoughness ? new Uint8Array(4 * width * height) : null;
   const snowy = surface === 'packedSnow';
   const base: Rgb = snowy ? ROAD_COLOURS.packedSnow : ROAD_COLOURS.asphalt;
   const pixelAcross = roadWidth / width;
   const half = roadWidth / 2;
-  // Wheel tracks: two per lane (lane centres at +/- half a lane), 1.8 m apart.
+  // Profiles across the road, per texture column (they do not change along it).
+  // Wheel tracks: two per lane (lane centres at +/- half a lane), 1.8 m apart; they never overlap.
   const tracks = [half / 2 - 0.9, half / 2 + 0.9, -half / 2 - 0.9, -half / 2 + 0.9];
-  // Noise fields over the texture, tiling along v (the period) so the pattern repeats seamlessly:
-  // a fine grain (about 2 px), and two layers of snow cover over the paint ("blotch", high
-  // values mean thin cover), elongated along the road as traffic smears it.
-  const grainField = tileableNoise(width, 7, [{ cells: 64, cellsY: 256, weight: 1 }], height);
-  const blotchA = tileableNoise(width, 23, [{ cells: 8, cellsY: 128, weight: 1 }], height);
-  const blotchB = tileableNoise(width, 29, [{ cells: 32, cellsY: 256, weight: 1 }], height);
+  const track = new Float64Array(width);
+  // Dry road: a faint damp sheen from melt just inside the drifted snow, gone by 0.75 m from the
+  // edge so the wheel paths look as dry as the surface the physics models (drill 1 compares dry
+  // with snow), then a little drifted snow within 0.4 m of the edge.
+  const wet = new Float64Array(width);
+  const drift = new Float64Array(width);
+  // Paint: edge lines 0.3 m inside each edge, a dashed centre line.
+  const edgeLines = new Float64Array(width);
+  const centreLine = new Float64Array(width);
+  for (let i = 0; i < width; i++) {
+    const across = ((i + 0.5) / width) * roadWidth - half; // m, + left
+    for (const centre of tracks) {
+      const t = Math.max(0, 1 - Math.abs(across - centre) / 0.38);
+      track[i] = Math.max(track[i] as number, t * t);
+    }
+    const edgeDistance = half - Math.abs(across);
+    wet[i] = 1 - smoothstep(0.45, 0.75, edgeDistance);
+    drift[i] = Math.max(0, 1 - edgeDistance / 0.4);
+    edgeLines[i] = Math.min(
+      lineCoverage(across, half - 0.3, LINE_WIDTH, pixelAcross) +
+        lineCoverage(across, -(half - 0.3), LINE_WIDTH, pixelAcross),
+      1,
+    );
+    centreLine[i] = lineCoverage(across, 0, LINE_WIDTH, pixelAcross);
+  }
+  const noise = roadNoise();
   const grainAmount = snowy ? 0.025 : 0.06;
   const colour = new Float64Array(3);
   for (let j = 0; j < height; j++) {
     const along = ((j + 0.5) / height) * MARKING_PERIOD;
     const dash = along % (MARKING_PERIOD / 2) < DASH_LENGTH ? 1 : 0;
     for (let i = 0; i < width; i++) {
-      const across = ((i + 0.5) / width) * roadWidth - half; // m, + left
       const k = j * width + i;
-      const grain = (2 * (grainField[k] as number) - 1) * grainAmount;
+      const grain = (noise.grain[k] as number) * grainAmount;
       colour[0] = base[0] * (1 + grain);
       colour[1] = base[1] * (1 + grain);
       colour[2] = base[2] * (1 + grain);
       let rough: number = snowy ? ROAD_ROUGHNESS.packedSnow : ROAD_ROUGHNESS.asphalt;
       rough += grain * 2;
-      const blotch =
-        (2 * (blotchA[k] as number) - 1) * 0.6 + (2 * (blotchB[k] as number) - 1) * 0.4;
+      const blotch = noise.blotch[k] as number;
       if (snowy) {
-        // Wheel tracks, packed darker and polished by tires.
-        for (const track of tracks) {
-          const t = Math.max(0, 1 - Math.abs(across - track) / 0.38);
-          if (t === 0) continue;
-          mixInto(colour, ROAD_COLOURS.wheelTrack, t * t * (0.55 + 0.25 * blotch));
-          rough = lerp(rough, ROAD_ROUGHNESS.wheelTrack, Math.min(1, t * t * 1.3));
+        // Wheel tracks, packed darker and polished by tires (drawn only: the grip is the same).
+        const t = track[i] as number;
+        if (t > 0) {
+          mixInto(colour, ROAD_COLOURS.wheelTrack, t * (0.55 + 0.25 * blotch));
+          rough = lerp(rough, ROAD_ROUGHNESS.wheelTrack, Math.min(1, t * 1.3));
         }
       } else {
-        // Dry road: a band wet from melt out to 0.9 m from each edge, drying by 1.4 m, then a
-        // little drifted snow within 0.4 m of the edge.
-        const edgeDistance = half - Math.abs(across);
-        const wet = (1 - smoothstep(0.9, 1.4, edgeDistance)) * (0.75 + 0.25 * blotch);
-        mixInto(colour, ROAD_COLOURS.wetAsphalt, wet);
-        rough = lerp(rough, ROAD_ROUGHNESS.wetAsphalt, wet);
-        const drift = Math.min(Math.max(0, 1 - edgeDistance / 0.4) * (0.6 + 0.4 * blotch), 1);
-        mixInto(colour, ROAD_COLOURS.packedSnow, drift);
-        rough = lerp(rough, ROAD_ROUGHNESS.edgeSnow, drift);
+        const w = (wet[i] as number) * (WET_SHEEN + 0.1 * blotch);
+        if (w > 0) {
+          mixInto(colour, ROAD_COLOURS.wetAsphalt, w);
+          rough = lerp(rough, ROAD_ROUGHNESS.wetAsphalt, w);
+        }
+        const d = Math.min((drift[i] as number) * (0.6 + 0.4 * blotch), 1);
+        if (d > 0) {
+          mixInto(colour, ROAD_COLOURS.packedSnow, d);
+          rough = lerp(rough, ROAD_ROUGHNESS.edgeSnow, d);
+        }
       }
-      // Paint: edge lines 0.3 m inside each edge, a dashed centre line.
-      const edgeLines = Math.min(
-        lineCoverage(across, half - 0.3, LINE_WIDTH, pixelAcross) +
-          lineCoverage(across, -(half - 0.3), LINE_WIDTH, pixelAcross),
-        1,
-      );
-      const centreLine = dash * lineCoverage(across, 0, LINE_WIDTH, pixelAcross);
-      // On snow the paint shows through only where the cover is thin.
-      const visible = snowy ? Math.min(Math.max((blotch - 0.05) * 2.2, 0), 0.75) : 0.95;
-      mixInto(colour, ROAD_COLOURS.white, edgeLines * visible);
-      mixInto(colour, ROAD_COLOURS.yellow, centreLine * visible);
-      rough = lerp(rough, ROAD_ROUGHNESS.paint, Math.min(edgeLines + centreLine, 1) * visible);
+      const edge = edgeLines[i] as number;
+      const centre = dash * (centreLine[i] as number);
+      if (edge > 0 || centre > 0) {
+        // On snow the paint shows through only partly.
+        const visible = snowy ? paintVisibility(blotch) : 0.95;
+        // White on grey snow has little contrast: the edge lines show a step more than the
+        // yellow centre line (and they sit outside the wheel tracks, where the plow scrapes).
+        const edgeVisible = snowy ? Math.min(visible + EDGE_LINE_BOOST, PAINT_MAX) : visible;
+        mixInto(colour, ROAD_COLOURS.white, edge * edgeVisible);
+        mixInto(colour, ROAD_COLOURS.yellow, centre * visible);
+        rough = lerp(rough, ROAD_ROUGHNESS.paint, Math.min(edge + centre, 1) * edgeVisible);
+      }
       const p = 4 * k;
       albedo[p] = Math.round(Math.min(Math.max(colour[0] as number, 0), 255));
       albedo[p + 1] = Math.round(Math.min(Math.max(colour[1] as number, 0), 255));
       albedo[p + 2] = Math.round(Math.min(Math.max(colour[2] as number, 0), 255));
       albedo[p + 3] = 255;
-      const r = Math.round(Math.min(Math.max(rough, 0.05), 1) * 255);
-      roughness[p] = r;
-      roughness[p + 1] = r;
-      roughness[p + 2] = r;
-      roughness[p + 3] = 255;
+      if (roughness) {
+        const r = Math.round(Math.min(Math.max(rough, 0.05), 1) * 255);
+        roughness[p] = r;
+        roughness[p + 1] = r;
+        roughness[p + 2] = r;
+        roughness[p + 3] = 255;
+      }
     }
   }
   return { albedo, roughness };
@@ -212,22 +289,30 @@ export function buildRoadDetailNormalData(surface: SurfaceId): Uint8Array {
 
 interface RoadTextures {
   albedo: DataTexture;
-  roughness: DataTexture;
+  /** Built the first time the physical tier asks for it. */
+  roughness: DataTexture | null;
 }
 
 const textureCache = new Map<SurfaceId, RoadTextures>();
 const detailCache = new Map<SurfaceId, DataTexture>();
 
-function roadTextures(surface: SurfaceId): RoadTextures {
+/**
+ * The road-scale textures of one surface, built once and shared. The roughness map is built only
+ * for the physical tier; if the basic tier came first, the colour texture it uses is kept (the
+ * bytes are the same) and only the roughness is added.
+ */
+function roadTextures(surface: SurfaceId, withRoughness: boolean): RoadTextures {
   const cached = textureCache.get(surface);
-  if (cached) return cached;
-  const data = timed(() => buildRoadTextureData(surface));
+  if (cached && (cached.roughness || !withRoughness)) return cached;
+  const data = timed(() => buildRoadTextureData(surface, 7, withRoughness));
   const across = { wrapS: ClampToEdgeWrapping, wrapT: RepeatWrapping } as const;
   const w = ROAD_TEXTURE_WIDTH;
   const h = ROAD_TEXTURE_HEIGHT;
-  const textures = {
-    albedo: dataTexture(data.albedo, w, h, { colour: true, ...across }),
-    roughness: dataTexture(data.roughness, w, h, { colour: false, ...across }),
+  const textures: RoadTextures = {
+    albedo: cached?.albedo ?? dataTexture(data.albedo, w, h, { colour: true, ...across }),
+    roughness: data.roughness
+      ? dataTexture(data.roughness, w, h, { colour: false, ...across })
+      : null,
   };
   textureCache.set(surface, textures);
   return textures;
@@ -258,7 +343,7 @@ export function roadMaterial(surface: SurfaceId, tier: GroundMaterialTier): Mate
   const key = `${surface}:${tier}`;
   const cached = materialCache.get(key);
   if (cached) return cached;
-  const textures = roadTextures(surface);
+  const textures = roadTextures(surface, tier === 'physical');
   const material =
     tier === 'basic'
       ? new MeshLambertMaterial({ map: textures.albedo, vertexColors: true })

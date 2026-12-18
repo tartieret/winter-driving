@@ -2612,9 +2612,18 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     around the sun); the fog has the horizon's colour, so distant snow melts into the sky. The fog
     keeps its distances (it starts at 60 m on every preset and is opaque at the draw distance).
   - **Ground, medium and high:** physically based materials with roughness and normal maps. Packed
-    snow: wheel tracks packed darker and polished glossy by tires (they catch the sun at a low
-    angle), paint showing in patches, fine snow grain. Dry asphalt: dark and rough, wet and glossy
-    in a band inside each edge from melt, a little snow at the edge. Terrain and snowbanks: soft,
+    snow: a step greyer than the plowed bank beside it, so the road's edges read; wheel tracks
+    packed darker and polished glossy by tires (they catch the sun at a low angle); the centre
+    line and edge lines partly covered (a thin film of snow over the whole line, brighter patches
+    where traffic wore it thin) but readable along their length as lane cues (R9), with paint as
+    matte as the snow so the sky's reflection does not wash it out at a low angle; fine snow
+    grain. Dry asphalt: dark and rough, a faint damp sheen just inside the snow at each edge that
+    stays out of the wheel paths, a little snow at the edge.
+  - **Looks only, no grip:** the glossy wheel tracks, the damp sheen and every other mark on the
+    road are drawn, nothing more. They have exactly the grip of the rest of the lane: the tire
+    model gives one grip per surface type (packed snow, dry asphalt) across the whole lane
+    (Product Rule 1, graphics never change handling). A driver should not read a polished track
+    in the simulator as more slippery than the snow beside it. Terrain and snowbanks: soft,
     lumpy snow (smooth shading instead of flat facets), gentle variation in brightness over tens
     of metres, greyer plowed snow on the bank next to the road. The terrain keeps the collider's
     exact shape: the soft look is shading, not moved vertices.
@@ -2630,8 +2639,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   collider does not have); height-dependent fog (the terrain's relief is a few metres, so it would
   not show).
 - **Why:** #108: a clear step toward realism a person notices at once. The cues are those a driver
-  reads on a winter road: glossy polished tracks, wet edges on bare asphalt, plowed banks, blue
-  shade. Product Rule 1: all visual, the surface and grip come from the scenario and the tire
+  reads on a winter road: lane markings partly under snow, glossy polished tracks, plowed
+  banks, blue shade. Product Rule 1: all visual, the surface and grip come from the scenario and the tire
   model unchanged.
 - **Where:** `src/render/scene.ts`, `src/render/sky.ts`, `src/render/quality.ts`,
   `src/render/materials/` (road, terrain, noise, textures), `src/render/roadMesh.ts`; W19.
