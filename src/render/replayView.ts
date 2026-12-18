@@ -60,5 +60,6 @@ export class ReplayFramer {
     scene.car.applyVehicleState(frame.state);
     focusSunOn(scene.winter, frame.state.position);
     rig.update(frame.state, dtS);
+    scene.car.setDriverView(rig.mode === 'driver');
   }
 }

@@ -13,18 +13,46 @@ describe('quality presets', () => {
     for (const id of QUALITY_PRESET_IDS) {
       expect(Object.keys(QUALITY_PRESETS[id]).sort()).toEqual(
         [
+          'carDetail',
+          'carSnow',
           'drawDistance',
-          'environmentLighting',
+          'materialTier',
           'maxPixelRatio',
-          'physicalMaterials',
           'shadowMapSize',
-          'shadowSoftness',
           'shadows',
+          'treeDensity',
+          'environmentLighting',
+          'physicalMaterials',
+          'shadowSoftness',
           'snowSparkle',
           'textureAnisotropy',
         ].sort(),
       );
     }
+  });
+
+  it('keeps low light and puts the main look at medium, the snow on the car at high (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect([low.materialTier, low.carDetail, low.carSnow]).toEqual(['basic', 'low', false]);
+    expect([medium.materialTier, medium.carDetail, medium.carSnow]).toEqual(['pbr', 'full', false]);
+    expect([high.materialTier, high.carDetail, high.carSnow]).toEqual(['pbr', 'full', true]);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      expect([s.materialTier, s.carDetail, s.carSnow]).toEqual([
+        QUALITY_PRESETS[id].materialTier,
+        QUALITY_PRESETS[id].carDetail,
+        QUALITY_PRESETS[id].carSnow,
+      ]);
+    }
+  });
+
+  it('draws fewer trees at low only (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.treeDensity).toBeGreaterThan(0);
+    expect(low.treeDensity).toBeLessThan(medium.treeDensity);
+    expect([medium.treeDensity, high.treeDensity]).toEqual([1, 1]);
+    for (const id of QUALITY_PRESET_IDS)
+      expect(renderSettingsFor(id, 1).treeDensity).toBe(QUALITY_PRESETS[id].treeDensity);
   });
 
   it('keeps low light, gives medium the main look and high the extras (#108)', () => {

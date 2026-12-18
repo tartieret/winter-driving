@@ -37,8 +37,10 @@ import {
   createWinterScene,
   focusSunOn,
 } from './scene';
+import { applyMaterialTier } from './materials/tier';
 import { textureStats } from './materials/textures';
 import { createScenarioWorld } from './roadMesh';
+import { createScenarioTrees } from './trees';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
 
 /** Field of view change per key press, degrees. */
@@ -75,6 +77,8 @@ export function startDevScene(host: HTMLElement, search: string): void {
   host.dataset['scenario'] = scenario.id;
   const settings = renderSettingsFor(preset, window.devicePixelRatio);
   const world = createScenarioWorld(scenario, {}, settings);
+  const trees = createScenarioTrees(scenario, world.terrain);
+  world.group.add(trees.group);
   winter.scene.add(world.group);
   // The placeholder ground stays as a far snowfield, just under the lowest terrain.
   winter.ground.position.y = world.minY - 0.5;
@@ -94,11 +98,14 @@ export function startDevScene(host: HTMLElement, search: string): void {
   const car = new SedanModel(dims);
   winter.scene.add(car.root, car.contactShadow);
 
+  trees.setDensity(settings.treeDensity);
   applySceneSettings(winter, settings, renderer);
   // Time spent generating the ground textures so far (#108 budget: about 150 ms at medium).
   host.dataset['textureMs'] = textureStats.generationMs.toFixed(1);
   applyRendererSettings(renderer, settings);
   car.setContactShadow(settings.contactShadow);
+  car.applyQuality(settings);
+  applyMaterialTier(world.group, settings.materialTier);
 
   const rig = new CameraRig(
     winter.camera,
@@ -171,6 +178,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
       car.applyVehicleState(state);
       focusSunOn(winter, state.position);
       rig.update(state, dtS);
+      car.setDriverView(rig.mode === 'driver');
       const renderBegan = performance.now();
       renderer.render(winter.scene, winter.camera);
       const ended = performance.now();

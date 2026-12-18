@@ -1,4 +1,13 @@
-import { Quaternion, Vector3 } from 'three';
+import {
+  Box3,
+  Mesh,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  Quaternion,
+  Vector3,
+  type Material,
+  type Object3D,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import type { PerWheel, Quat } from '../physics/types';
 import {
@@ -9,6 +18,8 @@ import {
   type SedanDimensions,
   type SedanPose,
 } from './sedan';
+import { TAILLIGHT_GLOW } from './materials/car';
+import { renderSettingsFor } from './quality';
 
 const dims = GENERIC_SEDAN_DIMENSIONS;
 
@@ -177,5 +188,123 @@ describe('contact shadow', () => {
     expect(model.contactShadow.rotation.x).toBe(0);
     expect(model.contactShadow.rotation.z).toBe(0);
     expect(model.contactShadow.rotation.y).toBeCloseTo(Math.PI / 2, 9);
+  });
+});
+
+/** A named part of the car's body; throws when it is missing. */
+function part(model: SedanModel, name: string): Object3D {
+  const found = model.body.getObjectByName(name);
+  if (!found) throw new Error(`no ${name}`);
+  return found;
+}
+
+describe('look and quality (#108)', () => {
+  const meshes = (model: SedanModel): Mesh[] => {
+    const out: Mesh[] = [];
+    model.root.traverse((n) => {
+      if (n instanceof Mesh) out.push(n);
+    });
+    return out;
+  };
+
+  it('stays under 30 k triangles at full detail, and has fewer at low', () => {
+    const model = new SedanModel();
+    model.applyQuality(renderSettingsFor('high', 1));
+    const full = model.triangleCount();
+    model.applyQuality(renderSettingsFor('low', 1));
+    const low = model.triangleCount();
+    expect(full).toBeLessThan(30_000);
+    expect(low).toBeLessThan(full / 2);
+    model.dispose();
+  });
+
+  it('draws in at most 16 meshes: one per material on the body, the door mirrors, the cabin, tyre and rim per wheel', () => {
+    const model = new SedanModel();
+    const all = meshes(model);
+    expect(all.length).toBeLessThanOrEqual(16);
+    for (const wheel of model.wheels) expect(wheel.spin.children).toHaveLength(2);
+    for (const mesh of all) expect(mesh.castShadow).toBe(mesh.name !== 'sedan-interior');
+    // Only one of the door mirrors and the cabin is drawn at a time.
+    expect(all.filter((m) => m.visible)).toHaveLength(
+      all.length - 1 - (part(model, 'sedan-snow').visible ? 0 : 1),
+    );
+    model.dispose();
+  });
+
+  it('shows the cabin and hides the door mirrors for the driver camera only, across rebuilds', () => {
+    const model = new SedanModel();
+    const interior = (): Object3D => {
+      const found = model.root.getObjectByName('sedan-interior');
+      if (!found) throw new Error('no interior');
+      return found;
+    };
+    expect(interior().visible).toBe(false);
+    expect(part(model, 'sedan-mirrors').visible).toBe(true);
+    model.setDriverView(true);
+    expect(interior().visible).toBe(true);
+    expect(part(model, 'sedan-mirrors').visible).toBe(false);
+    // A change of detail rebuilds the meshes and keeps the view.
+    model.applyQuality(renderSettingsFor('low', 1));
+    expect(interior().visible).toBe(true);
+    expect(part(model, 'sedan-mirrors').visible).toBe(false);
+    expect(model.root.getObjectsByProperty('name', 'sedan-interior')).toHaveLength(1);
+    model.setDriverView(false);
+    expect(interior().visible).toBe(false);
+    expect(part(model, 'sedan-mirrors').visible).toBe(true);
+    model.dispose();
+  });
+
+  it('uses clear-coated paint at medium and high, a standard material at low', () => {
+    const model = new SedanModel();
+    const paint = (): Material => (part(model, 'sedan-paint') as Mesh).material as Material;
+    model.applyQuality(renderSettingsFor('medium', 1));
+    expect(paint()).toBeInstanceOf(MeshPhysicalMaterial);
+    expect((paint() as MeshPhysicalMaterial).clearcoat).toBeGreaterThan(0);
+    model.applyQuality(renderSettingsFor('low', 1));
+    expect(paint()).toBeInstanceOf(MeshStandardMaterial);
+    expect(paint()).not.toBeInstanceOf(MeshPhysicalMaterial);
+    model.dispose();
+  });
+
+  it('shows the snow on the car at high only', () => {
+    const model = new SedanModel();
+    const snow = (): boolean => part(model, 'sedan-snow').visible;
+    for (const id of ['low', 'medium', 'high'] as const) {
+      model.applyQuality(renderSettingsFor(id, 1));
+      expect(snow(), id).toBe(id === 'high');
+    }
+    model.dispose();
+  });
+
+  it('lights the tail lamps brighter while the brake is on, read from the driver input', () => {
+    const model = new SedanModel();
+    const glow = (): number =>
+      ((part(model, 'sedan-taillights') as Mesh).material as MeshStandardMaterial)
+        .emissiveIntensity;
+    model.applyVehicleState(pose());
+    expect(glow()).toBe(TAILLIGHT_GLOW.running);
+    const state = { ...pose(), input: { brake: 0.6 } };
+    model.applyVehicleState(state);
+    expect(glow()).toBe(TAILLIGHT_GLOW.braking);
+    expect(state.input.brake).toBe(0.6);
+    model.applyVehicleState({ ...pose(), input: { brake: 0 } });
+    expect(glow()).toBe(TAILLIGHT_GLOW.running);
+    model.dispose();
+  });
+
+  it('keeps the body over its wheels, clear of the ground, within its overall size', () => {
+    const model = new SedanModel();
+    model.applyVehicleState(pose());
+    model.root.updateMatrixWorld(true);
+    const box = new Box3().setFromObject(model.body);
+    // Ground is y = 0 with the CG at cgHeight.
+    expect(box.min.y).toBeGreaterThan(0.15);
+    expect(box.max.y).toBeLessThan(1.6);
+    expect(box.max.x - box.min.x).toBeLessThan(2.1);
+    expect(box.max.z - box.min.z).toBeGreaterThan(4.5);
+    expect(box.max.z - box.min.z).toBeLessThan(4.95);
+    const tyre = new Box3().setFromObject(model.wheels[0].spin.children[0] as Mesh);
+    expect(tyre.min.y).toBeCloseTo(0, 2);
+    model.dispose();
   });
 });

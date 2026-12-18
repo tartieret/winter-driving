@@ -2681,10 +2681,10 @@ R40, R43 and R44
 - **To reverse:** change `DRILL_FAILED_TOTAL_CAP`, or drop it from `createDrillRegistry` (no cap,
   as before); the drill 3 validation test then shows the orderings it pins.
 
-### R51. Graphics upgrade, light, sky and ground: winter sun, sky, tone mapping and PBR snow
+### R52. Graphics upgrade, light, sky and ground: winter sun, sky, tone mapping and PBR snow
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
-**PR:** (this PR)
+**PR:** #151
 
 - **Decided:**
   - **Light:** a clear winter day with a low sun, 21 degrees above the horizon (a December noon in
@@ -2733,6 +2733,67 @@ R40, R43 and R44
   `src/render/materials/` (road, terrain, noise, textures), `src/render/roadMesh.ts`; W19.
 - **To reverse:** set `physicalMaterials` and `environmentLighting` off in every preset for the
   old ground; the sun direction, colours and exposure are constants in `scene.ts` and `sky.ts`.
+
+### R53. Graphics upgrade, car and roadside: what each quality preset draws, and the look
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** #152
+
+- **Decided:**
+  - **Quality presets** (spec 9) gain four explicit fields (`src/render/quality.ts`): the
+    material tier of the car and the roadside objects (`basic` at low: Lambert or a plain
+    standard material, colour maps only; `pbr` at medium and high: standard and physical
+    materials with generated maps), the car's mesh detail (fewer segments at low: about 5,500
+    triangles against 14,500), a little snow on the car's roof and at the base of the
+    windscreen (high only), and the share of the roadside trees drawn (40 % at low, evenly
+    thinned; all at medium and high). Shadows, draw distance and pixel ratio are unchanged.
+  - **Car:** a generic modern sedan, no brand (W11), red paint with a clear coat at medium and
+    high, dark tinted glass with body-coloured pillars, black trim (grille, intakes, wheel wells,
+    mirror stalks), head lamps glowing as daytime running lights, tail lamps and a light bar that
+    glow brighter as soon as the brake pedal is pressed (read from the driver input, as a real
+    brake-light switch), 215/55 R17 tyres with a tread pattern, five double-spoke rims.
+  - **Driver camera:** a minimal cabin frames the view from the seat: a dark dashboard across the
+    bottom (its top edge about 21° below the horizon, so it hides only the near half of the
+    hood; the rest of the hood stays visible to judge where the car points), a low instrument
+    hood in front of the driver, the A-pillars, the roof's edge along the top (from about 27°
+    above the horizon) and an interior mirror at the top right (about 30° right, 17° up; it
+    shows no reflection). The parts sit where they appear in a compact sedan from the driver's
+    seat, about 120 triangles in one matte draw call; the door mirrors are hidden for this
+    camera only, and the cabin is not drawn by the chase and top-down cameras. The field of
+    view setting is unchanged. The paint's clear coat is thinner and its sky reflection dimmer
+    than at first, so the hood reads as red paint, not a pale glare.
+  - **Trees:** snow-laden spruces (three branch layers, 7 to 17 m tall, varied tint and taper):
+    dark green needles on the steep skirt of each layer and snow on its shallow upper face (the
+    snow follows each facet's slope), from 10 m beyond any road's paved edge out to the terrain's
+    edge, thinner near the road and in clusters, none in the creek under the bridge. Scenery only: no collider, no shadow. Low draws
+    40 % of them, for margin on a weak laptop.
+  - **Guard rails:** drawn as a galvanised W-beam (two ridges) on posts. Until now each rail's
+    collider boxes were also drawn, as a grey wall that hid the beam and the posts; they are no
+    longer drawn (the collider is unchanged). The beam's face toward the road is the collider's
+    face, so a car stops against the steel it sees; behind the beam, the collider fills the space
+    the posts' blockouts would.
+  - **Start of a run:** after a new road loads or the quality preset changes, the run's clock
+    starts only once the new materials are compiled and drawn (`src/app/session.ts`). The screen
+    may hold still for a moment before the run starts, never while it goes.
+  - **Cones:** orange with two white retroreflective collars on a black base plate.
+  - **Bridge:** concrete with a mottled surface; the frozen creek has a soft sheen.
+- **Alternatives:** (1) a car model file (glTF) from an outside source (a download and a licence;
+  W11 chose code); (2) all trees at low too (they are instanced, but a weak laptop gains margin
+  from fewer), or a shorter tree draw distance at low (thinning keeps the forest's look); (3)
+  tree shadows (the sun's shadow covers only the 24 m around the car, which no tree reaches);
+  (5) for the driver camera, a modelled door mirror instead of the cabin (it shows at the edge of
+  the view without framing it, and a mirror with a working reflection costs a second render), or
+  no cabin at all (the hood alone, with the door mirror floating in the corner);
+  (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m).
+- **Why:** the owner asked for a clear step toward realism before the simulator is shared
+  (2026-12-18, #108); a car, rails and trees that read as real ones are what a driver looks at
+  most. Product rule 1 holds: the render reads the physics state and never writes it.
+- **Where:** `src/render/sedan.ts`, `src/render/sedanGeometry.ts`, `src/render/sedanInterior.ts`,
+  `src/render/trees.ts`,
+  `src/render/objects.ts`, `src/render/guardRail.ts`, `src/render/bridge.ts`,
+  `src/render/materials/`, `src/render/quality.ts`.
+- **To reverse:** set the preset fields back (`materialTier: 'basic'` everywhere gives the old
+  cost), or revert the PR.
 
 ## Blocked
 

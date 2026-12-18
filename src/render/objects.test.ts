@@ -5,7 +5,13 @@ import { buildRoadGeometry, roadSurfacePoint, sampleRoad } from '../scenarios/ge
 import { trainingAreaScenario } from '../scenarios/trainingArea';
 import type { Marker, Road } from '../scenarios/types';
 import { objectShapes } from '../worker/world/objects';
-import { createScenarioObjects, MARKER_LINE_DEPTH, markerLineGeometry } from './objects';
+import { CONE_V0 } from './materials/objects';
+import {
+  coneGeometry,
+  createScenarioObjects,
+  MARKER_LINE_DEPTH,
+  markerLineGeometry,
+} from './objects';
 
 const geometries = tinyScenario.roads.map(buildRoadGeometry);
 
@@ -18,6 +24,11 @@ describe('scenario objects', () => {
       const shapes = objectShapes(object, geometries[0] as (typeof geometries)[number]);
       if (!node) throw new Error(`no node for object ${i}`);
       const meshes = node instanceof Group ? node.children : [node];
+      // Guard rails are drawn by ./guardRail.ts (a beam on posts): their node here is empty.
+      if (object.kind === 'guardRail') {
+        expect(meshes).toHaveLength(0);
+        return;
+      }
       expect(meshes, object.kind).toHaveLength(shapes.length);
       meshes.forEach((mesh, k) => {
         const shape = shapes[k];
@@ -89,5 +100,26 @@ describe('markerLineGeometry', () => {
     const normal = line.getAttribute('normal');
     for (let i = 0; i < normal.count; i++) expect(normal.getY(i)).toBeGreaterThan(0.99);
     line.dispose();
+  });
+});
+
+describe('cone geometry (#108)', () => {
+  it('stands a cone on a thin base plate inside its collider height, its v from the plate up', () => {
+    const g = coneGeometry(0.15, 0.35);
+    g.computeBoundingBox();
+    const box = g.boundingBox;
+    if (!box) throw new Error('no bounding box');
+    expect(box.min.y).toBeCloseTo(-0.35, 6);
+    expect(box.max.y).toBeCloseTo(0.35, 6);
+    const uv = g.getAttribute('uv');
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let i = 0; i < uv.count; i++) {
+      minV = Math.min(minV, uv.getY(i));
+      maxV = Math.max(maxV, uv.getY(i));
+    }
+    expect(minV).toBeLessThan(CONE_V0);
+    expect(maxV).toBeCloseTo(1, 6);
+    g.dispose();
   });
 });

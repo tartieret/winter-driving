@@ -136,6 +136,7 @@ export function startDevReplay(host: HTMLElement, search: string): void {
   applySceneSettings(winter, settings, renderer);
   applyRendererSettings(renderer, settings);
   car.setContactShadow(settings.contactShadow);
+  car.applyQuality(settings);
   const rig = new CameraRig(winter.camera, dims, 'chase');
 
   const framer = new ReplayFramer();
