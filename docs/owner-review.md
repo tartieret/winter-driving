@@ -685,6 +685,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   (demand, ceiling, slip limit), the conflict rule in `src/physics/aids/hook.ts`.
 - **To reverse:** change the constants or the rule there; `abs.test.ts` and `driverAids.test.ts`
   check each behaviour.
+
 ### R19. A drivable preview on the default page until the app shell
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-17 · **Issue:** #31

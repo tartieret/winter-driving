@@ -117,7 +117,7 @@ function buildOverlay(): {
   const notes = el(
     'p',
     'preview-notes',
-    'Not in yet: ABS, traction and stability control, drills, coaching and sound. A gamepad works if one is connected (left stick, triggers).',
+    'ABS is on. Not in yet: traction and stability control, drills, coaching and sound. A gamepad works if one is connected (left stick, triggers).',
   );
 
   root.append(title, preview, disclaimer, fieldset, start, status, keys, notes);
