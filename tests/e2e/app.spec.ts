@@ -159,6 +159,10 @@ test('the drill list shows drills 1 to 7, those not landed yet coming soon', asy
   await expect(page.locator('.drill-item[data-drill="drill-2-abs-stop"]')).not.toHaveClass(
     /coming-soon/,
   );
+  // Drill 3 is playable (#39).
+  await expect(page.locator('.drill-item[data-drill="drill-3-abs-off"]')).not.toHaveClass(
+    /coming-soon/,
+  );
   await expect(page.getByText('ABS emergency stop')).toBeVisible();
   // Drill 4 is playable (#40).
   await expect(page.locator('.drill-item[data-drill="drill-4-hill-start"]')).not.toHaveClass(
@@ -279,6 +283,36 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   // At 1280x800 the drill list's Back button stays on screen below the message.
   await expect(page.locator('[data-menu="drills"] .menu-back')).toBeInViewport();
   await shoot(page, 'drill-list-end-of-session');
+  expect(errors).toEqual([]);
+});
+
+test('drill 3 (braking without ABS) runs from the drill list to its end (issue #39)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  const item = page.locator('.drill-item[data-drill="drill-3-abs-off"]');
+  await item.getByRole('button').click();
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  // The drill starts at 50 km/h with ABS off; holding the brake stops the car short of the
+  // cones (locked) and ends the run, completed.
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  await page.keyboard.down('ArrowDown');
+  await expect(app).toHaveAttribute('data-screen', 'ended', { timeout: 30_000 });
+  await page.keyboard.up('ArrowDown');
+  await expect(page.getByText('The run is over. Press R to try again.')).toBeVisible();
+  await expect(app).toHaveAttribute('data-run-outcome', 'completed', { timeout: 10_000 });
+  const score = Number(await app.getAttribute('data-run-score'));
+  expect(score).toBeGreaterThan(0);
+  expect(score).toBeLessThanOrEqual(100);
+  // R tries again from the start.
+  await page.keyboard.press('KeyR');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(app).not.toHaveAttribute('data-run-outcome', /.*/);
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
   expect(errors).toEqual([]);
 });
 

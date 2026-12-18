@@ -1857,6 +1857,118 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 - **To reverse:** change the values in `ABS_STOP_CALIBRATION` or the options in
   `absStopScoreOptions`; the validation test states the expected ranking.
 
+### R40. Drill 3 (braking without ABS): run rules, safe speed, the threshold-braking measure, and no failed-run cap (an open question)
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #39 ·
+**PR:** #124
+
+- **Decided:**
+  - **Set-up:** drill 2's stop with ABS off and fixed (`TRAINING_STARTS.drill3`, R31): 50 km/h in
+    the right lane, 70 m before the braking line, cones across the right lane 35 m after it. TCS
+    and ESC stay on (they do not act on a straight stop). The drill's prompt and feedback are the
+    merged coaching text (`STRINGS.coach.drills.absOff`, R34), no new wording.
+  - **Start speed kept at 50 km/h** (review of PR #124 proposed about 60 km/h, so that a locked
+    stop runs past the cones and only threshold braking, or easing off and steering, completes).
+    On the model that start does not work: from 60 km/h (52 to 58 km/h at the line, coasting or
+    holding speed) every stop hits the cones, the threshold stop with a lane change into the left
+    lane included, whenever the driver brakes and steers 0.3 s or more after the line; from 57 to
+    59 km/h the result flips on a few tenths of a second of reaction. Packed snow gives no grip to
+    spare for a 3.7 m lane change within 35 m at that speed, so the drill would teach nothing but
+    failure. The run outcome therefore still does not separate a locked stop from a threshold stop
+    (both stop short of the cones, about 28 m locked, 30 to 32 m at the threshold); the score does.
+  - **Run rules:** hitting a cone, or one wheel reaching the snowbank (its centre more than 0.4 m
+    past the paved edge, where the bank starts to rise; the rule and margin of drill 5, R42), fails
+    the run (listed first, so they win a tie). Steering into the free left lane stays on the road;
+    a quarter turn of steering held to the stop reaches the left bank, so the test drivers steer
+    for 0.7 s and straighten (a lane change). Stopping (under 0.5 m/s for 1 s) completes it; 25 s time limit (the approach takes 5 s
+    and a stop about 4 s). No line completes it: a car with locked wheels could cross one sliding
+    sideways (R29).
+  - **Prevention:** safe speed 55 km/h (the start speed plus 5 km/h for a driver holding it by eye)
+    over the approach, from the start to the braking line.
+  - **Technique:** two checks, equal weight: `progressiveBraking` and
+    `releaseLockedBrakesToSteer` (R30). Not `steerAroundObstacle`: its feedback speaks of ABS.
+  - **Threshold braking measure:** a new calibration, `thresholdBrakingUse` (default 0, which keeps
+    drill 1's measure unchanged). Drill 3 sets it to 0.8: a braking moment counts only when no
+    wheel is locked and the front axle uses at least 80 % of its grip. **The window that scores
+    well is a front friction use of 0.80 to about 0.95**: under 0.8 the moment does not count; over
+    about 0.95 the coach finds a front skid (no grip left to turn, the friction ellipse), and a
+    driver who keeps the pedal steady and the steering held, which is the technique, gets no
+    reaction-time points and the "Your correction came late" line. On the model: pedals 0.26 to
+    0.28 with a nudge of steering score 98 to 100; 0.30 with a nudge, and 0.28 with 90° of
+    steering wheel held to the stop, score 82 to 85 (the front skid fires; steered for 0.7 s and
+    straightened, 98 to 100); 0.26 with 90° held to the stop reaches the left snowbank and fails
+    at 79.4, just under a light pedal into the cones; 0.30 with 90° held locks the fronts under
+    combined slip and scores 68; a light 0.2 pedal scores 0 on the check (about 70 % of the grip,
+    and it hits the cones); a locked pedal (0.35 and up) scores under 0.05.
+  - **No cap on a failed run (tried and dropped).** Without a skid event a run collects
+    prevention, reaction time, smoothness and overcorrection (65 points) whatever its outcome, so
+    a run that hits the cones loses only the outcome's 5 points and the technique it missed. Review
+    rounds 1 to 4 tried to cap a failed run's total at 50 (`ScoreOptions.failedTotalCap`), and
+    each rule that kept the cap off a correct technique that fails narrowly also caught one:
+    capping every failed run put a late threshold stop that clips the cones (94) under the
+    classic mistake (round 2); capping a technique component under 0.8 caught a locked brake eased
+    off (ICBC p. 123; round 3); capping a run whose braking time was mostly light (over half of it
+    with the wheels rolling under the threshold) caught keyboard pulsing at the threshold, which
+    the drill allows (below), since pulses land on that 0.5 line (round 4). The findings went in
+    circles, so drill 3 sets no cap. The option stays in `src/coach/score.ts`, generic and tested
+    on its own (none by default, no drill sets it yet; drill 7 proposes it), with
+    `ScoreBreakdown.failedTotalCap` to say when a cap lowered the total.
+  - **What that leaves, on the model:** a run with no braking, or a light pedal (0.15 to 0.24),
+    that hits the cones scores **80 to 83**: above every completed stamp and hold (55 to 70),
+    and under every completed threshold stop (85 to 100), by only about 1 point against a 0.3
+    pedal (85, the top of the window). A threshold stop or a locked brake eased off to 0.25 that
+    clips the cones after braking late (86 to 94) still beats a stamp and hold from the same late
+    start (50 to 70) by more than 10 points.
+  - **Owner question: should a failed run be capped, and by what rule?** Options: (a) no cap, as
+    now: the score ranks technique, and the outcome weighs 5 of 100 (spec 8.4, W12); a light pedal
+    into the cones reads 80 and the post-run screen says the run failed. (b) A cap on every failed
+    run of every drill (simple, and drill 6 and 7 have the same gap), accepting that a correct
+    technique that fails narrowly ranks under a completed classic mistake. (c) A heavier outcome
+    weight for every drill (changes spec 8.4's weights). (d) A drill-3 rule on the braking itself,
+    which three attempts did not find without catching a correct technique.
+  - **Pedal-cycle allowance 25** (default 1): on the keyboard the brake reaches full in 0.5 s and
+    the wheels lock past about 0.35, so a keyboard driver brakes at the threshold by pulsing the
+    key, which ICBC describes (Learn to Drive Smart p. 116: "Quickly release the brake and press
+    hard again"). A pulsed stop takes up to about 10 s at two to three pulses a second; with the
+    default allowance it lost all its smoothness points.
+  - **Score on the model** (worker loop, replay, 60 fps, `tests/validation/absOffDrill.test.ts`):
+    threshold braking 85 to 100 (above), locked then eased off to 0.25 about 92, keyboard pulsing
+    92 to 93; the brake stamped down and held 70 without steering and 55 with steering (the
+    steering shows the front skid the driver did not answer), at pedals 0.6 and 1; a light pedal
+    into the cones, or no braking at all, 80 to 83 (failed). Braking 0.3 s and 0.5 s late:
+    threshold braking 94 and a locked brake eased off to 0.25 86 to 88 (the cones clipped), stamp
+    and hold 70 (completed) or 50 to 65 (failed). The test asserts every completed threshold stop
+    scores more than 10 points above every locked stop and above every failed light or no-brake
+    run (without the margin), threshold braking and a locked brake eased off to 0.25 more than 10
+    points above a stamp and hold from the same late start, whatever either outcome, and pins the
+    known limit: a light or no-brake run into the cones scores above every completed stamp and
+    hold.
+  - **App shell:** the shared drill-end notice and per-run report of drill 2 (R39,
+    `drillRunReport`); drill 3's scoring options travel with its registry entry
+    (`absOffDrillSource`).
+- **Alternatives:** a 60 km/h start (above: on packed snow nothing completes); a reference stopping
+  distance (a locked stop is about as short as a threshold stop on packed snow in this model, so
+  it would reward locking or nothing); a slip-ratio window around the tire's peak slip (packed
+  snow's curve is flat near its peak at slip 0.31, and the wheels lock before the slip gets there
+  under steady braking, so friction use reads "near the peak" better); a reaction rule where a
+  steady pedal under a front skid is not a late reaction (a change to every drill's reaction
+  measure, left for issue #115); a heavier outcome weight (changes every component's share, and a
+  completed locked stop would gain as much as a failed run loses); a failed-run cap of 50, on
+  every failed run, on a technique component under 0.8, or on a run that braked lightly (each
+  caught a correct technique, above).
+- **Why:** the issue asks the score to reward a pedal that keeps the tires near their peak, and
+  ICBC Learn to Drive Smart (p. 116) asks to "press down hard on the brake pedal, but not hard
+  enough to lock the wheels". A light pedal that hits the cones is neither the technique nor a
+  survival, but no cap rule spared every correct technique, so its score is left to the owner's
+  question above rather than to a rule that ranks a correct driver under the classic mistake.
+- **Where:** `src/scenarios/absOffDrill.ts` (`ABS_OFF_SAFE_SPEED`, `ABS_OFF_TIME_LIMIT`,
+  `ABS_OFF_THRESHOLD_USE`, `ABS_OFF_PEDAL_CYCLE_ALLOWANCE`, `ABS_OFF_BANK_MARGIN`,
+  `ABS_OFF_SCORE_OPTIONS`), `src/coach/score.ts` (`thresholdBrakingUse`, `failedTotalCap`,
+  `ScoreBreakdown.failedTotalCap`).
+- **To reverse:** change the constants in `src/scenarios/absOffDrill.ts`; set
+  `ABS_OFF_THRESHOLD_USE` to 0 for the plain "no wheel locked" measure; add `failedTotalCap` to
+  `ABS_OFF_SCORE_OPTIONS` to cap every failed run; drop `wheels` and `edgeMargin` from the road condition to fail only when every wheel is off.
+
 ### R41. Drill 4, gentle start on a hill: start, end of the run, scoring and TCS in the gentle-throttle check
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #40
@@ -2060,7 +2172,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     time (rear, or the front washing out at 1.5 times), the coach's overcorrection, a hit on the
     cones, **56 to 77**. A gentle lane change (55° over 3 s) makes no skid and scores 98.5.
 - **Known limits, waiting on other PRs:**
-  - Until drill 3's `failedTotalCap` (PR #124, R40) merges, a run that hits the cones without
+  - Until the `failedTotalCap` scoring option (PR #124, R40) merges, a run that hits the cones without
     skidding scores about **95** (only the outcome's 5 points are lost; the skid checks give a run
     without a skid full marks, R30). **Proposed:** cap a failed drill 7 run at 50 whatever its
     technique, once #124 merges, before the drill is released.
@@ -2153,8 +2265,8 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     100). In review, braking at the cue, then releasing and centring the wheel ran off the outside,
     failed, 95 (centring counted as steering against the swing); ignoring the brake cue and
     holding the wheel hit the inside cones, failed, 95. A driver who drives off the road and reads
-    95 of 100 may learn the wrong lesson. Options: cap the score of a failed run (drill 3's
-    `failedTotalCap`, PR #124, if it merges), or judge `steerTowardIntendedPath` by the heading
+    95 of 100 may learn the wrong lesson. Options: cap the score of a failed run (the
+    `failedTotalCap` option, PR #124, R40's owner question), or judge `steerTowardIntendedPath` by the heading
     against the road. Not done here: it changes spec 8.4's scoring for every drill.
 - **Alternatives:** a lift cue only (W18: no skid with the sourced tire); a faster start (64 km/h
   or more: braking slides the front first); a lower rear-skid threshold for this drill (spec 8.2

@@ -102,6 +102,7 @@ import { STRINGS, type ErrorReason } from '../ui/strings';
 import {
   isWorkerToMainMessage,
   PROTOCOL_VERSION,
+  RECORD_LIMIT_REASON,
   type MainToWorkerMessage,
   type ReplayMessage,
   type RunEndMessage,
@@ -561,7 +562,7 @@ export class DriveSession {
         this.syncFeedback();
         this.ended = true;
         this.notice.textContent =
-          message.reason === 'recordLimit'
+          message.reason === RECORD_LIMIT_REASON
             ? STRINGS.drive.recordingLimit
             : STRINGS.drive.drillEnded;
         this.notice.hidden = false;

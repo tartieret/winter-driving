@@ -374,3 +374,18 @@ the checks under `Unreleased`, then rename that heading to the release version.
   under scrub and ABS) and the loudness feel right. Why: the tests check the mappings, that no
   audio starts before a gesture and that settings persist; they cannot hear the sound or feel a
   pad.
+
+- **Drill 3, braking without ABS (PR #124, R40).** From Drills, run drill 3 with the keyboard and
+  with a gamepad. With the brake held down, turn the steering: the car should go straight on, and
+  the HUD grip meter should show the front tires sliding. Then brake firmly with the gamepad
+  trigger short of the lock and steer: the car should turn. With the keyboard, brake without
+  locking by pulsing the brake key (two or three short presses a second) and note whether a
+  keyboard driver can do it: the pedal reaches full in 0.5 s and the wheels lock past about a third
+  of it. The pulses should not cost smoothness points (the drill allows them, R40). Check that the
+  run ends with "The run is over. Press R to try again." once the car stops, and that R restarts
+  it. Then drive into the cones braking lightly or not at all, and stamp and hold the brake in
+  another run: the failed run scores about 80, above the completed stamp and hold (55 to 70),
+  since drill 3 caps no failed run (R40). Note whether that reads as wrong next to the post-run
+  screen's "failed", for R40's owner question. Why: the tests drive the model with scripted pedals
+  and keys; they cannot judge whether threshold braking is learnable on a keyboard or a trigger,
+  how the lock feels, or how a driver reads a high score on a failed run.

@@ -18,6 +18,7 @@
 
 import type { ScoreOptions } from '../coach/score';
 import type { DrillTitleKey } from '../ui/strings';
+import { absOffDrillSource } from './absOffDrill';
 import { FEEL_THE_GRIP } from './drill1FeelTheGrip';
 import { absStopDrillSource } from './drill2AbsStop';
 import { hillStartDrillSource } from './drill4HillStart';
@@ -204,6 +205,7 @@ function drillParts(scenario: Scenario, parts: readonly DrillPart[] | undefined)
 export const DRILL_SOURCES: readonly DrillSource[] = [
   FEEL_THE_GRIP,
   absStopDrillSource(),
+  absOffDrillSource(),
   hillStartDrillSource(),
   understeerDrillSource(),
   liftOffDrillSource(),

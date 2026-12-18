@@ -70,6 +70,7 @@ import {
   isMainToWorkerMessage,
   isVersionMismatch,
   PROTOCOL_VERSION,
+  RECORD_LIMIT_REASON,
   type DeviceInputMessage,
   type LoadScenarioMessage,
   type RecordLimitMode,
@@ -137,8 +138,8 @@ export function timeLimitMonitor(scenario: Scenario): RunMonitor {
   return { check: (state) => (state.step >= lastStep ? 'timeLimit' : null) };
 }
 
-/** End reason when a run reaches `MAX_RECORDED_STEPS`. */
-export const RECORD_LIMIT_REASON = 'recordLimit';
+/** End reason when a run reaches `MAX_RECORDED_STEPS` (defined in ./protocol.ts). */
+export { RECORD_LIMIT_REASON };
 
 /**
  * Fixed delay from an input's sampling to the simulation time it is applied at, ms (W16, owner
