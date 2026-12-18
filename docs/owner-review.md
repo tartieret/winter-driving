@@ -1226,8 +1226,9 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   every rule only reads the state the physics produced (Product Rule 1), and runs in about 1 µs
   per step, well inside the 0.1 ms step budget.
 - **Where:** `src/worker/runRules.ts` (`ScenarioRunMonitor`, `TRACK_SEARCH_RADIUS`,
-  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`), `src/scenarios/run.ts` (`RUN_END_REASONS`, `RUN_EVENT`,
-  `OUTCOME_WITHOUT_CONDITION`, `runResult`), `src/scenarios/drills.ts`, `src/worker/loop.ts`.
+  `MAX_CROSSING_JUMP`, `MARKER_REARM_DISTANCE`), `src/scenarios/run.ts` (`RUN_END_REASONS`,
+  `RUN_EVENT`, `OUTCOME_WITHOUT_CONDITION`, `runResult`), `src/scenarios/drills.ts`,
+  `src/worker/loop.ts`.
 - **To reverse:** set `OUTCOME_WITHOUT_CONDITION` to `'completed'` for the time limit; change a
   rule in `ScenarioRunMonitor.met` (`runRules.test.ts` and `runtime.test.ts` name each behaviour).
 
