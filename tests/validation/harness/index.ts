@@ -11,3 +11,4 @@ export * from './trace';
 export * from './worlds';
 export * from './workerRun';
 export * from './scenarioDrive';
+export * from './drillRun';
