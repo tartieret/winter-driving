@@ -13,12 +13,12 @@ describe('drill registry', () => {
   it('lists drills in order with their title key and success criteria', () => {
     const second = clone((s) => (s.id = 'second'));
     const registry = createDrillRegistry([
-      { scenario: clone() },
-      { scenario: second, titleKey: 'drillSecond' },
+      { scenario: clone(), titleKey: 'feelTheGrip' },
+      { scenario: second, titleKey: 'absStop' },
     ]);
     expect(registry.drills.map((d) => [d.id, d.titleKey])).toEqual([
-      ['tiny', 'tiny'],
-      ['second', 'drillSecond'],
+      ['tiny', 'feelTheGrip'],
+      ['second', 'absStop'],
     ]);
     expect(registry.get('second')?.scenario).toEqual(second);
     expect(registry.get('missing')).toBeUndefined();
@@ -27,7 +27,7 @@ describe('drill registry', () => {
 
   it('keeps a validated copy, not the source object', () => {
     const source = clone();
-    const entry = createDrillRegistry([{ scenario: source }]).get('tiny');
+    const entry = createDrillRegistry([{ scenario: source, titleKey: 'absStop' }]).get('tiny');
     source.start.speed = 30;
     expect(entry?.scenario.start.speed).toBe(0);
   });
@@ -50,18 +50,23 @@ describe('drill registry', () => {
   });
 
   it('refuses an invalid scenario, free drive and a repeated id', () => {
-    expect(() => createDrillRegistry([{ scenario: clone((s) => (s.start.speed = -1)) }])).toThrow(
-      /drill "tiny": .*start\.speed/,
-    );
+    expect(() =>
+      createDrillRegistry([{ scenario: clone((s) => (s.start.speed = -1)), titleKey: 'absStop' }]),
+    ).toThrow(/drill "tiny": .*start\.speed/);
     const free = clone((s) => {
       s.kind = 'freeDrive';
       s.scoring = null;
       s.run = { timeLimit: null, endConditions: [] };
     });
-    expect(() => createDrillRegistry([{ scenario: free }])).toThrow(/not a drill/);
-    expect(() => createDrillRegistry([{ scenario: clone() }, { scenario: clone() }])).toThrow(
-      /listed twice/,
+    expect(() => createDrillRegistry([{ scenario: free, titleKey: 'absStop' }])).toThrow(
+      /not a drill/,
     );
+    expect(() =>
+      createDrillRegistry([
+        { scenario: clone(), titleKey: 'absStop' },
+        { scenario: clone(), titleKey: 'absStop' },
+      ]),
+    ).toThrow(/listed twice/);
   });
 
   it('starts empty: the drills come with their scenarios', () => {

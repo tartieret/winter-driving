@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { formatGear, formatSpeedKmh, pedalPct, steerBar } from './previewHud';
+import { formatGear, formatSpeed, pedalPct, steerBar } from './previewHud';
 
 describe('preview HUD formatting', () => {
   it('shows the speed in whole km/h, never negative', () => {
-    expect(formatSpeedKmh(0)).toBe('0');
-    expect(formatSpeedKmh(10)).toBe('36');
-    expect(formatSpeedKmh(27.78)).toBe('100');
-    expect(formatSpeedKmh(-1)).toBe('0');
+    expect(formatSpeed(0, 'kmh')).toBe('0');
+    expect(formatSpeed(10, 'kmh')).toBe('36');
+    expect(formatSpeed(27.78, 'kmh')).toBe('100');
+    expect(formatSpeed(-1, 'kmh')).toBe('0');
+  });
+
+  it('shows the speed in whole mph when chosen', () => {
+    // 100 km/h = 62.14 mph; 26.8224 m/s = 60 mph exactly.
+    expect(formatSpeed(27.78, 'mph')).toBe('62');
+    expect(formatSpeed(26.8224, 'mph')).toBe('60');
+    expect(formatSpeed(-1, 'mph')).toBe('0');
   });
 
   it('names neutral and reverse', () => {

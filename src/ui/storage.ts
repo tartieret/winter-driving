@@ -35,6 +35,8 @@ import type { InputBindings } from '../input/bindings';
 import { DEFAULT_QUALITY_PRESET, parseQualityPreset } from '../render/quality';
 import type { QualityPresetId } from '../render/quality';
 import { isScenarioId } from '../scenarios/validate';
+import { DEFAULT_SPEED_UNIT, parseSpeedUnit } from './units';
+import type { SpeedUnit } from './units';
 import { deleteReplayDatabase, getStoredReplay, openReplayDatabase, putStoredReplay } from './idb';
 
 /** Every key this app writes to `localStorage` starts with this. */
@@ -83,6 +85,8 @@ export interface Settings {
   audioVolume: number;
   /** Whether the driver has acknowledged the first-launch disclaimer (spec 13). */
   disclaimerAcknowledged: boolean;
+  /** Unit of the speed readouts (`src/ui/units.ts`); the physics stays in m/s. */
+  speedUnit: SpeedUnit;
 }
 
 /** Default master volume, 0..1 (owner review R14). */
@@ -96,6 +100,7 @@ export function defaultSettings(): Settings {
     bindings: cloneBindings(DEFAULT_BINDINGS),
     audioVolume: DEFAULT_AUDIO_VOLUME,
     disclaimerAcknowledged: false,
+    speedUnit: DEFAULT_SPEED_UNIT,
   };
 }
 
@@ -264,6 +269,8 @@ export function parseSettings(value: unknown): Settings {
   if (isUnitInterval(value.audioVolume)) settings.audioVolume = value.audioVolume;
   if (typeof value.disclaimerAcknowledged === 'boolean')
     settings.disclaimerAcknowledged = value.disclaimerAcknowledged;
+  const speedUnit = parseSpeedUnit(value.speedUnit);
+  if (speedUnit) settings.speedUnit = speedUnit;
   return settings;
 }
 
@@ -275,7 +282,8 @@ function isValidSettings(s: Settings): boolean {
     parseFieldOfView(s.fieldOfViewDeg) !== undefined &&
     parseBindings(s.bindings) !== undefined &&
     isUnitInterval(s.audioVolume) &&
-    typeof s.disclaimerAcknowledged === 'boolean'
+    typeof s.disclaimerAcknowledged === 'boolean' &&
+    parseSpeedUnit(s.speedUnit) === s.speedUnit
   );
 }
 

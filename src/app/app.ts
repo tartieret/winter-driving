@@ -1,0 +1,244 @@
+/**
+ * The app shell (issue #31): boots the 3D view and the physics worker with a progress bar, then
+ * runs the screens (owner review R28):
+ *
+ * - **home**: title, honest framing, start-up progress, buttons to free drive, drills, settings;
+ * - **drills**: drills 1 to 7, each playable once in the drill registry (`src/scenarios/drills.ts`,
+ *   listed through `./drills.ts`), else "coming soon";
+ * - **freeDrive**: surface choice, Start, the key list;
+ * - **settings**: quality preset, field of view per camera, speed unit, stored through
+ *   `src/ui/storage.ts` and applied at once;
+ * - **driving** (and **ended**, after the recording limit): the road, the HUD;
+ * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu.
+ *
+ * The screen shows on `#app` as `data-screen`, the start-up state as `data-boot` (`loading`,
+ * `ready`), and the camera as `data-camera`, for the Playwright tests (tests/e2e/app.spec.ts).
+ */
+
+import { createAppStorage, type AppStorage, type Settings } from '../ui/storage';
+import {
+  buildDrills,
+  buildFreeDrive,
+  buildHome,
+  buildPause,
+  buildSettings,
+  el,
+  type MenuId,
+} from '../ui/menus';
+import { STRINGS } from '../ui/strings';
+import { DRILLS, type DrillRegistry } from '../scenarios/drills';
+import { drillSlots } from './drills';
+import { PREVIEW_SURFACE_LABELS, PREVIEW_SURFACES, previewScenario } from './previewScenario';
+import { DriveSession, NoWebglError } from './session';
+
+export type Screen = MenuId | 'driving' | 'ended' | 'error' | 'no-webgl';
+
+/** Screens shown over the road with the HUD. */
+const ON_ROAD: ReadonlySet<Screen> = new Set<Screen>(['driving', 'ended']);
+
+/** What a menu focuses when it opens: its first enabled button, unless listed here. */
+const FIRST_BUTTON = 'button:not([disabled])';
+const FIRST_CONTROL: Partial<Record<MenuId, string>> = {
+  // The checked quality preset (the first field), not Back at the bottom.
+  settings: 'input[type="radio"]:checked, input:not([type="radio"]), select',
+};
+
+export interface AppOptions {
+  storage?: AppStorage;
+  drills?: DrillRegistry;
+}
+
+export function startApp(host: HTMLElement, options: AppOptions = {}): void {
+  const storage = options.storage ?? createAppStorage();
+  const drills = options.drills ?? DRILLS;
+  let settings: Settings = storage.loadSettings();
+  document.body.classList.add('scene-mode');
+
+  // Menus.
+  const layer = el('div', 'menu-layer');
+  const home = buildHome();
+  const drillRows = drillSlots(drills).map((s) => ({
+    number: s.number,
+    id: s.id,
+    title: s.title,
+    available: s.drill !== undefined,
+  }));
+  const drillScreen = buildDrills(drillRows);
+  const freeDrive = buildFreeDrive(PREVIEW_SURFACES, PREVIEW_SURFACE_LABELS);
+  const pause = buildPause();
+  const settingsScreen = buildSettings({
+    quality: (quality) => updateSettings({ ...settings, quality }),
+    fieldOfView: (camera, deg) =>
+      updateSettings({
+        ...settings,
+        fieldOfViewDeg: { ...settings.fieldOfViewDeg, [camera]: deg },
+      }),
+    speedUnit: (speedUnit) => updateSettings({ ...settings, speedUnit }),
+  });
+  const menus: Record<MenuId, HTMLElement> = {
+    home: home.root,
+    drills: drillScreen.root,
+    freeDrive: freeDrive.root,
+    settings: settingsScreen.root,
+    pause: pause.root,
+  };
+  layer.append(...Object.values(menus));
+  if (storage.status().settingsAndScores === 'session')
+    settingsScreen.setNote(STRINGS.settings.sessionOnly);
+
+  // The driving session (3D view, worker, input, loop).
+  let session: DriveSession | null = null;
+  let screenValue: Screen = 'home';
+  /** Where the settings screen goes back to (home or pause). */
+  let settingsReturn: MenuId = 'home';
+  let ready = false;
+
+  const startButtons = (): HTMLButtonElement[] => [freeDrive.start, ...drillScreen.starts.values()];
+
+  const show = (next: Screen): void => {
+    screenValue = next;
+    host.dataset['screen'] = next;
+    for (const [id, root] of Object.entries(menus)) root.hidden = id !== next;
+    // Error and no-WebGL show their text on the home screen.
+    if (next === 'error' || next === 'no-webgl') home.root.hidden = false;
+    layer.hidden = ON_ROAD.has(next);
+    session?.setOnRoad(ON_ROAD.has(next));
+    if (session) host.dataset['camera'] = session.cameraMode;
+    const menu = menus[next as MenuId] as HTMLElement | undefined;
+    if (menu) {
+      // Focus the first control (settings) or the first enabled button, so the menus work from
+      // the keyboard.
+      menu.querySelector<HTMLElement>(FIRST_CONTROL[next as MenuId] ?? FIRST_BUTTON)?.focus();
+    } else if (document.activeElement instanceof HTMLElement) {
+      // Leave the focus on the page, not on a hidden button.
+      document.activeElement.blur();
+    }
+  };
+
+  const setBoot = (step: keyof typeof STRINGS.boot.steps, value: number): void => {
+    home.progress.value = value;
+    home.status.textContent = STRINGS.boot.steps[step];
+  };
+
+  const fail = (text: string, screen: 'error' | 'no-webgl'): void => {
+    home.progress.hidden = true;
+    home.status.textContent = text;
+    for (const b of [...startButtons(), home.drills, home.freeDrive]) b.disabled = true;
+    session?.pause();
+    show(screen);
+  };
+
+  function updateSettings(next: Settings): void {
+    settings = next;
+    session?.applySettings(settings);
+    const saved = storage.saveSettings(settings);
+    if (!saved.ok && saved.reason !== 'unavailable')
+      settingsScreen.setNote(STRINGS.settings.saveFailed);
+  }
+
+  // Navigation.
+  home.drills.addEventListener('click', () => show('drills'));
+  home.freeDrive.addEventListener('click', () => show('freeDrive'));
+  home.settings.addEventListener('click', () => openSettings('home'));
+  drillScreen.back.addEventListener('click', () => show('home'));
+  freeDrive.back.addEventListener('click', () => show('home'));
+  settingsScreen.back.addEventListener('click', () => show(settingsReturn));
+
+  function openSettings(from: MenuId): void {
+    settingsReturn = from;
+    settingsScreen.show(settings);
+    show('settings');
+  }
+
+  // Driving.
+  freeDrive.start.addEventListener('click', () => {
+    if (!session || !ready) return;
+    session.drive(previewScenario(freeDrive.surface()));
+    show('driving');
+  });
+  for (const [id, start] of drillScreen.starts) {
+    start.addEventListener('click', () => {
+      const drill = drills.get(id);
+      if (!session || !ready || !drill) return;
+      session.drive(drill.scenario);
+      show('driving');
+    });
+  }
+
+  const openPause = (): void => {
+    session?.pause();
+    show('pause');
+  };
+  const resume = (): void => {
+    if (!session) return;
+    session.resume();
+    show(session.runEnded ? 'ended' : 'driving');
+  };
+  const restart = (): void => {
+    session?.restart();
+    show('driving');
+  };
+  pause.resume.addEventListener('click', resume);
+  pause.restart.addEventListener('click', restart);
+  pause.settings.addEventListener('click', () => openSettings('pause'));
+  pause.menu.addEventListener('click', () => {
+    session?.pause();
+    show('home');
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    const s = screenValue;
+    if (ON_ROAD.has(s)) {
+      if (event.code === 'KeyR') restart();
+      else if (event.code === 'KeyC') {
+        session?.cycleCamera();
+        if (session) host.dataset['camera'] = session.cameraMode;
+      } else if (event.code === 'Escape') openPause();
+      else return;
+    } else if (event.code === 'Escape') {
+      if (s === 'pause') resume();
+      else if (s === 'settings') show(settingsReturn);
+      else if (s === 'drills' || s === 'freeDrive') show('home');
+      else return;
+    } else return;
+    event.preventDefault();
+  });
+
+  // A hidden tab pauses the drive (the keyboard adapter already releases the keys).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && screenValue === 'driving') openPause();
+  });
+
+  // Boot: the 3D view, then the physics worker.
+  host.replaceChildren();
+  setBoot('view', 0);
+  try {
+    session = new DriveSession(
+      {
+        onRunEnd: () => show('ended'),
+        onError: (reason) => fail(STRINGS.common.errors[reason], 'error'),
+      },
+      settings,
+    );
+  } catch (error) {
+    if (!(error instanceof NoWebglError)) throw error;
+    host.append(layer);
+    fail(STRINGS.common.noWebgl, 'no-webgl');
+    return;
+  }
+  session.view.append(layer);
+  host.append(session.view);
+  session.attach();
+  host.dataset['boot'] = 'loading';
+  show('home');
+  setBoot('physics', 1 / 3);
+  void session.boot().then(() => {
+    if (screenValue === 'error') return;
+    ready = true;
+    host.dataset['boot'] = 'ready';
+    setBoot('ready', 1);
+    freeDrive.start.textContent = STRINGS.freeDrive.start;
+    for (const b of startButtons()) b.disabled = false;
+  });
+}

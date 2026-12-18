@@ -1,29 +1,28 @@
 /**
- * The road of the drivable preview (src/app/preview.ts): a closed loop, about 1.4 km, so the
+ * The free-drive road of the app shell (src/app/app.ts) until the mountain highway (#44): a closed loop, about 1.4 km, so the
  * owner can drive without reaching the end of the road. Two identical halves, each a straight, a
  * gentle S-bend, a straight and a 180 degree left-hand turn (clothoid, arc, clothoid), so the loop
  * closes by symmetry: the second half is the first turned by 180 degrees.
  *
- * Preview only, not a drill: no markers, no scoring, no end condition. The real free-drive roads
- * and drills come with #36 and #44, and the app shell (#31) replaces this preview.
+ * Not a drill: no markers, no scoring, no end condition. The drills come with #37 to #43, and the
+ * mountain highway (#44) replaces this loop in free drive.
  */
 
 import type { SurfaceId } from '../physics/types';
 import type { RoadSegment, Scenario } from '../scenarios/types';
 import { SCENARIO_FORMAT_VERSION } from '../scenarios/types';
+import { STRINGS } from '../ui/strings';
 
-/** The surfaces the preview offers, in the order the start overlay lists them. */
+/** The surfaces free drive offers, in the order the free-drive screen lists them. */
 export const PREVIEW_SURFACES = [
   'packedSnow',
   'dryAsphalt',
 ] as const satisfies readonly SurfaceId[];
 export type PreviewSurface = (typeof PREVIEW_SURFACES)[number];
 
-/** Labels for the start overlay. */
-export const PREVIEW_SURFACE_LABELS: Readonly<Record<PreviewSurface, string>> = {
-  packedSnow: 'Packed snow',
-  dryAsphalt: 'Dry road',
-};
+/** Labels for the free-drive screen (`src/ui/strings.ts`, W10). */
+export const PREVIEW_SURFACE_LABELS: Readonly<Record<PreviewSurface, string>> =
+  STRINGS.freeDrive.surfaces;
 
 /** Paved width, m (two lanes). */
 const WIDTH = 7.5;
