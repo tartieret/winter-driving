@@ -1,6 +1,6 @@
 /**
  * The drivable preview's HUD (src/app/preview.ts): speed, gear, steering and pedal bars and the
- * ABS light, as plain HTML over the canvas. The bars show both what the driver asks for (the keys
+ * ABS, TCS and ESC lights, as plain HTML over the canvas. The bars show both what the driver asks for (the keys
  * or the pad, before smoothing) and what the car gets (after smoothing), so the keyboard smoothing
  * is visible (Product Rule 2). Preview only: the HUD of #32 replaces it.
  *
@@ -68,6 +68,8 @@ export class PreviewHud {
   private readonly speed = document.createElement('span');
   private readonly gear = document.createElement('span');
   private readonly abs = document.createElement('span');
+  private readonly tcs = document.createElement('span');
+  private readonly esc = document.createElement('span');
   private readonly slow = document.createElement('p');
   private readonly steer: Bar;
   private readonly throttle: Bar;
@@ -88,7 +90,13 @@ export class PreviewHud {
     this.abs.className = 'hud-light';
     this.abs.textContent = 'ABS';
     this.abs.title = 'Lights while ABS is regulating a wheel';
-    top.append(this.speed, unit, this.gear, this.abs);
+    this.tcs.className = 'hud-light';
+    this.tcs.textContent = 'TCS';
+    this.tcs.title = 'Lights while traction control is limiting wheel spin';
+    this.esc.className = 'hud-light';
+    this.esc.textContent = 'ESC';
+    this.esc.title = 'Lights while stability control is braking a wheel';
+    top.append(this.speed, unit, this.gear, this.abs, this.tcs, this.esc);
     this.root.append(top);
 
     this.steer = makeBar(this.root, 'Steering', 'steer');
@@ -109,6 +117,8 @@ export class PreviewHud {
     this.speed.textContent = formatSpeedKmh(state.speed);
     this.gear.textContent = `Gear ${formatGear(state.powertrain.gear)}`;
     this.abs.classList.toggle('on', state.aids.abs.active);
+    this.tcs.classList.toggle('on', state.aids.tcs.active);
+    this.esc.classList.toggle('on', state.aids.esc.active);
     if (!display) return;
     const s = steerBar(display.smoothed.steer);
     this.steer.actual.style.setProperty('left', pct(s.leftPct));
