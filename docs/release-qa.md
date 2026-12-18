@@ -16,6 +16,43 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Input sampled independently of the frame rate (#100, R45).** On the reference laptop, in
+  Chrome, Firefox and Safari, drive free drive on packed snow with the keyboard, then a gamepad,
+  then mouse steering, at the high quality preset and again at the low one (or with Chrome's
+  DevTools CPU throttling at 4x to drop the frame rate toward 30 fps). Check that a key press, a
+  trigger squeeze and a stick move take effect without a felt delay and feel the same at both
+  frame rates; that the keyboard steering still narrows with speed and comes back to centre
+  smoothly; that the HUD's request line (the thin mark on each bar) follows the keys and the pad;
+  and that after Esc and Resume the car starts from centred steering and released pedals. Why: the
+  tests check that the same key presses give the same run at 30 and 144 fps; they cannot judge
+  the felt latency (8 ms plus the display), whether a busy main thread on a weak laptop delays key
+  events past that latency, or how the 4 ms gamepad timer behaves in each browser.
+
+- **Mouse steering and key bindings (PR #122, R37).** On `/`, open Settings, Controls, tick "Steer
+  with the mouse", then drive free drive on packed snow with a real mouse and with a laptop
+  trackpad, in Chrome, Firefox and Safari. Check that the centre mark at the bottom of the screen
+  is easy to see on the snow and on the road; that the pointer over the mark drives straight; that
+  steering feels proportional and reaches full lock near the end marks without having to leave the
+  window; that holding a lane at 60 to 80 km/h is possible (mouse steering is linear, with no
+  speed-sensitive range, so small hand moves matter at speed); that the pedal keys and Shift work
+  alongside it; that an arrow key takes the steering back and a mouse move takes it again; and
+  that after Esc and Resume, or switching to another window and back, the car does not swerve
+  toward where the pointer was left. Then remap a key or two (including one taken from another
+  action), reload, drive with the new keys, and use "Reset to defaults"; with an arrow key moved
+  to another action, check that Tab, Enter, Space and the arrows still work every menu. Why: the tests check the
+  mapping, the take-over rules and that bindings are stored; they cannot judge how mouse steering
+  feels, whether full lock at 90 % of the half width suits a trackpad, or whether the mark is
+  visible on every surface and camera.
+
+- **Drill 2, ABS emergency stop (#38, R39).** On `/`, Drills, start "ABS emergency stop" with the
+  keyboard, then with a gamepad. Brake hard at the painted line and hold it: the ABS light, the
+  pedal pulse (rumble) and the ABS sound should be clear, and steering into the left lane while
+  holding the brake should take the car past the cones. Then pump the brake on purpose. Check that
+  the braking line comes early enough to react but late enough to feel like an emergency, that the
+  run ends soon after the car stops, and that R starts it again at once. Why: the tests script the
+  inputs; they cannot judge whether the timing feels like an emergency or whether a keyboard
+  driver can hold the brake and steer at once.
+
 - **Training area (#36, R31).** On `/`, open Free drive, choose "Training area" and drive one
   lap with the keyboard and with a gamepad, with the chase and top-down cameras. Check that the
   dry strip, the cones and the painted lines are easy to see; that the 40 m pad reads as a pad
@@ -254,13 +291,13 @@ the checks under `Unreleased`, then rename that heading to the release version.
   audio starts before a gesture and that settings persist; they cannot hear the sound or feel a
   pad.
 
-- **Drill 3, braking without ABS (#39, R40).** From Drills, run drill 3 with the keyboard and with
-  a gamepad. With the brake held down, turn the steering: the car should go straight on, and the
-  HUD grip meter should show the front tires sliding. Then brake firmly with the gamepad trigger
-  short of the lock and steer: the car should turn. With the keyboard, try to brake without
-  locking (short presses on the brake key) and note whether a keyboard driver can do it at all:
-  the pedal reaches full in 0.5 s and the wheels lock past about a third of it, so a keyboard
-  driver may only manage a series of presses, which the smoothness score counts against. Check
-  that the run ends with "The drill has ended" once the car stops, and that R restarts it. Why:
-  the tests drive the model with scripted pedals; they cannot judge whether threshold braking is
-  learnable on a keyboard or a trigger, or how the lock feels.
+- **Drill 3, braking without ABS (PR #124, R40).** From Drills, run drill 3 with the keyboard and
+  with a gamepad. With the brake held down, turn the steering: the car should go straight on, and
+  the HUD grip meter should show the front tires sliding. Then brake firmly with the gamepad
+  trigger short of the lock and steer: the car should turn. With the keyboard, brake without
+  locking by pulsing the brake key (two or three short presses a second) and note whether a
+  keyboard driver can do it: the pedal reaches full in 0.5 s and the wheels lock past about a third
+  of it. The pulses should not cost smoothness points (the drill allows them, R40). Check that the
+  run ends with "The run is over. Press R to try again." once the car stops, and that R restarts
+  it. Why: the tests drive the model with scripted pedals and keys; they cannot judge whether
+  threshold braking is learnable on a keyboard or a trigger, or how the lock feels.

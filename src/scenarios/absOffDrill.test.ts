@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { PLANNED_DRILLS } from '../app/drills';
+import { drillRunReport } from '../coach/drillReport';
 import { drillPrompt } from '../coach/feedback';
 import { SCORING_CALIBRATION } from '../coach/score';
 import { COACH_MESSAGE_SOURCES } from '../coach/sources';
 import { STRINGS } from '../ui/strings';
-import {
-  ABS_OFF_DRILL_ID,
-  ABS_OFF_SCORE_OPTIONS,
-  absOffDrillScenario,
-  absOffRunReport,
-} from './absOffDrill';
+import { ABS_OFF_DRILL_ID, ABS_OFF_SCORE_OPTIONS, absOffDrillScenario } from './absOffDrill';
 import { DRILLS } from './drills';
 import { TRAINING_STARTS } from './trainingArea';
 import { validateScenario } from './validate';
@@ -21,6 +17,8 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     const entry = DRILLS.get(ABS_OFF_DRILL_ID);
     expect(entry?.titleKey).toBe('absOff');
     expect(entry?.scenario).toEqual(absOffDrillScenario());
+    // Its scoring options travel with the registry entry (the shared report, drillReport.ts).
+    expect(entry?.scoreOptions).toBe(ABS_OFF_SCORE_OPTIONS);
   });
 
   it('is a valid drill on the training area, ABS off and fixed', () => {
@@ -62,6 +60,12 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     // Threshold braking: the drill raises the friction use a braking sample needs.
     expect(SCORING_CALIBRATION.thresholdBrakingUse).toBe(0);
     expect(ABS_OFF_SCORE_OPTIONS.calibration?.thresholdBrakingUse).toBeGreaterThan(0.5);
+    // Pulsing the brake key is the keyboard's threshold braking: a larger pedal-cycle allowance.
+    expect(ABS_OFF_SCORE_OPTIONS.calibration?.pedalCycleAllowance).toBeGreaterThan(
+      SCORING_CALIBRATION.pedalCycleAllowance * 10,
+    );
+    // A failed run (a cone hit) is capped under every completed stop.
+    expect(ABS_OFF_SCORE_OPTIONS.failedTotalCap).toBe(50);
   });
 
   it('prompts with the merged absOff coaching text, every line citing its source', () => {
@@ -83,7 +87,9 @@ describe('drill 3: braking without ABS (issue #39)', () => {
   });
 
   it('refuses the replay of another scenario', () => {
-    const report = absOffRunReport({
+    const drill = DRILLS.get(ABS_OFF_DRILL_ID);
+    if (drill === undefined) throw new Error('drill 3 is not registered');
+    const report = drillRunReport(drill, {
       header: {
         scenarioId: 'drill-2-abs-stop',
         scenarioFormatVersion: 1,

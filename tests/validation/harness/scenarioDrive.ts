@@ -9,6 +9,7 @@
  * for the driver (Product Rule 2).
  */
 
+import type { ReplayEvent } from '../../../src/coach/replay';
 import { wrapAngle } from '../../../src/physics/frames';
 import type { DriverInput, Vec3, VehicleState } from '../../../src/physics/types';
 import {
@@ -89,6 +90,11 @@ export interface ScenarioDriveOptions {
   duration: number;
   /** Ends the run after the first step for which it holds. */
   until?: (state: Readonly<VehicleState>) => boolean;
+  /**
+   * Called with each run event of a step (`ReplayEvent`: marker crossings, hits, the end
+   * condition), before `onStep`, in the order the worker records them.
+   */
+  onEvent?: (event: Readonly<ReplayEvent>) => void;
   /** Called after every step with the new state. */
   onStep?: (state: Readonly<VehicleState>) => void;
   /**
@@ -148,6 +154,7 @@ export async function driveScenario(options: ScenarioDriveOptions): Promise<Scen
       steps++;
       endReason = monitor.check(state);
       for (const event of monitor.takeEvents()) {
+        options.onEvent?.(event);
         const value = event.value ?? -1;
         if (event.kind === 'collision') objectsHit.push(value);
         if (event.kind === 'markerCrossed') {

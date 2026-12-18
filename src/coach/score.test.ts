@@ -412,6 +412,19 @@ describe('skid technique checks', () => {
     expect(withoutAbs?.score).toBe(0.5);
   });
 
+  it('reaction time: skips a skid under an ABS stop only in a press-and-hold drill', () => {
+    // The driver keeps pressing and steering around (no correct input by easing off or unwinding).
+    const events = [onset(1, 0, 'front', 1), recovery(2.5, 0, 1, 3)];
+    const held = (abs: boolean) => synth(3, () => ({ brake: 1, steer: 0.3, abs }));
+    const absStop = drill(['pressAndHoldWithAbs', 'noAbsPumping']);
+    const reactionOf = (abs: boolean, d = absStop) =>
+      component(scoreRun(d, held(abs), 'completed', { events }), 'reactionTime');
+    expect(reactionOf(true)).toBe(1);
+    // Without ABS, or in another drill, the skid is judged and the missing correction costs marks.
+    expect(reactionOf(false)).toBe(0);
+    expect(reactionOf(true, drill(['easeOffInSkid']))).toBe(0);
+  });
+
   it('ease off: a curve skid with ABS on and the brake held still loses marks', () => {
     const curve = drill(['easeOffInSkid', 'noAddedLockInUndersteer']);
     const events = [onset(1, 0, 'front', 1), recovery(2, 0, 1, 3)];
@@ -513,6 +526,25 @@ describe('action technique checks', () => {
     ).toBe(0);
   });
 
+  it('failedTotalCap caps a failed run only, and refuses a cap outside 0..100', () => {
+    const s = drill(['progressiveBraking']);
+    const run = synth(3, (t) => ({ brake: t < 1 ? 0 : 0.3 }));
+    const total = (outcome: 'completed' | 'failed', failedTotalCap?: number) =>
+      scoreRun(s, run, outcome, {
+        events: [],
+        ...(failedTotalCap === undefined ? {} : { failedTotalCap }),
+      })?.total ?? NaN;
+    expect(total('failed')).toBeGreaterThan(50);
+    expect(total('failed', 50)).toBe(50);
+    expect(total('completed', 50)).toBe(total('completed'));
+    // The components keep their points: only the total is capped.
+    const capped = scoreRun(s, run, 'failed', { events: [], failedTotalCap: 50 });
+    expect(capped?.components.reduce((a, c) => a + c.points, 0)).toBe(total('failed'));
+    expect(() => scoreRun(s, run, 'failed', { events: [], failedTotalCap: 101 })).toThrow(
+      RangeError,
+    );
+  });
+
   it('gentle throttle: wheel spin costs marks, distance or climb time earns none (W17)', () => {
     const s = drill(['gentleThrottle']);
     const gentle = synth(3, () => ({ throttle: 0.3, wheelSlip: 0.1, speed: 3 }));
@@ -540,6 +572,60 @@ describe('action technique checks', () => {
     expect(score(around)).toBe(1);
     expect(score(hit)).toBe(0.5);
     expect(score(straight)).toBe(0);
+  });
+
+  it('steer around the obstacle: with an obstacle zone, only braking, steering and hits there count', () => {
+    const s = drill(['steerAroundObstacle']);
+    // 14 m/s from station 0: the zone (20 to 40 m) spans about 1.43 s to 2.86 s.
+    const obstacleZone = { road: 'main', stationStart: 20, stationEnd: 40 };
+    const score = (r: ReplayRecord) =>
+      check(scoreRun(s, r, 'completed', { events: [], obstacleZone }), 'steerAroundObstacle')
+        ?.score;
+    // Steering while braking before the zone only, then straight through it: not steering around.
+    const early = synth(3, (t) => ({ brake: t < 0.2 ? 0 : 1, steer: t > 0.5 && t < 1 ? 0.1 : 0 }));
+    expect(score(early)).toBe(0);
+    // Braked only before the zone: nothing to judge (not exercised scores 0 as an action check).
+    const brakedBefore = synth(3, (t) => ({ brake: t < 1 ? 1 : 0, steer: 0.1 }));
+    expect(
+      check(
+        scoreRun(s, brakedBefore, 'completed', { events: [], obstacleZone }),
+        'steerAroundObstacle',
+      )?.exercised,
+    ).toBe(false);
+    // Steering while braking in the zone, a hit after it: full credit; a hit in it: half.
+    const around = synth(3, (t) => ({ brake: 1, steer: t > 1.6 ? 0.1 : 0, collision: t > 2.9 }));
+    expect(score(around)).toBe(1);
+    const hitInZone = synth(3, (t) => ({ brake: 1, steer: t > 1.6 ? 0.1 : 0, collision: t > 2.5 }));
+    expect(score(hitInZone)).toBe(0.5);
+    // A tap of the steering in the zone (0.1 s, under steerAroundTime) is not steering around.
+    const tap = synth(3, (t) => ({ brake: 1, steer: t > 1.6 && t < 1.7 ? 0.1 : 0 }));
+    expect(score(tap)).toBe(0);
+  });
+
+  it('stopping distance: a long release starts a new stop, pumping does not', () => {
+    const s = drill(['pressAndHoldWithAbs']);
+    // 14 m/s, stopped (speed 0) from 2.5 s on.
+    const speed = (t: number) => (t < 2.5 ? 14 : 0);
+    const distance = (brake: (t: number) => number) =>
+      scoreRun(
+        s,
+        synth(3, (t) => ({ brake: brake(t), speed: speed(t) })),
+        'completed',
+        { events: [] },
+      )?.stoppingDistance;
+    const held = distance((t) => (t >= 1.5 ? 1 : 0));
+    // A touch from 0 to 0.2 s, released 1.3 s (under the 2 s pumping window): one stop from 0.
+    const touched = distance((t) => (t < 0.2 || t >= 1.5 ? 1 : 0));
+    expect(held).toBeCloseTo(14, 0);
+    expect(touched).toBeCloseTo(14 * 2.5, 0);
+    // The same touch with the run 3 s longer before the stop: a new stop at the last application.
+    const long = scoreRun(
+      s,
+      synth(6, (t) => ({ brake: t < 0.2 || t >= 4.5 ? 1 : 0, speed: t < 5.5 ? 14 : 0 })),
+      'completed',
+      { events: [] },
+    )?.stoppingDistance;
+    expect(long).toBeCloseTo(14, 0);
   });
 
   it('release locked brakes to steer: quick release 1, slow less, never 0, no lock 1', () => {
@@ -643,5 +729,29 @@ describe('other components', () => {
     expect(component(long, 'outcome')).toBeCloseTo(0.5, 2);
     const failed = scoreRun(s, r, 'failed', { events: [], stoppingDistanceReference: 28 });
     expect(component(failed, 'outcome')).toBeCloseTo(0.5, 1);
+  });
+
+  it('outcome: a reference with its speed scales with the square of the braking speed', () => {
+    // Braking from 14 m/s: a 28 m reference for 7 m/s becomes 112 m, so 28 m is well inside it.
+    const r = synth(4, (t) => ({ brake: t < 1 ? 0 : 1, speed: t < 3 ? 14 : 0 }));
+    const faster = score(r, [], {
+      stoppingDistanceReference: 28,
+      stoppingDistanceReferenceSpeed: 7,
+    });
+    expect(faster?.stoppingStartSpeed).toBeCloseTo(14, 6);
+    expect(faster?.stoppingReference).toBeCloseTo(112, 6);
+    expect(component(faster, 'outcome')).toBe(1);
+    // A reference for 28 m/s becomes 7 m: 28 m is four times it, past the tolerance.
+    const slower = score(r, [], {
+      stoppingDistanceReference: 28,
+      stoppingDistanceReferenceSpeed: 28,
+    });
+    expect(slower?.stoppingReference).toBeCloseTo(7, 6);
+    expect(component(slower, 'outcome')).toBeCloseTo(0.5, 6);
+    // Without a speed the reference is the fixed distance.
+    expect(score(r, [], { stoppingDistanceReference: 28 })?.stoppingReference).toBe(28);
+    expect(() =>
+      score(r, [], { stoppingDistanceReference: 28, stoppingDistanceReferenceSpeed: 0 }),
+    ).toThrow(RangeError);
   });
 });

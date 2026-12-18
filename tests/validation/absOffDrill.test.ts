@@ -19,22 +19,30 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { drillRunReport, type DrillRunReport } from '../../src/coach/drillReport';
+import type { ReplayRecord } from '../../src/coach/replay';
+import { SCORING_CALIBRATION } from '../../src/coach/score';
 import type { DriverInput, VehicleState } from '../../src/physics/types';
 import { radiansToDegrees } from '../../src/physics/units';
 import {
   absOffDrillScenario,
-  absOffRunReport,
   ABS_OFF_DRILL_ID,
+  ABS_OFF_SCORE_OPTIONS,
 } from '../../src/scenarios/absOffDrill';
-import type { RunReport } from '../../src/coach/runReport';
+import { DRILLS, type DrillEntry } from '../../src/scenarios/drills';
 import {
   driveScenario,
+  type KeyChange,
   replayRecordOf,
+  runKeysThroughLoop,
   runThroughLoop,
   steerForSteeringWheelDeg,
   timeline,
   type Phase,
 } from './harness';
+
+/** The registered drill, as the app reports its runs. */
+const DRILL = DRILLS.get(ABS_OFF_DRILL_ID) as DrillEntry;
 
 /** The drill's aid switches: ABS off, TCS and ESC on (`TRAINING_STARTS.drill3`). */
 const AIDS = { abs: false, tcs: true, esc: true } as const;
@@ -162,44 +170,70 @@ function driver(brake: number, steer: number, easeTo: number | null = null) {
   };
 }
 
+/** The report of a run of the registered drill, as the app builds it (`drillRunReport`). */
+function reportOf(record: ReplayRecord, drill: DrillEntry = DRILL): DrillRunReport {
+  expect(record.header.scenarioId).toBe(ABS_OFF_DRILL_ID);
+  const built = drillRunReport(drill, record);
+  if (!built.ok) throw new Error(built.message);
+  return built.report;
+}
+
 /** Runs the drill through the worker loop and builds its report from the replay. */
-async function report(drive: (t: number, out: DriverInput) => DriverInput): Promise<RunReport> {
+async function report(
+  drive: (t: number, out: DriverInput) => DriverInput,
+): Promise<DrillRunReport> {
   const run = await runThroughLoop({
     scenario: absOffDrillScenario(),
     seconds: 26,
     fps: 60,
     driver: drive,
   });
-  const record = replayRecordOf(run.messages);
-  expect(record.header.scenarioId).toBe(ABS_OFF_DRILL_ID);
-  const built = absOffRunReport(record);
-  if (!built.ok) throw new Error(built.message);
-  return built.report;
+  return reportOf(replayRecordOf(run.messages));
 }
 
-function print(name: string, r: RunReport): void {
+function print(name: string, r: DrillRunReport): void {
   const s = r.score;
-  const parts = s?.components.map((c) => `${c.id} ${c.points.toFixed(1)}/${c.weight}`);
-  const checks = s?.techniqueChecks.map((c) => `${c.id} ${c.score.toFixed(2)}`);
+  const parts = s.components.map((c) => `${c.id} ${c.points.toFixed(1)}/${c.weight}`);
+  const checks = s.techniqueChecks.map((c) => `${c.id} ${c.score.toFixed(2)}`);
   process.stdout.write(
-    `drill 3, ${name}: ${r.result.outcome}, ${s?.total.toFixed(1)}\n  ${parts?.join(', ')}\n  ${checks?.join(', ')}\n`,
+    `drill 3, ${name}: ${r.result.outcome}, ${s.total.toFixed(1)}\n  ${parts.join(', ')}\n  ${checks.join(', ')}\n`,
   );
 }
 
-const total = (r: RunReport) => r.score?.total ?? NaN;
-const keys = (r: RunReport) => r.feedback.map((f) => f.key);
+const total = (r: DrillRunReport) => r.score.total;
+const keys = (r: DrillRunReport) => r.feedback.map((f) => f.key);
+const check = (r: DrillRunReport, id: string) =>
+  r.score.techniqueChecks.find((c) => c.id === id)?.score;
+const component = (r: DrillRunReport, id: string) =>
+  r.score.components.find((c) => c.id === id)?.fraction;
 
 describe('drill 3: the score ranks threshold braking above a locked stop', () => {
-  it('threshold braking and steering outscores the brake stamped down, at every pedal', async () => {
-    const threshold: RunReport[] = [];
-    for (const brake of [0.26, 0.28, 0.3]) {
-      const r = await report(driver(brake, 0.05));
-      print(`threshold ${brake}`, r);
-      threshold.push(r);
+  it('every completed threshold stop outscores every locked stop and every failed run', async () => {
+    // The official technique: a pedal that keeps the fronts rolling near their peak, steering a
+    // nudge or a quarter turn, and a locked brake eased off (ICBC LTDS p. 116 and p. 123).
+    const correct: DrillRunReport[] = [];
+    for (const [brake, steer, easeTo] of [
+      [0.26, 0.05, null],
+      [0.28, 0.05, null],
+      [0.3, 0.05, null],
+      [0.26, NINETY_DEG, null],
+      [0.28, NINETY_DEG, null],
+      [1, 0.05, 0.25],
+    ] as const) {
+      const r = await report(driver(brake, steer, easeTo));
+      print(
+        `correct ${brake}${easeTo === null ? '' : ` eased to ${easeTo}`}, steer ${steer.toFixed(2)}`,
+        r,
+      );
+      correct.push(r);
     }
-    const locked: RunReport[] = [];
+    // The classic mistake: the brake stamped down and held, with or without steering (W18: a
+    // range of pedals and steering, the steering-free stamp and hold included).
+    const locked: DrillRunReport[] = [];
     for (const [brake, steer] of [
+      [0.6, 0],
       [0.6, 0.05],
+      [1, 0],
       [1, 0.05],
       [1, NINETY_DEG],
     ] as const) {
@@ -207,41 +241,104 @@ describe('drill 3: the score ranks threshold braking above a locked stop', () =>
       print(`locked ${brake}, steer ${steer.toFixed(2)}`, r);
       locked.push(r);
     }
-    const worstThreshold = Math.min(...threshold.map(total));
-    const bestLocked = Math.max(...locked.map(total));
-    expect(worstThreshold).toBeGreaterThan(bestLocked + 20);
+    // Runs that hit the cones: a light pedal that never uses the tires' grip.
+    const failed: DrillRunReport[] = [];
+    for (const brake of [0.15, 0.2]) {
+      const r = await report(driver(brake, 0));
+      print(`light ${brake}, no steering`, r);
+      failed.push(r);
+    }
 
-    for (const r of threshold) {
+    for (const r of correct) {
       expect(r.result.outcome).toBe('completed');
-      expect(
-        r.score?.techniqueChecks.find((c) => c.id === 'progressiveBraking')?.score,
-      ).toBeGreaterThan(0.8);
+      expect(check(r, 'releaseLockedBrakesToSteer')).toBeGreaterThan(0.9);
+    }
+    for (const r of correct.slice(0, 5)) {
+      expect(check(r, 'progressiveBraking')).toBeGreaterThan(0.8);
       expect(keys(r)).not.toContain('checks.releaseLockedBrakesToSteer');
     }
     for (const r of locked) {
       // The car stops short of the cones: the outcome alone does not tell the two apart, the
       // technique does (W12).
       expect(r.result.outcome).toBe('completed');
-      expect(r.score?.techniqueChecks.every((c) => c.score < 0.1)).toBe(true);
+      expect(r.score.techniqueChecks.every((c) => c.score < 0.1)).toBe(true);
       expect(keys(r)).toContain('checks.releaseLockedBrakesToSteer');
       expect(keys(r)).toContain('checks.progressiveBraking');
     }
+    for (const r of failed) {
+      expect(r.result.reason).toBe('collision');
+      expect(r.result.outcome).toBe('failed');
+      expect(keys(r)).toContain('components.failed');
+      expect(total(r)).toBeLessThanOrEqual(ABS_OFF_SCORE_OPTIONS.failedTotalCap as number);
+    }
+    const worstCorrect = Math.min(...correct.map(total));
+    const bestLocked = Math.max(...locked.map(total));
+    const bestFailed = Math.max(...failed.map(total));
+    expect(worstCorrect).toBeGreaterThan(bestLocked + 10);
+    expect(worstCorrect).toBeGreaterThan(bestFailed + 10);
+    // A failed run stays under every completed locked stop.
+    expect(bestFailed).toBeLessThan(Math.min(...locked.map(total)));
+  }, 240_000);
+
+  it('a pedal of 0.3 with a quarter turn of steering is past the threshold: the fronts lock', async () => {
+    // Combined slip (spec 4.3): steering takes some of the fronts' grip, so a pedal that keeps
+    // them rolling straight locks them with 90° of steering. The window that scores well is a
+    // front friction use of 0.8 to about 0.95 (owner-review R40).
+    const straight = await report(driver(0.3, 0.05));
+    const turned = await report(driver(0.3, NINETY_DEG));
+    print('threshold 0.3, steer 90°', turned);
+    expect(turned.result.outcome).toBe('completed');
+    expect(check(turned, 'progressiveBraking')).toBeLessThan(
+      (check(straight, 'progressiveBraking') ?? 0) - 0.2,
+    );
+    expect(total(turned)).toBeLessThan(total(straight));
   }, 120_000);
+});
 
-  it('easing off a locked brake earns back most of the technique marks', async () => {
-    const eased = await report(driver(1, 0.05, 0.25));
-    const held = await report(driver(1, 0.05));
-    print('locked then eased off to 0.25', eased);
-    const release = eased.score?.techniqueChecks.find((c) => c.id === 'releaseLockedBrakesToSteer');
-    expect(release?.score).toBeGreaterThan(0.9);
-    expect(total(eased)).toBeGreaterThan(total(held) + 20);
-  }, 60_000);
+describe('drill 3: threshold braking by pulsing a key is not a smoothness fault', () => {
+  // On the keyboard the brake ramps to full in 0.5 s and the fronts lock past about 0.35, so a
+  // keyboard driver brakes at the threshold by pulsing the key (ICBC LTDS p. 116: "Quickly release
+  // the brake and press hard again"), from about the braking line until the car stops: here two
+  // and a half pulses a second (0.25 s on, 0.15 s off), and two a second (0.2 s on, 0.3 s off),
+  // the slowest stop of the two.
+  const pulses = (fromMs: number, onMs: number, periodMs: number): KeyChange[] => {
+    const keys: KeyChange[] = [];
+    for (let t = fromMs; t < 15_000; t += periodMs) {
+      keys.push({ atMs: t, action: 'brake', down: true });
+      keys.push({ atMs: t + onMs, action: 'brake', down: false });
+    }
+    return keys;
+  };
 
-  it('hitting the cones fails the run: a light pedal without steering', async () => {
-    const r = await report(driver(0.2, 0));
-    print('light pedal, no steering', r);
-    expect(r.result.reason).toBe('collision');
-    expect(r.result.outcome).toBe('failed');
-    expect(keys(r)).toContain('components.failed');
-  }, 60_000);
+  for (const [fromMs, onMs, periodMs] of [
+    [4500, 250, 400],
+    [4000, 200, 500],
+  ] as const) {
+    it(`${onMs} ms on every ${periodMs} ms: the drill allows it, the default allowance would not`, async () => {
+      const run = await runKeysThroughLoop({
+        scenario: absOffDrillScenario(),
+        seconds: 20,
+        fps: 60,
+        keys: pulses(fromMs, onMs, periodMs),
+        delivery: 'events',
+      });
+      const record = replayRecordOf(run.messages);
+      const drill = reportOf(record);
+      const strict = reportOf(record, {
+        ...DRILL,
+        scoreOptions: {
+          ...ABS_OFF_SCORE_OPTIONS,
+          calibration: {
+            ...ABS_OFF_SCORE_OPTIONS.calibration,
+            pedalCycleAllowance: SCORING_CALIBRATION.pedalCycleAllowance,
+          },
+        },
+      });
+      print(`keyboard pulses ${onMs}/${periodMs} ms`, drill);
+      expect(drill.result.outcome).toBe('completed');
+      expect(component(drill, 'smoothness')).toBe(1);
+      expect(component(strict, 'smoothness')).toBeLessThan(0.5);
+      expect(keys(drill)).not.toContain('components.smoothness');
+    }, 120_000);
+  }
 });

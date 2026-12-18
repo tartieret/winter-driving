@@ -14,12 +14,12 @@
  * Run rules (owner-review R29): hitting a cone or leaving the road fails the run; stopping
  * completes it. The run does not complete on a line, since a car with locked rear wheels can slide
  * over one tail first. The scoring hooks and options are this drill's calibration (owner-review
- * R40).
+ * R40); the post-run report is the shared one (`drillRunReport`, src/coach/drillReport.ts) with
+ * this drill's registry entry (`absOffDrillSource`).
  */
 
-import type { ReplayRecord } from '../coach/replay';
-import { runReport, type RunReportBuild } from '../coach/runReport';
 import type { ScoreOptions } from '../coach/score';
+import type { DrillSource } from './drills';
 import { TRAINING_ROAD, TRAINING_STARTS, trainingAreaScenario } from './trainingArea';
 import type { Scenario } from './types';
 
@@ -48,13 +48,35 @@ export const ABS_OFF_TIME_LIMIT = 25;
 export const ABS_OFF_THRESHOLD_USE = 0.8;
 
 /**
+ * Pedal on-off cycles the smoothness measure allows per pedal (`pedalCycleAllowance`, default 1;
+ * owner-review R40). On the keyboard the brake reaches full in 0.5 s and the wheels lock past a
+ * pedal of about 0.35, so a keyboard driver brakes at the threshold by pulsing the key, which ICBC
+ * describes ("Quickly release the brake and press hard again", Learn to Drive Smart p. 116). A
+ * pulsed stop is lighter on average and takes up to about 10 s; at two to three pulses a second
+ * that is up to about 20 cycles, with margin here.
+ */
+export const ABS_OFF_PEDAL_CYCLE_ALLOWANCE = 25;
+
+/**
+ * Highest total of a failed run (`ScoreOptions.failedTotalCap`, owner-review R40). Without a skid
+ * a run collects prevention, reaction time, smoothness and overcorrection (65 points) whatever its
+ * outcome, so a light pedal that drives into the cones would outscore a locked stop that stops
+ * short. Under the lowest completed locked stop on the model (about 55).
+ */
+export const ABS_OFF_FAILED_TOTAL_CAP = 50;
+
+/**
  * Drill 3's scoring options for `scoreRun` (src/coach/score.ts): the default weights (W12), the
- * two technique checks weighted equally, and the threshold calibration. No reference stopping
- * distance: on packed snow a locked stop is about as short as a threshold stop, and the drill
- * teaches steering control, not distance.
+ * two technique checks weighted equally, the threshold and pedal-cycle calibration, and the cap
+ * on a failed run. No reference stopping distance: on packed snow a locked stop is about as short
+ * as a threshold stop, and the drill teaches steering control, not distance.
  */
 export const ABS_OFF_SCORE_OPTIONS: Readonly<ScoreOptions> = Object.freeze({
-  calibration: Object.freeze({ thresholdBrakingUse: ABS_OFF_THRESHOLD_USE }),
+  failedTotalCap: ABS_OFF_FAILED_TOTAL_CAP,
+  calibration: Object.freeze({
+    thresholdBrakingUse: ABS_OFF_THRESHOLD_USE,
+    pedalCycleAllowance: ABS_OFF_PEDAL_CYCLE_ALLOWANCE,
+  }),
 });
 
 /** Drill 3's scenario: a fresh copy on every call. */
@@ -92,10 +114,11 @@ export function absOffDrillScenario(): Scenario {
   };
 }
 
-/**
- * The result, score and feedback of a run of drill 3 from its replay record, for the post-run
- * screen (#48).
- */
-export function absOffRunReport(record: ReplayRecord): RunReportBuild {
-  return runReport(absOffDrillScenario(), record, ABS_OFF_SCORE_OPTIONS);
+/** Drill 3 as the drill registry lists it (`DRILL_SOURCES`, ./drills.ts). */
+export function absOffDrillSource(): DrillSource {
+  return {
+    scenario: absOffDrillScenario(),
+    titleKey: 'absOff',
+    scoreOptions: ABS_OFF_SCORE_OPTIONS,
+  };
 }

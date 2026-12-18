@@ -15,13 +15,16 @@
  * | ----------------- | ------ | ---------------------------------------------------------------- |
  * | Correct technique | 30     | Mean of the drill's technique checks (`scenario.scoring.techniqueChecks`), see below |
  * | Prevention        | 25     | Highest speed in the drill's safe-speed zone against its safe speed |
- * | Reaction time     | 15     | Per skid, onset to first correct input; mean over the skids      |
+ * | Reaction time     | 15     | Per skid, onset to first correct input; mean over the skids (a skid under an ABS stop in a press-and-hold drill is not judged, as for `easeOffInSkid`) |
  * | Smoothness        | 15     | Steering reversals and pedal on-off cycles beyond an allowance   |
  * | Overcorrection    | 10     | Peak body slip angle of the worst secondary skid                 |
- * | Outcome           | 5      | Run completed (stayed on the road, stopped short of the obstacle), and stopping distance against the drill's reference when it gives one |
+ * | Outcome           | 5      | Run completed (stayed on the road, stopped short of the obstacle), and stopping distance against the drill's reference when it gives one, scaled to the speed at which braking began when the drill gives the reference's speed |
  *
  * A run with no skid scores reaction time, overcorrection and the skid technique checks in full:
  * the driver prevented the skid, which is the first thing the official technique asks.
+ *
+ * A drill may cap the total of a failed run (`ScoreOptions.failedTotalCap`), when its set-up lets a
+ * failed run collect most of the other components for free (drill 3, owner-review R40).
  *
  * ## Technique checks (owner-review R2)
  *
@@ -55,8 +58,11 @@
  *   stops, the share of the time the pedal stayed at `firmBrake` or more.
  * - `noAbsPumping`: no pumping event (zero after any pumping); full marks when the brake was never
  *   applied with ABS on (nothing to judge).
- * - `steerAroundObstacle`: the driver steered by `steerAroundMin` or more while braking, and hit
- *   nothing (half credit when it steered but hit something).
+ * - `steerAroundObstacle`: the driver steered by `steerAroundMin` or more while braking, for
+ *   `steerAroundTime` in all (a tap does not count), and hit
+ *   nothing (half credit when it steered but hit something). With `ScoreOptions.obstacleZone`
+ *   (drill 2), only braking, steering and hits while the centre of gravity is in that station range
+ *   count (issue #115): a steering wobble far from the obstacle, or a cone hit elsewhere, does not.
  * - `releaseLockedBrakesToSteer`: each time a front wheel locked, the brake came off and the wheels
  *   rolled again before the car stopped, scored on how quickly (full marks when nothing locked).
  *
@@ -68,7 +74,13 @@
 import type { VehicleState } from '../physics/types';
 import { degreesToRadians } from '../physics/units';
 import { buildRoadGeometry, stationAt } from '../scenarios/geometry';
-import type { RunOutcome, RunRules, Scenario, TechniqueCheckId } from '../scenarios/types';
+import type {
+  RunOutcome,
+  RunRules,
+  Scenario,
+  StationRange,
+  TechniqueCheckId,
+} from '../scenarios/types';
 import {
   COACH_EVENT_THRESHOLDS,
   detectEvents,
@@ -128,6 +140,8 @@ export interface ScoringCalibration {
   firmBrake: number;
   /** Steering that counts as steering around an obstacle, normalised (1 = full lock). */
   steerAroundMin: number;
+  /** How long that steering must last while braking to count, s (a tap is not steering around). */
+  steerAroundTime: number;
   /** Time from a front wheel locking to it rolling again that earns full marks, s. */
   lockReleaseFull: number;
   /** Time from a front wheel locking to it rolling again that earns nothing, s. */
@@ -170,6 +184,7 @@ export const SCORING_CALIBRATION: Readonly<ScoringCalibration> = {
   firmBrake: 0.8,
   // About 26° of steering wheel on the sedan (full lock ±525°).
   steerAroundMin: 0.05,
+  steerAroundTime: 0.3,
   lockReleaseFull: 0.75,
   lockReleaseZero: 2.5,
   // 25 % over the safe speed is about 56 % more kinetic energy to lose.
@@ -213,7 +228,10 @@ export interface ScoreComponent {
 
 /** What the post-run screen shows (spec 8.4). */
 export interface ScoreBreakdown {
-  /** 0..100, the sum of the components' points, unrounded. */
+  /**
+   * 0..100, the sum of the components' points, unrounded; for a failed run, at most the drill's
+   * `failedTotalCap` when it gives one.
+   */
   total: number;
   components: ScoreComponent[];
   techniqueChecks: TechniqueCheckResult[];
@@ -221,8 +239,16 @@ export interface ScoreBreakdown {
   skids: SkidSummary[];
   /** Highest speed in the safe-speed zone, m/s, or null if the car never entered it. */
   zoneSpeed: number | null;
-  /** Stopping distance from the first firm brake application, m, or null if none or no stop. */
+  /** Stopping distance from the stop's brake application, m, or null if none or no stop. */
   stoppingDistance: number | null;
+  /** Speed when that brake application began, m/s, or null when there was no stop. */
+  stoppingStartSpeed: number | null;
+  /**
+   * The reference the stopping distance was scored against, m (scaled to `stoppingStartSpeed`
+   * when the drill gives `stoppingDistanceReferenceSpeed`), or null when the drill gives none or
+   * there was no stop.
+   */
+  stoppingReference: number | null;
   outcome: RunOutcome;
 }
 
@@ -245,6 +271,24 @@ export interface ScoreOptions {
   techniqueWeights?: Partial<Record<TechniqueCheckId, number>>;
   /** Reference stopping distance of the drill, m (> 0), for the outcome; none by default. */
   stoppingDistanceReference?: number;
+  /**
+   * Speed the reference stopping distance is for, m/s (> 0). When given, the reference scales
+   * with the square of the speed at which braking began over this speed (the stop of a constant
+   * deceleration), so a driver who brakes later, and faster, is not held to a slower car's stop.
+   * Without it the reference is a fixed distance.
+   */
+  stoppingDistanceReferenceSpeed?: number;
+  /**
+   * The approach to the drill's obstacle (drill 2): `steerAroundObstacle` only counts braking,
+   * steering and hits while the centre of gravity is in this station range. The whole run by
+   * default.
+   */
+  obstacleZone?: Readonly<StationRange>;
+  /**
+   * Highest total a failed run can score, 0..100; none by default. For a drill where a failed run
+   * would otherwise outscore a completed one (drill 3, owner-review R40).
+   */
+  failedTotalCap?: number;
   /** Overrides of the default calibration. */
   calibration?: Partial<ScoringCalibration>;
   /** The coach events of the run; found from the record with `coach` when omitted. */
@@ -375,6 +419,8 @@ interface Run {
   dt: number;
   /** The drill scores `pressAndHoldWithAbs`: its technique under an ABS stop is press and hold. */
   scoresPressAndHold: boolean;
+  /** Whether the car's centre of gravity is in the obstacle zone at step k (always without one). */
+  inObstacleZone: (k: number) => boolean;
 }
 
 /** First correct reaction of a skid (the first one when correct, else the later correct one). */
@@ -570,6 +616,8 @@ function shareGood(
 
 function progressiveBraking(run: Run): number | null {
   const { c, t } = run;
+  // Keep both tests together: a locked tire on packed snow (flat curve past the peak) still reads a
+  // friction use near 1, so the friction use alone would count a locked wheel as at the threshold.
   return shareGood(
     run,
     (s) => s.input.brake > t.brakeReleased && s.speed >= t.minSpeed,
@@ -620,21 +668,20 @@ function noAbsPumping(run: Run): number | null {
 }
 
 function hitSomething(run: Run): boolean {
-  return run.record.snapshots.some((s) => s.collision);
+  return run.record.snapshots.some((s) => s.collision && run.inObstacleZone(s.step));
 }
 
 function steerAroundObstacle(run: Run): number | null {
   const { c, t, inputs } = run;
   let braked = false;
-  let steered = false;
-  for (let k = 1; k <= inputs.steps; k++) {
-    if ((inputs.brake[k] ?? 0) < t.brakeApplied) continue;
+  let steering = 0;
+  const needed = Math.max(1, Math.round(c.steerAroundTime / run.dt));
+  for (let k = 1; k <= inputs.steps && steering < needed; k++) {
+    if ((inputs.brake[k] ?? 0) < t.brakeApplied || !run.inObstacleZone(k)) continue;
     braked = true;
-    if (Math.abs(inputs.steer[k] ?? 0) >= c.steerAroundMin) {
-      steered = true;
-      break;
-    }
+    if (Math.abs(inputs.steer[k] ?? 0) >= c.steerAroundMin) steering++;
   }
+  const steered = steering >= needed;
   if (!braked) return null;
   if (!steered) return 0;
   return hitSomething(run) ? 0.5 : 1;
@@ -715,24 +762,72 @@ function zoneSpeed(run: Run, scenario: Scenario): number | null {
 }
 
 /**
- * Stopping distance from the first firm brake application (`brakeApplied` or more, the car above
- * `stopSpeed`) to the first snapshot under `stopSpeed`, in plan, m; null when there was none.
+ * Whether the centre of gravity is in `zone` at step k, from the snapshot covering the step (the
+ * latest at or before it). Stations are found once per snapshot, so steps can be asked in any
+ * order.
  */
-function stoppingDistance(run: Run): number | null {
+function obstacleZoneTest(
+  scenario: Scenario,
+  record: ReplayRecord,
+  zone: Readonly<StationRange> | undefined,
+): (k: number) => boolean {
+  if (zone === undefined) return () => true;
+  const road = scenario.roads.find((r) => r.id === zone.road);
+  if (road === undefined) throw new RangeError(`Obstacle zone on unknown road ${zone.road}`);
+  const geometry = buildRoadGeometry(road);
+  let hint: number | undefined;
+  const inside = record.snapshots.map((s) => {
+    const loc = stationAt(geometry, s.position, hint);
+    hint = loc.station;
+    return loc.station >= zone.stationStart && loc.station <= zone.stationEnd;
+  });
+  const steps = record.snapshots.map((s) => s.step);
+  return (k: number) => {
+    // Latest snapshot at or before step k (binary search: snapshots are in step order).
+    let lo = 0;
+    let hi = steps.length - 1;
+    if (hi < 0 || (steps[0] as number) > k) return false;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((steps[mid] as number) <= k) lo = mid;
+      else hi = mid - 1;
+    }
+    return inside[lo] as boolean;
+  };
+}
+
+/**
+ * Stopping distance from the start of the stop's brake application (`brakeApplied` or more, the
+ * car above `stopSpeed`) to the first snapshot under `stopSpeed`, in plan, m; null when there was
+ * none. Releases shorter than the coach's `pumpingWindow` (pumping) belong to the same stop; a
+ * longer one starts a new stop at the next application.
+ */
+function stoppingDistance(run: Run): { distance: number; startSpeed: number } | null {
   const { c, t, inputs } = run;
   const at = snapshotIndexer(run.record.snapshots);
   let start: VehicleState | null = null;
+  /** Step at which the brake was last released (at or under `brakeReleased`), or -1. */
+  let releasedAt = -1;
+  const window = Math.round(t.pumpingWindow / run.dt);
   for (let k = 1; k <= inputs.steps; k++) {
     const s = at(k);
-    if ((inputs.brake[k] ?? 0) >= t.brakeApplied && s !== null && s.speed >= c.stopSpeed) {
-      start = s;
-      break;
+    if (s === null) continue;
+    if (start !== null && s.step > start.step && s.speed < c.stopSpeed) {
+      return {
+        distance: Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z),
+        startSpeed: start.speed,
+      };
     }
-  }
-  if (start === null) return null;
-  for (const s of run.record.snapshots) {
-    if (s.step <= start.step || s.speed >= c.stopSpeed) continue;
-    return Math.hypot(s.position.x - start.position.x, s.position.z - start.position.z);
+    const brake = inputs.brake[k] ?? 0;
+    if (brake <= t.brakeReleased) {
+      if (releasedAt < 0) releasedAt = k;
+    } else if (brake >= t.brakeApplied) {
+      // A brake released for longer than the pumping window and applied again starts a new stop:
+      // a touch of the brake long before the stop does not count the coast in between.
+      const fresh = start === null || (releasedAt >= 0 && k - releasedAt > window);
+      if (fresh && s.speed >= c.stopSpeed) start = s;
+      releasedAt = -1;
+    }
   }
   return null;
 }
@@ -792,15 +887,23 @@ function smoothness(run: Run): number {
   return clamp01(1 - steerPenalty - pedalPenalty);
 }
 
+/**
+ * Reaction time, over the skids it judges: a skid under an ABS stop in a press-and-hold drill
+ * (`underAbsStop`) is not judged, since the correct input there is to keep pressing and steer
+ * around, not to unwind the steering or ease off (as for `easeOffInSkid`). Full marks when no
+ * skid is judged.
+ */
 function reactionTime(run: Run): { fraction: number; perSkid: (number | null)[] } {
   const { c } = run;
   const perSkid = run.skids.map((s) => {
     const r = firstCorrect(s);
     return r === undefined ? null : r.reactionTime;
   });
-  if (run.skids.length === 0) return { fraction: 1, perSkid };
+  const judged = run.skids.filter((skid) => !underAbsStop(run, skid)).length;
+  if (judged === 0) return { fraction: 1, perSkid };
   let sum = 0;
   run.skids.forEach((skid, i) => {
+    if (underAbsStop(run, skid)) return;
     const time = perSkid[i];
     if (time !== null && time !== undefined) {
       sum += ramp(time, c.reactionFull, c.reactionZero);
@@ -811,7 +914,7 @@ function reactionTime(run: Run): { fraction: number; perSkid: (number | null)[] 
     const quick = skid.recovered && (skid.endStep - skid.onset.step) * run.dt <= c.quickRecovery;
     if (quick && skid.reactions.length === 0) sum += 1;
   });
-  return { fraction: sum / run.skids.length, perSkid };
+  return { fraction: sum / judged, perSkid };
 }
 
 function overcorrection(run: Run): number {
@@ -853,6 +956,7 @@ export function scoreRun(
     t,
     dt: record.header.physicsStep,
     scoresPressAndHold: hooks.techniqueChecks.includes('pressAndHoldWithAbs'),
+    inObstacleZone: obstacleZoneTest(scenario, record, options.obstacleZone),
   };
 
   const checks = hooks.techniqueChecks.map((id) => {
@@ -873,11 +977,26 @@ export function scoreRun(
   const stop = stoppingDistance(run);
   const completed = outcome === 'completed' ? 1 : 0;
   const reference = options.stoppingDistanceReference;
+  const referenceSpeed = options.stoppingDistanceReferenceSpeed;
   let outcomeFraction = completed;
+  let stoppingReference: number | null = null;
   if (reference !== undefined) {
     if (!(reference > 0)) throw new RangeError(`Stopping distance reference ${reference}`);
-    const stopScore =
-      stop === null ? 0 : ramp(stop, reference, reference * (1 + c.stoppingTolerance));
+    if (referenceSpeed !== undefined && !(referenceSpeed > 0)) {
+      throw new RangeError(`Stopping distance reference speed ${referenceSpeed}`);
+    }
+    let stopScore = 0;
+    if (stop !== null) {
+      stoppingReference =
+        referenceSpeed === undefined
+          ? reference
+          : reference * (stop.startSpeed / referenceSpeed) ** 2;
+      stopScore = ramp(
+        stop.distance,
+        stoppingReference,
+        stoppingReference * (1 + c.stoppingTolerance),
+      );
+    }
     outcomeFraction = (completed + stopScore) / 2;
   }
 
@@ -893,8 +1012,13 @@ export function scoreRun(
     const fraction = clamp01(fractions[id]);
     return { id, weight: weights[id], fraction, points: fraction * weights[id] };
   });
+  const sum = components.reduce((total, x) => total + x.points, 0);
+  const cap = options.failedTotalCap;
+  if (cap !== undefined && !(cap >= 0 && cap <= 100)) {
+    throw new RangeError(`Failed run total cap ${cap}`);
+  }
   return {
-    total: components.reduce((sum, x) => sum + x.points, 0),
+    total: outcome === 'failed' && cap !== undefined ? Math.min(sum, cap) : sum,
     components,
     techniqueChecks: checks,
     skids: run.skids.map((s, i) => ({
@@ -905,7 +1029,9 @@ export function scoreRun(
       overcorrection: s.overcorrected,
     })),
     zoneSpeed: vZone,
-    stoppingDistance: stop,
+    stoppingDistance: stop?.distance ?? null,
+    stoppingStartSpeed: stop?.startSpeed ?? null,
+    stoppingReference,
     outcome,
   };
 }

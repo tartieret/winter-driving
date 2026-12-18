@@ -4,8 +4,11 @@
  * flow (`./app.ts`) drive it through a few methods; it never decides which screen shows.
  *
  * Flow: `boot()` starts the worker (`init`; Rapier compiles) and resolves on `ready`.
- * `drive(scenario)` sends `loadScenario` and `start`; every animation frame then samples the input
- * controller and posts its `input` message, and draws the newest interpolated snapshot.
+ * `drive(scenario)` sends `loadScenario` and `start`. While a run goes, the input sampler
+ * (src/input/sampler.ts) posts the driver's devices to the worker as they change (keys) and every
+ * 4 ms (gamepad, mouse), whatever the frame rate; the worker smooths them per physics step, and
+ * each animation frame draws the newest interpolated snapshot, with the HUD's input display from
+ * the newest snapshot (owner review R45).
  * `restart()` sends `reset` and `start` (the loaded world is kept, so a restart is instant);
  * `pause()` and `resume()` stop and restart the simulation clock. Each `loadScenario` and `reset`
  * gets a new run id, with `SnapshotBuffer.startRun()` and `CameraRig.snap()`
@@ -20,6 +23,14 @@
  * start, at rest, keeping the driver's aid switches. A reset is a new start, as R is: nothing
  * acts on a moving car (Product Rule 1).
  *
+ * A drill run ends on its end conditions or time limit; the view holds with a notice, and the
+ * replay the worker posts then gives the run's report (result, coach events, score, feedback;
+ * src/coach/drillReport.ts), scored with the drill's options, for the post-run screen (#48).
+ *
+ * Mouse steering (a setting, spec 7; owner review R37): while it is on and a run shows on the
+ * road, a mark at the bottom of the view shows the centre (straight ahead) and where full lock is
+ * reached; the pointer's horizontal position over the view is the steering request.
+ *
  * The view keeps drawing behind the menus, so the road shows through them. Input is sampled and
  * posted only while a run goes: the input layer never acts on the car otherwise (Product Rule 2).
  *
@@ -29,11 +40,15 @@
  * nothing plays before a user gesture.
  */
 
+import { drillRunReport, type DrillRunReport } from '../coach/drillReport';
+import type { ScoreOptions } from '../coach/score';
 import { CarFeedback } from '../feedback/feedback';
-import { DEFAULT_BINDINGS } from '../input/bindings';
-import { InputController, type InputSample } from '../input/controller';
+import { bindingsEqual, type InputBindings } from '../input/bindings';
+import type { InputDisplay } from '../input/mapping';
+import { InputSampler } from '../input/sampler';
 import { browserGetGamepads } from '../input/gamepad';
 import { KeyboardTracker } from '../input/keyboard';
+import { MouseTracker } from '../input/mouse';
 import { INPUT_TUNING } from '../input/tuning';
 import {
   CAMERA_LABELS,
@@ -66,6 +81,7 @@ import { STRINGS, type ErrorReason } from '../ui/strings';
 import {
   isWorkerToMainMessage,
   PROTOCOL_VERSION,
+  RECORD_LIMIT_REASON,
   type MainToWorkerMessage,
   type WorkerToMainMessage,
 } from '../worker/protocol';
@@ -73,8 +89,13 @@ import type { WebGLRenderer } from 'three';
 
 /** What the session tells the app shell. */
 export interface SessionEvents {
-  /** A drill run reached its end (an end condition, the time limit or the recording limit). */
+  /** The run reached its end: a drill's end condition or time limit, or the recording limit. */
   onRunEnd: () => void;
+  /**
+   * A drill run's report (result, coach events, score, feedback), built from its replay just after
+   * `onRunEnd`, for the post-run screen (#48).
+   */
+  onRunReport?: (report: DrillRunReport) => void;
   /** Free drive put the car back on the road (a new run starts after `RESET_DELAY_MS`). */
   onReset: (reason: ResetReason) => void;
   /**
@@ -116,7 +137,11 @@ export class DriveSession {
   private readonly car: SedanModel;
   private readonly rig: CameraRig;
   private readonly keyboard: KeyboardTracker;
-  private readonly controller: InputController;
+  private readonly mouse: MouseTracker;
+  private readonly sampler: InputSampler;
+  private bindings: InputBindings;
+  /** The mouse steering mark: centre and full-lock ticks (shown on the road with mouse steering). */
+  private readonly mouseMark: HTMLElement;
   private readonly feedback = new CarFeedback({ getGamepads: browserGetGamepads() });
   private readonly buffer = new SnapshotBuffer();
   private worker: Worker | null = null;
@@ -126,12 +151,17 @@ export class DriveSession {
   /** A run is loaded and its clock goes (not paused, not ended). */
   private running = false;
   private lastS: number | undefined;
-  private lastInput: InputSample | null = null;
+  /** What the worker's input smoothing showed in the newest snapshot of the run. */
+  private inputDisplay: InputDisplay | null = null;
   private failed = false;
   /** The run reached its end: only a restart or a new scenario drives again. */
   private ended = false;
   /** The scenario loaded last, and its road geometries when free drive may reset on it. */
   private scenario: Scenario | null = null;
+  /** The scoring options of the loaded drill. */
+  private scoreOptions: Readonly<ScoreOptions> = {};
+  /** The report of the last drill run, once its replay arrived. */
+  private report: DrillRunReport | null = null;
   private geometries: RoadGeometry[] = [];
   /** A free-drive reset waiting for its delay: the start state it goes to, and its timer. */
   private pendingReset: StartState | null = null;
@@ -159,7 +189,9 @@ export class DriveSession {
     this.notice = document.createElement('p');
     this.notice.className = 'drive-notice';
     this.notice.hidden = true;
-    this.view.append(this.hud.root, this.cameraLabel, this.notice);
+    this.mouseMark = buildMouseMark();
+    this.mouseMark.hidden = true;
+    this.view.append(this.hud.root, this.cameraLabel, this.notice, this.mouseMark);
 
     try {
       this.renderer = createRenderer(canvas);
@@ -172,15 +204,22 @@ export class DriveSession {
     this.winter.scene.add(this.car.root, this.car.contactShadow);
     this.rig = new CameraRig(this.winter.camera, dims, START_CAMERA);
 
-    // Input: the merged keyboard and gamepad layer. The aids follow the scenario (the worker
-    // applies the scenario's switches anyway, since the driver may not change them).
-    this.keyboard = new KeyboardTracker(window, DEFAULT_BINDINGS, document);
-    this.controller = new InputController({
-      keyboard: () => this.keyboard.frame(),
+    // Input: the merged keyboard, gamepad and mouse layer, with the driver's bindings. The aids
+    // follow the scenario (the worker applies the scenario's switches anyway, since the driver may
+    // not change them).
+    this.bindings = settings.bindings;
+    this.keyboard = new KeyboardTracker(window, this.bindings, document);
+    this.mouse = new MouseTracker(window, () => {
+      const r = this.view.getBoundingClientRect();
+      return { left: r.left, width: r.width };
+    });
+    this.sampler = new InputSampler({
+      keyboard: this.keyboard,
       getGamepads: browserGetGamepads(),
-      bindings: DEFAULT_BINDINGS,
-      tuning: INPUT_TUNING,
-      settings: { aids: { abs: true, tcs: true, esc: true } },
+      mouse: () => this.mouse.frame(),
+      bindings: this.bindings,
+      aids: { abs: true, tcs: true, esc: true },
+      post: (message) => this.send(message),
     });
 
     this.applySettings(settings);
@@ -225,8 +264,18 @@ export class DriveSession {
     });
   }
 
-  /** Applies the driver's settings: quality preset, field of view per camera, speed unit. */
+  /**
+   * Applies the driver's settings: quality preset, field of view per camera, speed unit, key
+   * bindings and mouse steering.
+   */
   applySettings(settings: Settings): void {
+    if (!bindingsEqual(settings.bindings, this.bindings)) {
+      this.bindings = settings.bindings;
+      this.keyboard.setBindings(this.bindings);
+      this.sampler.setBindings(this.bindings);
+    }
+    this.mouse.setEnabled(settings.mouseSteering);
+    this.showMouseMark();
     const render = renderSettingsFor(settings.quality, window.devicePixelRatio);
     applySceneSettings(this.winter, render);
     applyRendererSettings(this.renderer, render);
@@ -238,18 +287,22 @@ export class DriveSession {
     this.resize();
   }
 
-  /** Loads `scenario` and starts driving it. Call from a click or key press (audio starts). */
-  drive(scenario: Scenario): void {
+  /**
+   * Loads `scenario` and starts driving it; a drill's runs are scored with `scoreOptions` (the
+   * drill registry's). Call from a click or key press (audio starts).
+   */
+  drive(scenario: Scenario, scoreOptions: Readonly<ScoreOptions> = {}): void {
     this.feedback.unlock();
     this.cancelReset();
     this.showWorld(scenario);
     this.scenario = scenario;
+    this.scoreOptions = scoreOptions;
     const freeDrive = scenario.kind === 'freeDrive';
     this.geometries =
       freeDrive && scenario.run.endConditions.length > 0
         ? scenario.roads.map(buildRoadGeometry)
         : [];
-    this.controller.setSettings({ aids: scenario.start.aids });
+    this.sampler.setAids(scenario.start.aids);
     this.send({
       type: 'loadScenario',
       v: PROTOCOL_VERSION,
@@ -259,8 +312,7 @@ export class DriveSession {
       ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
     });
     // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header).
-    this.send({ type: 'start', v: PROTOCOL_VERSION });
-    this.setRunning(true);
+    this.go('start');
   }
 
   /** Back to the start of the loaded scenario, and drives again at once. */
@@ -268,8 +320,7 @@ export class DriveSession {
     this.feedback.unlock();
     this.cancelReset();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
-    this.send({ type: 'start', v: PROTOCOL_VERSION });
-    this.setRunning(true);
+    this.go('start');
   }
 
   /** Stops the simulation clock (pause menu, menus, hidden tab). */
@@ -281,6 +332,11 @@ export class DriveSession {
     this.keyboard.releaseAll();
   }
 
+  /** The report of the last drill run, or null (none yet, a new run started, free drive). */
+  get lastRunReport(): DrillRunReport | null {
+    return this.report;
+  }
+
   /** Whether the last run reached its end (`onRunEnd`). */
   get runEnded(): boolean {
     return this.ended;
@@ -290,14 +346,23 @@ export class DriveSession {
   resume(): void {
     if (this.ended) return;
     this.feedback.unlock();
-    this.controller.reset();
+    // The worker restarts the input smoothing at `start` and `resume`.
     if (this.awaitingStart) {
       this.awaitingStart = false;
-      this.send({ type: 'start', v: PROTOCOL_VERSION });
-      this.setRunning(true);
+      this.go('start');
       return;
     }
-    this.send({ type: 'resume', v: PROTOCOL_VERSION });
+    this.go('resume');
+  }
+
+  /**
+   * Posts the devices as they are now, then `start` or `resume`, and samples them from now on
+   * until the run stops.
+   */
+  private go(type: 'start' | 'resume'): void {
+    this.sampler.stop();
+    this.sampler.start();
+    this.send({ type, v: PROTOCOL_VERSION });
     this.setRunning(true);
   }
 
@@ -307,7 +372,13 @@ export class DriveSession {
     this.hud.root.hidden = !onRoad;
     this.cameraLabel.hidden = !onRoad;
     this.notice.hidden = !(onRoad && (this.ended || this.resetTimer !== null));
+    this.showMouseMark();
     this.syncFeedback();
+  }
+
+  private showMouseMark(): void {
+    this.mouseMark.hidden = !(this.onRoad && this.mouse.isEnabled);
+    this.view.classList.toggle('mouse-steering', this.onRoad && this.mouse.isEnabled);
   }
 
   cycleCamera(): void {
@@ -317,6 +388,7 @@ export class DriveSession {
 
   private setRunning(running: boolean): void {
     this.running = running;
+    if (!running) this.sampler.stop();
     if (running) {
       this.ended = false;
       this.notice.hidden = true;
@@ -343,9 +415,10 @@ export class DriveSession {
 
   private newRun(): number {
     this.runId += 1;
+    this.report = null;
     this.buffer.startRun(this.runId);
     this.rig.snap();
-    this.controller.reset();
+    this.inputDisplay = null;
     this.feedback.newRun();
     this.hud.setRunningSlow(false);
     this.hud.reset();
@@ -372,6 +445,7 @@ export class DriveSession {
     if (this.failed) return;
     this.failed = true;
     this.running = false;
+    this.sampler.stop();
     this.syncFeedback();
     console.error(`Winter Driving: ${detail}`);
     this.events.onError(reason);
@@ -382,6 +456,7 @@ export class DriveSession {
       case 'snapshot': {
         // Every snapshot of the run feeds the aid lights, not only those a frame displays.
         if (!this.buffer.pushMessage(message, performance.now() / 1000)) return;
+        if (message.inputDisplay) this.inputDisplay = message.inputDisplay;
         const newest = this.buffer.newest;
         if (newest) {
           this.hud.recordSnapshot(newest);
@@ -399,10 +474,11 @@ export class DriveSession {
           return;
         }
         this.running = false;
+        this.sampler.stop();
         this.syncFeedback();
         this.ended = true;
         this.notice.textContent =
-          message.reason === 'recordLimit'
+          message.reason === RECORD_LIMIT_REASON
             ? STRINGS.drive.recordingLimit
             : STRINGS.drive.drillEnded;
         this.notice.hidden = false;
@@ -416,10 +492,27 @@ export class DriveSession {
       case 'error':
         this.fail('workerError', `${message.code}: ${message.message}`);
         return;
+      case 'replay':
+        if (message.runId === this.runId) this.onReplay(message.record);
+        return;
       default:
-        // ready and replay: not used by the shell yet (coach, #45 and #46).
+        // ready: handled by `boot`.
         return;
     }
+  }
+
+  /** A drill run's replay: its report, for the post-run screen (#48). */
+  private onReplay(record: ArrayBuffer): void {
+    const scenario = this.scenario;
+    if (scenario?.kind !== 'drill') return;
+    const built = drillRunReport({ scenario, scoreOptions: this.scoreOptions }, record);
+    if (!built.ok) {
+      // A report is coaching, not driving: the run already ended, so the session goes on.
+      console.error(`Winter Driving: no report for the run: ${built.message}`);
+      return;
+    }
+    this.report = built.report;
+    this.events.onRunReport?.(built.report);
   }
 
   /**
@@ -429,10 +522,11 @@ export class DriveSession {
   private beginReset(endReason: string): void {
     const scenario = this.scenario as Scenario;
     this.running = false;
+    this.sampler.stop();
     this.syncFeedback();
     const reason: ResetReason =
       endReason === 'leftRoad' || endReason === 'collision' ? endReason : 'endOfRoad';
-    const aids = this.lastInput?.message.input.aids ?? scenario.start.aids;
+    const aids = this.sampler.aids;
     // The last snapshot of a run is its end state (src/worker/loop.ts).
     const car = this.buffer.newest;
     const safe =
@@ -449,13 +543,12 @@ export class DriveSession {
     const start = this.pendingReset;
     this.cancelReset();
     if (start === null) return;
-    // `newRun` resets the input controller's ramps, as `resume` does: steering or throttle held
-    // from the slide starts again from centre and released, so the reset run begins like a
-    // fresh start.
+    // The worker restarts the input smoothing with the new run, as at `resume`: steering or
+    // throttle held from the slide starts again from centre and released, so the reset run
+    // begins like a fresh start.
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
     if (drive) {
-      this.send({ type: 'start', v: PROTOCOL_VERSION });
-      this.setRunning(true);
+      this.go('start');
     } else {
       this.awaitingStart = true;
     }
@@ -477,16 +570,12 @@ export class DriveSession {
     this.winter.camera.updateProjectionMatrix();
   };
 
-  /** The frame loop: input out, interpolated state in, draw. */
+  /** The frame loop: interpolated state in, draw (the input goes out on its own timer). */
   private readonly frame = (timeMs: number): void => {
     const nowS = timeMs / 1000;
     const dtS = this.lastS === undefined ? 0 : nowS - this.lastS;
     this.lastS = nowS;
     const state = this.buffer.sample(nowS);
-    if (this.running) {
-      this.lastInput = this.controller.sample(timeMs, state?.speed ?? 0);
-      this.send(this.lastInput.message);
-    }
     // Time in a menu, paused or after the run's end never counts toward the warning.
     if (this.running && this.onRoad) this.hud.setLowFrameRate(this.frameRate.frame(dtS));
     else {
@@ -497,9 +586,34 @@ export class DriveSession {
       this.car.applyVehicleState(state);
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
-      this.hud.update(state, this.lastInput?.display ?? null);
+      this.hud.update(state, this.inputDisplay);
       this.renderer.render(this.winter.scene, this.winter.camera);
     }
     requestAnimationFrame(this.frame);
   };
+}
+
+/**
+ * The mouse steering mark: a strip along the bottom of the view with a tick at the centre (straight
+ * ahead) and one at each full-lock position (`INPUT_TUNING.mouse.fullLockShareOfHalfWidth`).
+ */
+function buildMouseMark(): HTMLElement {
+  const mark = document.createElement('div');
+  mark.className = 'mouse-mark';
+  mark.dataset['testid'] = 'mouse-centre';
+  mark.title = STRINGS.drive.mouseCentre;
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', STRINGS.drive.mouseCentre);
+  const share = INPUT_TUNING.mouse.fullLockShareOfHalfWidth;
+  for (const [cls, leftPct] of [
+    ['mouse-mark-lock', 50 - 50 * share],
+    ['mouse-mark-centre', 50],
+    ['mouse-mark-lock', 50 + 50 * share],
+  ] as const) {
+    const tick = document.createElement('span');
+    tick.className = cls;
+    tick.style.left = `${leftPct}%`;
+    mark.append(tick);
+  }
+  return mark;
 }

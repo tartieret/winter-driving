@@ -18,8 +18,9 @@
  *      driver never did the action the drill teaches (the check then scores 0);
  *    - overcorrection, pumping: from the events, unless a check already says the same
  *      (`straightenAsCarRecovers`, `noAbsPumping`); shown even without a score (free drive);
- *    - prevention (only when the car reached the safe-speed zone), reaction time and smoothness,
- *      when they lost `minLostPoints`;
+ *    - prevention (only when the car reached the safe-speed zone), reaction time (not in a drill
+ *      that scores `pressAndHoldWithAbs`: its line asks to ease off) and smoothness, when they
+ *      lost `minLostPoints`;
  *    - outcome: a failed run, or, for a completed run, a stop longer than the drill's reference.
  * 3. **What went right** (`good`): a recovery, when no overcorrection followed one.
  * 4. When nothing is to fix: `allGood`.
@@ -157,7 +158,12 @@ export function feedbackLines(
     if (breakdown.zoneSpeed !== null && lostOf('prevention') >= minLost) {
       fixes.push({ key: 'components.prevention', lost: lostOf('prevention') });
     }
-    for (const id of ['reactionTime', 'smoothness'] as const) {
+    // The reaction-time line asks to ease off; in a press-and-hold drill the technique is to keep
+    // pressing, so it is not given there (score.ts does not judge those skids' reaction either).
+    const lineIds = absStopDrill
+      ? (['smoothness'] as const)
+      : (['reactionTime', 'smoothness'] as const);
+    for (const id of lineIds) {
       if (lostOf(id) >= minLost) fixes.push({ key: `components.${id}`, lost: lostOf(id) });
     }
     if (breakdown.outcome === 'failed') {

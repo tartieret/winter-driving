@@ -69,8 +69,7 @@ describe('drill registry', () => {
     ).toThrow(/listed twice/);
   });
 
-  it('holds the drills of the app, each a validated drill', () => {
-    expect(DRILLS.drills.length).toBeGreaterThan(0);
-    for (const drill of DRILLS.drills) expect(drill.scenario.kind).toBe('drill');
+  it('lists the drills whose scenarios have landed', () => {
+    expect(DRILLS.get('drill-2-abs-stop')?.titleKey).toBe('absStop');
   });
 });

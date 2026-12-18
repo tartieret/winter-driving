@@ -55,11 +55,14 @@ A static single-page app. Two threads:
   needs cross-origin isolation headers (COOP and COEP); Netlify could set them (W13), but nothing
   needs shared memory at the snapshot rate (W8).
 - **Input is sampled on the main thread** (the Gamepad API is not available in workers) and posted
-  with a timestamp, once per animation frame or as every sample taken since the last frame. The
-  worker applies each input at its timestamp plus a fixed input latency (8 ms, two worker timer
-  periods, since the app posts each sample in the frame that takes it; never later than its arrival
-  plus the latency), mapped onto simulation time, and holds it until the next one; an input that
-  arrives after its step has run applies from the next step and is counted (W16).
+  raw with a timestamp, independently of the frame rate: each key event as it is dispatched,
+  stamped with the event's time, and the gamepad and mouse every 4 ms (owner review R45). The
+  worker applies each sample at its timestamp plus a fixed input latency (8 ms, two worker timer
+  periods, since the app posts each sample as it takes it; never later than its arrival plus the
+  latency), mapped onto simulation time, and holds it until the next one; an input that arrives
+  after its step has run applies from the next step and is counted (W16). The input smoothing of
+  section 7 (`src/input/`) runs in the worker, once per physics step, with the simulated speed;
+  the snapshots carry what it shows to the HUD.
 - **The worker loop** runs on a short timer, advances as many 1 ms steps as wall-clock time
   requires, and caps the catch-up at 100 ms. If it falls behind for more than a second, the
   simulation slows down rather than skipping steps, and the HUD shows a "running slow" warning.

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isInputMessage } from '../worker/protocol';
+import { isDeviceInputMessage } from '../worker/protocol';
 import { DEFAULT_BINDINGS, type InputBindings } from './bindings';
-import { InputController } from './controller';
-import type { GamepadLike } from './gamepad';
+import type { DeviceInputMessage } from '../worker/protocol';
+import type { GamepadLike, GetGamepads } from './gamepad';
 import { readGamepad } from './gamepad';
-import { KeyboardTracker, isEditableTarget } from './keyboard';
+import { KeyboardTracker, isControlTarget, isEditableTarget } from './keyboard';
+import { DEVICE_SAMPLE_INTERVAL_MS, InputSampler } from './sampler';
+import { InputSmoother, type DeviceFrame } from './smoother';
 import { INPUT_TUNING } from './tuning';
 
 /** A key event for a plain EventTarget (no DOM in the Node test environment). */
@@ -80,6 +82,27 @@ describe('KeyboardTracker', () => {
     expect(isEditableTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isEditableTarget({ tagName: 'CANVAS' })).toBe(false);
     expect(isEditableTarget(null)).toBe(false);
+  });
+
+  it('leaves keys pressed on a focused menu control to the menus', () => {
+    class FakeButton extends EventTarget {
+      tagName = 'BUTTON';
+    }
+    const button = new FakeButton();
+    const kb = new KeyboardTracker(button, DEFAULT_BINDINGS);
+    const e = keyEvent('keydown', 'ArrowDown');
+    button.dispatchEvent(e);
+    expect(e.prevented).toBe(false);
+    expect(kb.frame().brake).toBe(false);
+    expect(isControlTarget({ tagName: 'a' })).toBe(true);
+    expect(isControlTarget({ tagName: 'SUMMARY' })).toBe(true);
+    const withRole = (role: string | null) => ({ tagName: 'DIV', getAttribute: () => role });
+    expect(isControlTarget(withRole('checkbox'))).toBe(true);
+    expect(isControlTarget(withRole('button'))).toBe(true);
+    expect(isControlTarget(withRole(null))).toBe(false);
+    expect(isControlTarget({ tagName: 'CANVAS' })).toBe(false);
+    expect(isControlTarget({ tagName: 'BODY' })).toBe(false);
+    expect(isControlTarget(null)).toBe(false);
   });
 
   it('leaves browser shortcuts (Ctrl, Meta, Alt held) to the browser', () => {
@@ -194,113 +217,205 @@ describe('readGamepad', () => {
   });
 });
 
-describe('InputController', () => {
-  const settings = { aids: { abs: true, tcs: false, esc: true } };
+describe('InputSmoother', () => {
+  const NONE = {
+    steerLeft: false,
+    steerRight: false,
+    throttle: false,
+    brake: false,
+    halfPedal: false,
+  };
+  const frame = (fields: Partial<DeviceFrame> = {}): DeviceFrame => ({
+    keyboard: NONE,
+    gamepad: null,
+    mouse: null,
+    pageActive: true,
+    ...fields,
+  });
+  /** Runs `ms` physics steps of 1 ms; returns the last output. */
+  const run = (s: InputSmoother, f: DeviceFrame, ms: number, speed = 0) => {
+    let out = s.step(f, speed, 0.001);
+    for (let i = 1; i < ms; i++) out = s.step(f, speed, 0.001);
+    return out;
+  };
 
-  it('samples once per frame and builds a valid, timestamped input message', () => {
-    let held = {
-      steerLeft: true,
-      steerRight: false,
-      throttle: true,
-      brake: false,
-      halfPedal: false,
-    };
-    const c = new InputController({
-      keyboard: () => held,
-      getGamepads: () => [],
-      bindings: DEFAULT_BINDINGS,
-      tuning: INPUT_TUNING,
-      settings,
-    });
-    const first = c.sample(1000, 0);
-    expect(first.input.steer).toBe(0); // first frame: no elapsed time
-    const second = c.sample(1100, 0);
-    expect(second.input.steer).toBeCloseTo(0.1 / 0.75, 12);
-    expect(second.input.throttle).toBeCloseTo(0.2, 12);
-    expect(second.input.handbrake).toBe(false);
-    expect(second.input.aids).toEqual(settings.aids);
-    expect(second.input.aids).not.toBe(settings.aids);
-    expect(second.message.sampledAtMs).toBe(1100);
-    expect(isInputMessage(second.message)).toBe(true);
-    held = { ...held, steerLeft: false, throttle: false };
-    c.reset();
-    expect(c.sample(5000, 0).input.throttle).toBe(0);
+  it('ramps the keyboard per step, on simulation time', () => {
+    const s = new InputSmoother(INPUT_TUNING);
+    const out = run(s, frame({ keyboard: { ...NONE, steerLeft: true, throttle: true } }), 100);
+    expect(out.smoothed.steer).toBeCloseTo(0.1 / 0.75, 9);
+    expect(out.smoothed.throttle).toBeCloseTo(0.2, 9);
+    expect(out.display.source).toBe('keyboard');
+    expect(out.display.raw).toEqual({ steer: 1, throttle: 1, brake: 0 });
+    s.reset();
+    expect(run(s, frame(), 1).smoothed).toEqual({ steer: 0, throttle: 0, brake: 0 });
+  });
+
+  it('narrows the keyboard range with the speed it is given', () => {
+    const s = new InputSmoother(INPUT_TUNING);
+    const out = run(s, frame({ keyboard: { ...NONE, steerLeft: true } }), 1, 100 / 3.6);
+    expect(out.display.keyboardSteerRange).toBe(0.25);
+    expect(out.display.raw.steer).toBe(0.25);
   });
 
   it('uses the gamepad when it shows input', () => {
-    const c = new InputController({
-      keyboard: () => ({
-        steerLeft: false,
-        steerRight: false,
-        throttle: false,
-        brake: false,
-        halfPedal: false,
-      }),
-      getGamepads: () => [pad([-1, 0], 0, 1)],
-      bindings: DEFAULT_BINDINGS,
-      tuning: INPUT_TUNING,
-      settings,
-    });
-    c.sample(0, 0);
-    const s = c.sample(100, 0);
-    expect(s.display.source).toBe('gamepad');
-    expect(s.input.throttle).toBe(1);
-    expect(s.input.steer).toBeCloseTo(0.1 * (720 / 525), 12);
+    const s = new InputSmoother(INPUT_TUNING);
+    const out = run(s, frame({ gamepad: { steerAxis: -1, throttle: 1, brake: 0 } }), 100);
+    expect(out.display.source).toBe('gamepad');
+    expect(out.smoothed.throttle).toBe(1);
+    expect(out.smoothed.steer).toBeCloseTo(0.1 * (720 / 525), 9);
   });
+
+  it('steers with the mouse when it moves, and not while the page is unfocused', () => {
+    const s = new InputSmoother(INPUT_TUNING);
+    // A pointer resting off centre at the start does not steer.
+    expect(run(s, frame({ mouse: { x: 0.45 } }), 1).display.source).toBe('keyboard');
+    const moved = run(s, frame({ mouse: { x: 0.36 } }), 100);
+    expect(moved.display.source).toBe('mouse');
+    expect(moved.display.raw.steer).toBeCloseTo(-0.4, 12);
+    expect(moved.smoothed.steer).toBeCloseTo(-0.1 * (720 / 525), 9);
+    const away = run(s, frame({ mouse: { x: 0.36 }, pageActive: false }), 1);
+    expect(away.display.source).toBe('keyboard');
+    expect(run(s, frame(), 1).display.source).toBe('keyboard');
+  });
+
   it('holds the gamepad at neutral while the page is unfocused or hidden', () => {
-    let active = true;
-    const c = new InputController({
-      keyboard: () => ({
-        steerLeft: false,
-        steerRight: false,
-        throttle: false,
-        brake: false,
-        halfPedal: false,
-      }),
-      getGamepads: () => [pad([-1, 0], 0, 1)],
-      pageActive: () => active,
-      bindings: DEFAULT_BINDINGS,
-      tuning: INPUT_TUNING,
-      settings,
-    });
-    c.sample(0, 0);
-    expect(c.sample(100, 0).input.throttle).toBe(1);
-    active = false;
-    const s = c.sample(200, 0);
-    expect(s.display.raw).toEqual({ steer: 0, throttle: 0, brake: 0 });
-    expect(s.input.throttle).toBe(0);
+    const s = new InputSmoother(INPUT_TUNING);
+    const pressed = { steerAxis: -1, throttle: 1, brake: 0 };
+    expect(run(s, frame({ gamepad: pressed }), 100).smoothed.throttle).toBe(1);
+    const out = run(s, frame({ gamepad: pressed, pageActive: false }), 1);
+    expect(out.display.raw).toEqual({ steer: 0, throttle: 0, brake: 0 });
+    expect(out.smoothed.throttle).toBe(0);
     // Steering returns to centre at the rate limit, without a jump.
-    expect(s.input.steer).toBe(0);
+    expect(out.smoothed.steer).toBeCloseTo(0.1 * (720 / 525) - 0.001 * (720 / 525), 9);
   });
 
   it('keeps the keyboard driving when the page regains focus with a trigger resting pressed', () => {
-    let active = true;
-    let held = {
-      steerLeft: false,
-      steerRight: false,
-      throttle: false,
-      brake: false,
-      halfPedal: false,
+    const s = new InputSmoother(INPUT_TUNING);
+    const resting = { steerAxis: 0, throttle: 0, brake: 0.3 };
+    expect(run(s, frame({ gamepad: resting }), 16).display.source).toBe('gamepad');
+    const brake = { ...NONE, brake: true };
+    expect(run(s, frame({ gamepad: resting, keyboard: brake }), 16).display.source).toBe(
+      'keyboard',
+    );
+    run(s, frame({ gamepad: resting, keyboard: brake, pageActive: false }), 32);
+    expect(run(s, frame({ gamepad: resting, keyboard: brake }), 1).display.source).toBe('keyboard');
+    expect(run(s, frame({ gamepad: resting, keyboard: brake }), 16).display.source).toBe(
+      'keyboard',
+    );
+  });
+});
+
+describe('InputSampler', () => {
+  const settings = { aids: { abs: true, tcs: false, esc: true } };
+
+  /** A fake interval timer driven by `advance`. */
+  function fakeTimer() {
+    let now = 1000;
+    let next: { at: number; every: number; fn: () => void } | null = null;
+    return {
+      now: () => now,
+      timer: {
+        setInterval: (fn: () => void, ms: number) => {
+          next = { at: now + ms, every: ms, fn };
+          return 1;
+        },
+        clearInterval: () => {
+          next = null;
+        },
+      },
+      /** Moves the clock by `ms`, firing the interval on its schedule. */
+      advance(ms: number) {
+        const end = now + ms;
+        while (next !== null && next.at <= end) {
+          now = next.at;
+          next.at += next.every;
+          next.fn();
+        }
+        now = end;
+      },
     };
-    const c = new InputController({
-      keyboard: () => held,
-      getGamepads: () => [pad([0, 0], 0.3, 0)],
-      pageActive: () => active,
+  }
+
+  function setup(getGamepads: GetGamepads = () => []) {
+    const clock = fakeTimer();
+    const target = new EventTarget();
+    const keyboard = new KeyboardTracker(target, DEFAULT_BINDINGS);
+    const posted: DeviceInputMessage[] = [];
+    const sampler = new InputSampler({
+      keyboard,
+      getGamepads,
+      pageActive: () => true,
       bindings: DEFAULT_BINDINGS,
-      tuning: INPUT_TUNING,
-      settings,
+      aids: settings.aids,
+      post: (m) => posted.push(m),
+      now: clock.now,
+      timer: clock.timer,
     });
-    c.sample(0, 0);
-    expect(c.sample(16, 0).display.source).toBe('gamepad');
-    held = { ...held, brake: true };
-    expect(c.sample(32, 0).display.source).toBe('keyboard');
-    active = false;
-    c.sample(48, 0);
-    c.sample(64, 0);
-    active = true;
-    const back = c.sample(80, 0);
-    expect(back.display.source).toBe('keyboard');
-    expect(c.sample(96, 0).display.source).toBe('keyboard');
+    return { clock, target, keyboard, posted, sampler };
+  }
+
+  const keyAt = (type: 'keydown' | 'keyup', code: string, timeStamp: number) => {
+    const e = keyEvent(type, code);
+    Object.defineProperty(e, 'timeStamp', { value: timeStamp });
+    return e;
+  };
+
+  it('posts the whole device state on start, then nothing once stopped', () => {
+    const { posted, sampler, clock } = setup();
+    sampler.start();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ sampledAtMs: 1000, aids: settings.aids });
+    expect(posted[0]?.keys).toBeDefined();
+    expect(posted[0]?.devices).toEqual({ gamepad: null, mouse: null, pageActive: true });
+    expect(posted.every(isDeviceInputMessage)).toBe(true);
+    sampler.stop();
+    clock.advance(100);
+    expect(posted).toHaveLength(1);
+    expect(sampler.running).toBe(false);
+  });
+
+  it('samples the gamepad every 4 ms whatever else happens, each stamped with its time', () => {
+    let axis = 0;
+    const { posted, sampler, clock } = setup(() => [pad([axis, 0], 0, 0)]);
+    sampler.start();
+    for (let i = 0; i < 25; i++) {
+      axis = i / 25;
+      clock.advance(DEVICE_SAMPLE_INTERVAL_MS);
+    }
+    const samples = posted.slice(1);
+    expect(samples).toHaveLength(25);
+    expect(samples.map((m) => m.sampledAtMs)).toEqual(
+      Array.from({ length: 25 }, (_, i) => 1000 + 4 * (i + 1)),
+    );
+    expect(samples.every((m) => m.keys === undefined && m.devices?.gamepad !== null)).toBe(true);
+    expect(samples[24]?.devices?.gamepad?.steerAxis).toBeCloseTo(24 / 25, 12);
+  });
+
+  it("posts each key change at once, stamped with the event's time, and ignores auto-repeat", () => {
+    const { posted, sampler, target, clock } = setup();
+    sampler.start();
+    clock.advance(1);
+    target.dispatchEvent(keyAt('keydown', 'ArrowUp', 1000.4));
+    target.dispatchEvent(keyAt('keydown', 'ArrowUp', 1000.6)); // auto-repeat
+    target.dispatchEvent(keyAt('keyup', 'ArrowUp', 1000.9));
+    target.dispatchEvent(keyAt('keyup', 'KeyF', 1000.95)); // not bound
+    const keys = posted.slice(1);
+    expect(keys.map((m) => [m.sampledAtMs, m.keys?.throttle, m.devices])).toEqual([
+      [1000.4, true, undefined],
+      [1000.9, false, undefined],
+    ]);
+  });
+
+  it('stamps a key change without a usable event time with the current time', () => {
+    const { posted, sampler, target, keyboard, clock } = setup();
+    sampler.start();
+    clock.advance(2);
+    target.dispatchEvent(keyAt('keydown', 'ArrowLeft', 5000)); // later than now: clamped to now
+    keyboard.releaseAll();
+    expect(posted.slice(1).map((m) => [m.sampledAtMs, m.keys?.steerLeft])).toEqual([
+      [1002, true],
+      [1002, false],
+    ]);
   });
 });
 
