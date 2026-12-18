@@ -194,6 +194,21 @@ describe('feedback lines', () => {
     expect(keys(longStop)).toEqual(['components.stoppingDistance']);
   });
 
+  it('does not blame curve speed for a front skid in a braking run (drills 2 and 3)', () => {
+    // A steered locked or ABS-pulsing front wheel trips the front-skid detector with no curve and
+    // no safe-speed loss: the line must name braking while steering, not tell the driver to slow
+    // down for curves.
+    const lines = feedbackLines(
+      [onset(0, 'front'), recovery(0)],
+      breakdown({}, { pressAndHoldWithAbs: 1, steerAroundObstacle: 1, noAbsPumping: 1 }),
+    );
+    expect(keys(lines)).toContain('events.frontSkid');
+    expect(keys(lines)).not.toContain('components.prevention');
+    const front = lines.find((l) => l.key === 'events.frontSkid')?.text;
+    expect(front).not.toMatch(/slow down|curve was taken too fast/i);
+    expect(STRINGS.coach.events.frontSkid).toMatch(/braking hard while steering/i);
+  });
+
   it('gives every line the text of its key', () => {
     const lines = feedbackLines(
       [onset(0, 'front'), pumping()],
@@ -212,5 +227,11 @@ describe('end of session', () => {
     const end = endOfSessionMessage();
     expect(end.icbcUrl).toContain('icbc.com');
     expect(end.driveBcUrl).toContain('drivebc.ca');
+  });
+
+  it('says the app is a practice aid and points to a real skid-control course (Product Rule 6)', () => {
+    const text = endOfSessionMessage().lines.join(' ');
+    expect(text).toMatch(/practice aid, not driving instruction/i);
+    expect(text).toMatch(/skid-control course/i);
   });
 });

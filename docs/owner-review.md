@@ -1447,17 +1447,23 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     drill 4 "accelerate gently" (ICBC p. 122); drill 5 "take your foot off the accelerator or the
     brake", "look and steer in the direction you would like to go" (Manitoba Public Insurance);
     drill 6 "ease off the accelerator", "don't brake" (ICBC p. 117), describing braking or speed
-    in the curve as the cause (W18), not a gentle lift; drill 7 straighten the wheels as the car
+    in the curve as the cause (W18), not a gentle lift, and saying stability control is off; drill 7 straighten the wheels as the car
     straightens (Manitoba Public Insurance), with Transport Canada's description of ESC.
   - **Post-run feedback** per coach event (front skid, rear skid, recovery, overcorrection,
-    pumping), per technique check and per score part, and a line when nothing is to fix.
+    pumping), per technique check and per score part, and a line when nothing is to fix. The
+    front-skid line names both causes the detector sees (a corner taken too fast, ICBC p. 118, or
+    braking hard while steering, which locked or ABS-pulsing front wheels show in drills 2 and 3)
+    and leaves "slow down" to the prevention line. `easeOffInSkid` does not judge a skid under an
+    ABS stop (ABS on, brake applied at onset), so "take your foot off the brake" never contradicts
+    press and hold.
   - **End of session:** slow down, more following distance, no sudden movements, check
     drivebc.ca (ICBC newsroom, 2025-11-26), links to ICBC's winter driving page and DriveBC.
   - **Our own wording, not a source's** (each flagged in `src/coach/sources.ts`): "do not add
     more steering" in a front-wheel skid (from the concept's drill table: no official source
     found says it in those words); "as soon as you feel the car slide" (reaction time);
-    "practice on a screen does not make a real road safer" and "take a skid-control course to
-    feel a real slide" (end of session, Product Rule 6).
+    "braking hard while steering, uses up the grip" (front skid); "this simulator is a practice aid,
+    not driving instruction" and "take a skid-control course to feel a real slide" (end of session,
+    Product Rule 6).
   - **Which lines a run shows** (`feedbackLines`, `src/coach/feedback.ts`): what happened (one
     line per kind of skid), then what to work on, most points lost first (checks, overcorrection
     and pumping from the events unless a check says the same, prevention only when the car

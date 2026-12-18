@@ -288,8 +288,9 @@ export const STRINGS = {
         // icbcLtds8 p. 118: skids happen when drivers "go around a corner too fast".
         // icbcLtds8 p. 117: "Ease off the accelerator, and look and steer smoothly in the
         // direction you want to go." "Don't brake [dash] this will make the situation worse."
+        // Drill 6 runs with ESC off (#42), as drill 7 does.
         brief:
-          'Braking in a curve, or going around it too fast, can make the rear of the car skid. If the rear slides, ease off the accelerator, and look and steer smoothly in the direction you want to go. Do not brake: this will make the situation worse.',
+          'Stability control is off in this drill. Braking in a curve, or going around it too fast, can make the rear of the car skid. If the rear slides, ease off the accelerator, and look and steer smoothly in the direction you want to go. Do not brake: this will make the situation worse.',
         // icbcLtds8 p. 117: "Ease off the accelerator" ... "Don't brake".
         cue: 'Ease off. Do not brake. Look and steer where you want to go.',
       },
@@ -308,10 +309,13 @@ export const STRINGS = {
 
     /** Post-run feedback on what the coach saw (spec 8.2 events), `feedbackLines`. */
     events: {
+      // Fires on a curve taken too fast and on steered locked or ABS-pulsing front wheels (drills 2
+      // and 3), so it names both causes and leaves "slow down" to the prevention line.
       // icbcLtds8 p. 118: skids happen when drivers "go around a corner too fast".
-      // icbcLtds8 p. 123: "Slow down before entering curves and corners."
+      // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
+      // "braking hard while steering uses up the grip" is our wording (R34).
       frontSkid:
-        'The front tires slid and the car went wider than you steered: the curve was taken too fast for the grip. Slow down before entering curves and corners.',
+        'The front tires slid, and the car went straighter than you steered: they had no grip left to turn. Going around a corner too fast, or braking hard while steering, uses up the grip.',
       // icbcLtds8 p. 123: "Braking in curves may cause you to skid."
       // mpiSkid: "Driving too fast often results in skidding, regardless of weather conditions."
       rearSkid:
@@ -363,6 +367,8 @@ export const STRINGS = {
       releaseLockedBrakesToSteer:
         'The front wheels locked, and locked wheels do not steer. Without ABS, ease off the brakes and then re-apply them to maintain steering control.',
       // mpiSkid: "Take your foot off the accelerator or the brake."
+      // Not scored for a skid under an ABS stop (src/coach/score.ts), so it never contradicts
+      // "press and hold".
       easeOffInSkid: 'In a skid, take your foot off the accelerator or the brake.',
       // mpiSkid: "Take your foot off the accelerator or the brake." "Look and steer in the
       // direction you would like to go."
@@ -407,8 +413,7 @@ export const STRINGS = {
 
     // icbcLtds8 p. 117: "In slippery conditions, slow down." "Once you've regained control,
     // continue driving with caution."
-    allGood:
-      'The coach found nothing to correct in this run. On a real road the first step is the same: in slippery conditions, slow down.',
+    allGood: 'Nothing to correct in this run. On a real road, in slippery conditions, slow down.',
 
     /** End of a practice session (concept, risks: overconfidence after practice). */
     endOfSession: {
@@ -417,9 +422,9 @@ export const STRINGS = {
       // icbcWinter: "Slow down, increase your following distance, and avoid sudden movements."
       // "check drivebc.ca for road conditions and potential road closures along your route."
       // Concept, principles: "points people to real skid-control courses" (Product Rule 6).
-      // The first sentence of the first line is our wording (R34).
+      // The first sentence of the first line is our wording (R34, Product Rule 6).
       lines: [
-        'Practice on a screen does not make a real road safer: slow down, increase your following distance, and avoid sudden movements.',
+        'This simulator is a practice aid, not driving instruction. On a real winter road, slow down, increase your following distance, and avoid sudden movements.',
         'Check drivebc.ca for road conditions and potential road closures along your route.',
         'Read ICBC winter driving tips, and take a skid-control course to feel a real slide.',
       ],

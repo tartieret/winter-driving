@@ -27,7 +27,8 @@
  *
  * Skid checks, per skid of the kind the check is about (full marks when there is none):
  *
- * - `easeOffInSkid` (every skid): the first reaction pressed no pedal harder, and each pedal in use
+ * - `easeOffInSkid` (every skid but one under an ABS stop, where the technique is press and hold:
+ *   ABS on and the brake at `brakeApplied` or more at onset): the first reaction pressed no pedal harder, and each pedal in use
  *   at onset was eased off during the skid. Pedals held but not pressed harder, or a wrong first
  *   move that the driver then put right (a correct reaction followed), earn `correctedCredit`.
  * - `noAddedLockInUndersteer` (front skids): the first reaction added no steering lock toward the
@@ -403,11 +404,20 @@ function perSkid(
   return list.reduce((sum, s) => sum + score(s), 0) / list.length;
 }
 
+/**
+ * A skid that starts under an ABS stop (ABS on, brake at `brakeApplied` or more): ABS is working,
+ * and the technique there is press and hold, so `easeOffInSkid` does not judge it.
+ */
+function underAbsStop(run: Run, skid: SkidSpan): boolean {
+  const k = Math.max(1, Math.min(skid.onset.step, run.inputs.steps));
+  return run.inputs.abs[k] === 1 && inputAtOnset(run, skid).brake >= run.t.brakeApplied;
+}
+
 function easeOffInSkid(run: Run): number | null {
   const { c, t } = run;
   return perSkid(
     run,
-    () => true,
+    (skid) => !underAbsStop(run, skid),
     (skid) => {
       const first = firstReaction(skid);
       const wrongFirst =

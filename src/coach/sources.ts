@@ -126,7 +126,11 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
   },
   'drills.overcorrection.cue': { cites: [MPI], topics: ['rearSkid'] },
 
-  'events.frontSkid': { cites: [LTDS('p. 118'), LTDS('p. 123')], topics: ['frontSkid'] },
+  'events.frontSkid': {
+    cites: [LTDS('p. 118'), LTDS('p. 123')],
+    topics: ['frontSkid'],
+    ownWording: '"braking hard while steering, uses up the grip"',
+  },
   'events.rearSkid': { cites: [LTDS('p. 123'), MPI], topics: ['rearSkid'] },
   'events.recovered': { cites: [LTDS('p. 117')], topics: [] },
   'events.overcorrection': { cites: [MPI], topics: ['rearSkid'] },
@@ -164,7 +168,7 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
   'endOfSession.lines.0': {
     cites: [WINTER],
     topics: [],
-    ownWording: '"Practice on a screen does not make a real road safer"',
+    ownWording: '"This simulator is a practice aid, not driving instruction"',
   },
   'endOfSession.lines.1': { cites: [WINTER], topics: [] },
   'endOfSession.lines.2': {
