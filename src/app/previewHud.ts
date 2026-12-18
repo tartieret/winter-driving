@@ -1,27 +1,29 @@
 /**
- * The drivable preview's HUD (src/app/preview.ts): speed, gear, steering and pedal bars and the
+ * The app's interim HUD (src/app/session.ts): speed, gear, steering and pedal bars and the
  * ABS, TCS and ESC lights, as plain HTML over the canvas. The bars show both what the driver asks for (the keys
  * or the pad, before smoothing) and what the car gets (after smoothing), so the keyboard smoothing
- * is visible (Product Rule 2). Preview only: the HUD of #32 replaces it.
+ * is visible (Product Rule 2). Interim: the HUD of #33 replaces it.
  *
- * The formatting helpers are pure, for Vitest; `PreviewHud` only writes them into the DOM. Sizes
+ * The formatting helpers are pure, for Vitest; `PreviewHud` only writes them into the DOM. Its text
+ * comes from `src/ui/strings.ts` (W10). Sizes
  * are set through the CSSOM (`style.setProperty`), which the site's Content Security Policy allows
  * (no inline style attributes).
  */
 
 import type { InputDisplay } from '../input/mapping';
 import type { VehicleState } from '../physics/types';
-import { metresPerSecondToKmh } from '../physics/units';
+import { STRINGS } from '../ui/strings';
+import { speedInUnit, type SpeedUnit } from '../ui/units';
 
-/** Speed readout, whole km/h. */
-export function formatSpeedKmh(speed: number): string {
-  return String(Math.round(Math.max(0, metresPerSecondToKmh(speed))));
+/** Speed readout in the chosen unit, whole numbers, never negative. */
+export function formatSpeed(speed: number, unit: SpeedUnit): string {
+  return String(Math.round(Math.max(0, speedInUnit(speed, unit))));
 }
 
 /** Gear readout: N for neutral, R for reverse, else the gear number. */
 export function formatGear(gear: number): string {
-  if (gear === 0) return 'N';
-  if (gear < 0) return 'R';
+  if (gear === 0) return STRINGS.hud.neutral;
+  if (gear < 0) return STRINGS.hud.reverse;
   return String(gear);
 }
 
@@ -71,6 +73,8 @@ export class PreviewHud {
   private readonly tcs = document.createElement('span');
   private readonly esc = document.createElement('span');
   private readonly slow = document.createElement('p');
+  private readonly unit = document.createElement('span');
+  private speedUnit: SpeedUnit = 'kmh';
   private readonly steer: Bar;
   private readonly throttle: Bar;
   private readonly brake: Bar;
@@ -83,39 +87,38 @@ export class PreviewHud {
     top.className = 'hud-top';
     this.speed.className = 'hud-speed';
     this.speed.dataset['testid'] = 'speed';
-    const unit = document.createElement('span');
+    const unit = this.unit;
     unit.className = 'hud-unit';
-    unit.textContent = 'km/h';
+    unit.textContent = STRINGS.settings.unitNames[this.speedUnit];
     this.gear.className = 'hud-gear';
     this.abs.className = 'hud-light';
-    this.abs.textContent = 'ABS';
-    this.abs.title = 'Lights while ABS is regulating a wheel';
+    this.abs.textContent = STRINGS.hud.abs;
+    this.abs.title = STRINGS.hud.absTitle;
     this.tcs.className = 'hud-light';
-    this.tcs.textContent = 'TCS';
-    this.tcs.title = 'Lights while traction control is limiting wheel spin';
+    this.tcs.textContent = STRINGS.hud.tcs;
+    this.tcs.title = STRINGS.hud.tcsTitle;
     this.esc.className = 'hud-light';
-    this.esc.textContent = 'ESC';
-    this.esc.title = 'Lights while stability control is braking a wheel';
+    this.esc.textContent = STRINGS.hud.esc;
+    this.esc.title = STRINGS.hud.escTitle;
     top.append(this.speed, unit, this.gear, this.abs, this.tcs, this.esc);
     this.root.append(top);
 
-    this.steer = makeBar(this.root, 'Steering', 'steer');
-    this.throttle = makeBar(this.root, 'Throttle', 'pedal');
-    this.brake = makeBar(this.root, 'Brake', 'pedal');
+    this.steer = makeBar(this.root, STRINGS.hud.steering, 'steer');
+    this.throttle = makeBar(this.root, STRINGS.hud.throttle, 'pedal');
+    this.brake = makeBar(this.root, STRINGS.hud.brake, 'pedal');
 
     const legend = document.createElement('p');
     legend.className = 'hud-legend';
-    legend.textContent = 'Bar: what the car gets. Line: what you ask for (before smoothing).';
+    legend.textContent = STRINGS.hud.legend;
     this.slow.className = 'hud-slow';
-    this.slow.textContent =
-      'Running slow: this computer cannot keep up, the simulation slows down.';
+    this.slow.textContent = STRINGS.hud.runningSlow;
     this.slow.hidden = true;
     this.root.append(legend, this.slow);
   }
 
   update(state: Readonly<VehicleState>, display: InputDisplay | null): void {
-    this.speed.textContent = formatSpeedKmh(state.speed);
-    this.gear.textContent = `Gear ${formatGear(state.powertrain.gear)}`;
+    this.speed.textContent = formatSpeed(state.speed, this.speedUnit);
+    this.gear.textContent = STRINGS.hud.gear(formatGear(state.powertrain.gear));
     this.abs.classList.toggle('on', state.aids.abs.active);
     this.tcs.classList.toggle('on', state.aids.tcs.active);
     this.esc.classList.toggle('on', state.aids.esc.active);
@@ -130,6 +133,12 @@ export class PreviewHud {
     this.throttle.requested.style.setProperty('left', pct(pedalPct(display.raw.throttle)));
     this.brake.actual.style.setProperty('width', pct(pedalPct(display.smoothed.brake)));
     this.brake.requested.style.setProperty('left', pct(pedalPct(display.raw.brake)));
+  }
+
+  /** Sets the unit of the speed readout (settings). */
+  setSpeedUnit(unit: SpeedUnit): void {
+    this.speedUnit = unit;
+    this.unit.textContent = STRINGS.settings.unitNames[unit];
   }
 
   setRunningSlow(slow: boolean): void {

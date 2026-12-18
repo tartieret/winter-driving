@@ -16,6 +16,15 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **App shell menus with the keyboard and a gamepad (#31, R28).** On `/`: wait for "Ready to
+  drive", then go through Free drive, Drills and Settings with the mouse and with Tab, Enter and
+  Esc only. In Settings, move each field-of-view slider and switch quality and the speed unit:
+  the change should show at once in the drive and be kept after a reload. While driving, press
+  Esc, then Restart: the car should be back at the start at once; Resume should drive on without
+  a jolt from keys held before the pause. Switch to another tab while driving: the pause menu
+  should be showing on return. Why: the Playwright tests check the screens and the timings, not
+  how the menus feel or how they read on a small laptop screen.
+
 - **Handling on snow: understeer at the limit, lift-off, and ESC catching it (PR #102, R27).** In
   the drivable preview (`/`) on packed snow, with the keyboard and a gamepad: take a long bend
   faster and faster with ESC off; the front should wash wide first, progressively. Then, in the

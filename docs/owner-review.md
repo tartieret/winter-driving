@@ -1180,6 +1180,36 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   ceiling at 1; the priority share above 1); `liftOff.test.ts` then fails on V9 and the sweep,
   and `esc.test.ts` names each behaviour. Once V8 is restated, replace its `it.fails`.
 
+### R28. App shell: menu structure, look, start camera and pause behaviour
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #31
+
+- **Decided:**
+  - **Screens.** Home (title, the "unvalidated preview" warning, the practice-aid framing, a
+    start-up progress bar, then Free drive, Drills, Settings), Drills (drills 1 to 7 by number and
+    title, each "Coming soon" until its drill is registered), Free drive (packed snow or dry road,
+    Start, the key list), Settings (graphics quality, field of view per camera, speed unit) and
+    Pause (Resume, Restart, Settings, Back to the menu). Esc pauses while driving and goes back one
+    screen in the menus; R restarts and C changes camera while driving, as in the preview.
+  - **Look.** The preview's look carried over: menus on a dark translucent panel over the 3D view,
+    blue buttons with a yellow focus ring, a centred column 40rem wide. The HUD panel is 2rem wider
+    so the TCS and ESC lights fit.
+  - **Start camera.** Chase, as in the preview the owner drove (R19), although the spec names the
+    driver camera as the default; one constant, `START_CAMERA` in `src/app/session.ts`.
+  - **Hidden tab.** Hiding the tab while driving opens the pause menu (the preview resumed on its
+    own when the tab came back).
+  - **Speed unit.** km/h by default, mph as an option; stored with the settings.
+  - **Drill ids.** The planned drills are registered as `drill-1-feel-the-grip` to
+    `drill-7-overcorrection` (`src/app/drills.ts`); the drill issues use these ids.
+- **Alternatives:** separate pages per screen; a first-launch disclaimer screen now (left to #32);
+  the driver camera at start (spec 9); resuming on its own when the tab comes back; no mph.
+- **Why:** grow the shell the owner already drove rather than change its feel; the pause on a
+  hidden tab avoids a car that drives on unexpectedly when the driver comes back.
+- **Where:** `src/app/app.ts`, `src/app/session.ts`, `src/app/drills.ts`, `src/ui/menus.ts`,
+  `src/ui/strings.ts`, `src/ui/units.ts`, `src/ui/style.css`.
+- **To reverse:** the screens are built in `src/ui/menus.ts` and switched in `src/app/app.ts`;
+  the start camera is one constant; the hidden-tab rule is one listener in `src/app/app.ts`.
+
 ## Blocked
 
 ### B1. Hosting for the public site
