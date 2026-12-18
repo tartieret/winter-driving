@@ -4,9 +4,9 @@
  * The worker's run monitor (`src/worker/runRules.ts`) checks the scenario's run rules after every
  * physics step and reports what happened as run events, which the worker posts (`runEvent`) and
  * records in the replay (`src/coach/replay.ts`). When a rule ends the run, the worker posts
- * `runEnd` with one of `RUN_END_REASONS`, then the encoded replay. Everything the result needs is in
- * that replay record, so `runResult` builds the result from it alone: the post-run screen (#48) and
- * the scoring (#46) read the same record whether the run just ended or was loaded from storage.
+ * `runEnd` with one of `RUN_END_REASONS`, then the encoded replay. `runResult` builds the result from
+ * that replay record and the scenario, so the post-run screen (#48) and the scoring (#46) read the
+ * same record whether the run just ended or was loaded from storage.
  *
  * Product Rule 1: nothing here acts on the car. The run rules only watch the state the physics
  * produced.
@@ -123,6 +123,10 @@ function indexValue(event: ReplayEvent, length: number): number | null {
  * Fails when the record does not belong to the scenario or does not hold what the runtime records
  * (an unknown end reason, an end condition that does not match the reason, an event index out of
  * range): a record from storage is untrusted.
+ *
+ * The events name markers, objects and end conditions by index, so `scenario` must be the data the
+ * run used: the replay header carries the scenario's id, not a version of its content. A stored
+ * replay of a drill whose data changed since would be read against the new data (owner-review R29).
  */
 export function runResult(scenario: Readonly<Scenario>, record: ReplayRecord): RunResultBuild {
   const fail = (message: string): RunResultError => ({ ok: false, message });

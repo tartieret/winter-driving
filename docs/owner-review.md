@@ -1207,10 +1207,13 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     one wheel still on the paving is still on the road.
   - **Collision:** the body starts touching any object (a cone as well as a stopped car or a rail,
     R22): the run ends on that step.
-  - **Run events** (posted, and recorded in the replay so a stored run gives the same result): each
-    marker crossing, each object hit, and which end condition ended the run. `runStart` is posted
-    when the run starts. The run result (outcome, end condition, time, markers crossed, objects
-    hit, all events) is built from the replay alone.
+  - **Run events** (posted, and recorded in the replay): each marker crossing, each object hit, and
+    which end condition ended the run, by their index in the scenario. `runStart` is posted when
+    the run starts. The run result (outcome, end condition, time, markers crossed, objects hit, all
+    events) is built from the replay and the scenario it ran. Known limit: a replay stored before a
+    drill's data changes (markers or end conditions reordered) would be read against the new data;
+    the replay header names the scenario but carries no version of its content. Storing replays
+    (#48, #50) should drop or refuse those, for example with a content hash in the header.
   - **Drill registry:** entries carry a title key for `src/ui/strings.ts`, not text, and their
     success criteria are read off the scenario so they cannot disagree with what the worker
     enforces. It is empty until drills 1 to 7 land.
