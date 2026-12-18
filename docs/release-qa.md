@@ -71,6 +71,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
   WebGL, where the frame rate and the look of the lighting say nothing about a laptop GPU, and
   whether the cabin frames the view well is a judgement no test makes.
 
+- **Graphics upgrade: tire tracks, snow spray and the cabin (issue #108, R54).** On a laptop
+  with a real GPU (the reference laptop of R50 if at hand), production build, 1920x1080. (1) At
+  medium with `/?perf`, free drive on the mountain highway and drive the start straight, the
+  bridge and the shaded curve: the frame rate and main-thread time stay at the R50 targets (at
+  least 59 fps, under 12 ms); note the draw calls (two more than before). (2) Chase camera at
+  medium and high: drill 2, brake hard and hold: four tracks run back from the tyres, a step
+  darker than the snow, with a fine tread print, and fade out far behind; they do not flicker or
+  float above the road, and do not show on the dry strip of drill 1. Drill 5 or 7, make the car
+  slide: the sliding tyres' marks turn wider and smoother, and snow puffs from the wheels and
+  falls within about a second, more the harder the tyres slip. Press R to restart: the tracks
+  are gone. Watch the replay and scrub it: the tracks start again from the scrubbed time
+  (expected). At low there is no spray and the tracks are shorter. (3) Driver camera at 1280x800
+  and 1920x1080: the interior mirror sits under the grip and heading panel, not behind it, and
+  right of the coaching text; step the field of view up to 90° with `]`: no gap shows between
+  the dashboard, the pillars and the roof's edge, and no red paint shows under the dashboard.
+  Why: headless tests draw with a software renderer at a few frames per second, so how the
+  tracks and spray look and move at 60 fps, and their cost on a real GPU, need a person.
+
 - **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
   browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
   the three @smoke tests pass on Firefox and WebKit as they do on Chromium (first launch and the
