@@ -44,3 +44,57 @@ test('the mountain highway renders, with its frame cost recorded', async ({ page
   }
   expect(errors).toEqual([]);
 });
+
+/**
+ * Free drive on the mountain highway in the app (src/app/app.ts): the road is offered, the car
+ * drives, and leaving the road puts it back on the road at rest a little behind (a safe reset,
+ * src/scenarios/safeReset.ts), after which it drives on.
+ */
+test('free drive on the mountain highway: leaving the road resets the car to a safe point', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-screen', /^(home|no-webgl)$/);
+  test.skip((await app.getAttribute('data-screen')) === 'no-webgl', 'WebGL unavailable');
+  await expect(app).toHaveAttribute('data-boot', 'ready', { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Free drive' }).click();
+  await page.getByLabel('Mountain highway').check();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  const speed = page.locator('[data-testid="speed"]');
+  await expect(speed).toHaveText('0', { timeout: 20_000 });
+  expect(await app.getAttribute('data-resets')).toBeNull();
+
+  // Pull away, then steer hard left for a moment: across the other lane and off the road.
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(5000);
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(1200);
+  await page.keyboard.up('ArrowLeft');
+  await expect(app).toHaveAttribute('data-resets', '1', { timeout: 30_000 });
+  await page.keyboard.up('ArrowUp');
+  expect(['leftRoad', 'collision']).toContain(await app.getAttribute('data-reset-reason'));
+  await expect(page.getByText('The car goes back in its lane, a little behind.')).toBeVisible();
+
+  // Back on the road at rest, still driving (not the end-of-run screen), and it drives on.
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(page.getByText('The car goes back in its lane, a little behind.')).toBeHidden({
+    timeout: 5000,
+  });
+  await expect(speed).toHaveText('0', { timeout: 5000 });
+  await page.keyboard.down('ArrowUp');
+  await expect
+    .poll(async () => Number(await speed.textContent()), { timeout: 10_000 })
+    .toBeGreaterThan(5);
+  await page.keyboard.up('ArrowUp');
+  expect(await app.getAttribute('data-resets')).toBe('1');
+  expect(errors).toEqual([]);
+});

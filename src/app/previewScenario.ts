@@ -1,11 +1,11 @@
 /**
- * The free-drive road of the app shell (src/app/app.ts) until the mountain highway (#44): a closed loop, about 1.4 km, so the
- * owner can drive without reaching the end of the road. Two identical halves, each a straight, a
- * gentle S-bend, a straight and a 180 degree left-hand turn (clothoid, arc, clothoid), so the loop
- * closes by symmetry: the second half is the first turned by 180 degrees.
+ * The practice loop of free drive (src/app/freeDrive.ts), next to the mountain highway: a closed
+ * loop, about 1.4 km, so the owner can drive without reaching the end of the road. Two identical
+ * halves, each a straight, a gentle S-bend, a straight and a 180 degree left-hand turn (clothoid,
+ * arc, clothoid), so the loop closes by symmetry: the second half is the first turned by 180
+ * degrees.
  *
- * Not a drill: no markers, no scoring, no end condition. The drills come with #37 to #43, and the
- * mountain highway (#44) replaces this loop in free drive.
+ * Not a drill: no markers, no scoring, no end condition. The drills come with #37 to #43.
  */
 
 import type { SurfaceId } from '../physics/types';
@@ -107,7 +107,8 @@ export function previewScenario(surface: PreviewSurface): Scenario {
       aids: { abs: true, tcs: true, esc: true },
       driverMayChangeAids: false,
     },
-    // No time limit and no end condition: the worker's 10 minute recording cap ends the run.
+    // No time limit and no end condition: free drive goes on past the worker's 10 minute
+    // recording cap (src/app/session.ts, R32).
     run: { timeLimit: null, endConditions: [] },
     scoring: null,
   };

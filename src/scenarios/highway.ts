@@ -45,12 +45,15 @@ export const CURVE_RAIL_RUNOUT = 20;
 export const BRIDGE_RAIL_RUNOUT = 30;
 
 /**
- * Station of the invisible line near the end of the road, m before the end: the run posts a
- * marker crossing there, so the app can tell the driver they reached the end of the highway.
- * Past either end of the road there is no ground: free drive resets the car there as anywhere
- * off the road (./safeReset.ts).
+ * Station of the invisible line near the end of the road, m before the end: crossing it ends the
+ * run, and the app puts the car back at the start (src/app/session.ts), so the driver never
+ * reaches the end of the ground. Past the start of the road there is no ground either: free drive
+ * resets the car there as anywhere off the road (./safeReset.ts).
  */
 export const HIGHWAY_END_LINE = 40;
+
+/** Id of the end line's marker. */
+export const HIGHWAY_END_MARKER = 'highwayEnd';
 
 /** How far a shaded corner's shade extends before and after the curve, m. */
 export const SHADE_RUNOUT = 30;
@@ -287,7 +290,7 @@ export function buildHighwayScenario(legs: readonly HighwayLeg[] = HIGHWAY_LEGS)
     objects: rails,
     markers: [
       {
-        id: 'highwayEnd',
+        id: HIGHWAY_END_MARKER,
         road: HIGHWAY_ROAD_ID,
         station: length - HIGHWAY_END_LINE,
         offsetMin: -HIGHWAY_WIDTH / 2,
@@ -308,7 +311,17 @@ export function buildHighwayScenario(legs: readonly HighwayLeg[] = HIGHWAY_LEGS)
       aids: { abs: true, tcs: true, esc: true },
       driverMayChangeAids: true,
     },
-    run: { timeLimit: null, endConditions: [] },
+    // Free drive: these end a run, and the app starts a new one at once (src/app/session.ts):
+    // after leaving the road or a collision at the nearest safe point behind (./safeReset.ts),
+    // at the end line back at the start. The outcomes are not scored (no scoring).
+    run: {
+      timeLimit: null,
+      endConditions: [
+        { kind: 'leftRoad', outcome: 'failed' },
+        { kind: 'collision', outcome: 'failed' },
+        { kind: 'crossedLine', marker: HIGHWAY_END_MARKER, outcome: 'completed' },
+      ],
+    },
     scoring: null,
   };
 }

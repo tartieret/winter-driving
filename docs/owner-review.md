@@ -1322,7 +1322,7 @@ and remove the `owner-review` label from its PR. Don't delete entries.
 ### R32. Mountain highway: layout, scenery and the reset to a safe point
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #44 ·
-**PR:** (this PR)
+**PR:** #117
 
 - **Decided:**
   - **Layout:** a fictional road (W11) of about 8.8 km, two 3.6 m lanes (7.2 m paved, no paved
@@ -1345,14 +1345,30 @@ and remove the `owner-review` label from its PR. Don't delete entries.
     multiplier 0.72, 0.77, 0.88, fading over 20 m). Visual only: the grip is the same (spec 6.2).
   - **Snowbanks:** 0.9 m high along both edges, terrain 60 m out from each edge.
   - **Start:** at rest, 20 m from the start, in the right-hand lane, aids on, the driver may switch
-    them. An invisible line 40 m before the end posts a marker crossing, so the app can say the
-    driver reached the end. Past either end of the road there is no ground.
+    them. Free drive offers the highway as "Mountain highway", next to the practice loop (the
+    loop's choices now read "Loop on packed snow" and "Loop on a dry road" under "Road").
+  - **End conditions in free drive:** leaving the road (every wheel off the paving), a collision
+    with a rail and an invisible line 40 m before the end each end a run, and the app starts a new
+    one at once: the picture holds still for 1.5 s with a line saying what happened ("You left
+    the road. The car goes back in its lane, a little behind."), then the car is put back at rest,
+    at the safe point below, or at the start after the end line. Past either end of the road there
+    is no ground. A car nosed into a snowbank with a wheel still on the paving has not left the
+    road and is not reset: the driver steers out, or presses R.
+  - **Free drive at the 10 minute recording cap:** the drive goes on. The worker stops recording
+    the replay at the cap and keeps simulating (free drive keeps no replay yet); a reset or R starts
+    a new recording. Restarting the car to begin a new recording was rejected: it would drop the
+    car's yaw and slip mid-drive, which is hidden help. This needed two optional, compatible fields
+    in the worker protocol (`src/worker/protocol.ts`, no version change): `recordLimit:
+    'continue'` on `loadScenario`, and a `start` state on `reset` (a new start for the run,
+    validated by the worker, so a reset does not rebuild the 9 km world, which takes about half a
+    second).
   - **Reset to a safe point:** after leaving the road or a collision, the car goes back to the
     nearest road, 30 m behind where it is along the road, in the centre of the right-hand lane for
     the way it was moving (from its velocity, or its heading under 1 m/s, so a car sliding tail
     first keeps its lane), facing along the road, at rest, keeping the driver's aid switches. A
     station is safe 10 m or more from either end of the road with no cone, stopped car or rail
-    across the lane within 15 m; the search steps back 5 m at a time, then forward.
+    across the lane within 15 m; the search steps back 5 m at a time, then forward. A car past
+    either end of the road, still going away from it, is turned around and put back at that end.
   - **Ground rays on a mesh edge:** a wheel ray that lands exactly on an edge shared by two road
     triangles can miss both in Rapier's single precision (found by the full-length check of this
     PR, at one point in 2 million). The ground query now casts once more from 2 mm away when the
@@ -1368,12 +1384,16 @@ and remove the `owner-review` label from its PR. Don't delete entries.
   the rest follows common Canadian rural highway practice so the road feels ordinary, which is the
   point: the skills are tested when the driver is not expecting a skid.
 - **Where:** `src/scenarios/highway.ts` (`HIGHWAY_LEGS`, `superelevation`, rail and shade
-  run-outs), `src/scenarios/safeReset.ts` (`RESET_*`), `src/render/shade.ts`,
+  run-outs, end conditions), `src/scenarios/safeReset.ts` (`RESET_*`), `src/app/session.ts`
+  (`RESET_DELAY_MS`, free-drive resets), `src/app/freeDrive.ts`, `src/worker/loop.ts`
+  (`recordLimit`, `reset` with a start), `src/render/shade.ts`,
   `src/render/guardRail.ts`, `src/render/bridge.ts`, `src/worker/world/rapierWorld.ts`
   (`EDGE_NUDGE`).
 - **To reverse:** edit a leg or a constant; the tests in `src/scenarios/highway.test.ts`,
   `src/scenarios/safeReset.test.ts` and `src/worker/world/highway.test.ts` check the spec's limits,
-  the reset rules and that the full length has ground and no rail in a lane.
+  the reset rules and that the full length has ground and no rail in a lane;
+  `src/worker/loop.test.ts` checks the reset start and the recording cap, and
+  `tests/e2e/highway.spec.ts` drives the highway off the road and back.
 
 ## Blocked
 

@@ -11,6 +11,15 @@
  * gets a new run id, with `SnapshotBuffer.startRun()` and `CameraRig.snap()`
  * (src/render/interpolation.ts, src/render/cameras.ts).
  *
+ * Free drive (a scenario of kind `freeDrive`) never ends for the driver. It loads with
+ * `recordLimit: 'continue'`, so the worker stops recording at its 10 minute cap and drives on
+ * (owner review R32). When one of the scenario's end conditions ends a run (the mountain highway:
+ * leaving the road, a collision, the end line), the view holds still for `RESET_DELAY_MS` with a
+ * notice saying why, then `reset` starts a new run: after leaving the road or a collision at the
+ * nearest safe point behind the car (src/scenarios/safeReset.ts), otherwise at the scenario's
+ * start, at rest, keeping the driver's aid switches. A reset is a new start, as R is: nothing
+ * acts on a moving car (Product Rule 1).
+ *
  * The view keeps drawing behind the menus, so the road shows through them. Input is sampled and
  * posted only while a run goes: the input layer never acts on the car otherwise (Product Rule 2).
  */
@@ -40,7 +49,9 @@ import {
   type WinterScene,
 } from '../render/scene';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from '../render/sedan';
-import type { Scenario } from '../scenarios/types';
+import { buildRoadGeometry, type RoadGeometry } from '../scenarios/geometry';
+import { safeResetStart } from '../scenarios/safeReset';
+import type { Scenario, StartState } from '../scenarios/types';
 import type { Settings } from '../ui/storage';
 import { STRINGS, type ErrorReason } from '../ui/strings';
 import {
@@ -56,12 +67,26 @@ import type { WebGLRenderer } from 'three';
 export interface SessionEvents {
   /** The run reached its end (today only the worker's recording limit, in free drive). */
   onRunEnd: () => void;
+  /** Free drive put the car back on the road (a new run starts after `RESET_DELAY_MS`). */
+  onReset: (reason: ResetReason) => void;
   /**
    * Something failed. The app shows the reason's text from src/ui/strings.ts; the technical detail
    * went to the console only (W10).
    */
   onError: (reason: ErrorReason) => void;
 }
+
+/**
+ * Why free drive puts the car back: it left the road or hit something (back at the nearest safe
+ * point behind it), or the run ended otherwise, at the road's end line (back at the start).
+ */
+export type ResetReason = 'leftRoad' | 'collision' | 'endOfRoad';
+
+/**
+ * How long the view holds still, with the notice, before a free-drive reset, ms (owner review
+ * R32): long enough to see where the car ended up and read why.
+ */
+export const RESET_DELAY_MS = 1500;
 
 /** The camera a new session starts with (R19: chase, as in the preview the owner drove). */
 export const START_CAMERA: CameraMode = 'chase';
@@ -92,6 +117,15 @@ export class DriveSession {
   private failed = false;
   /** The run reached its end: only a restart or a new scenario drives again. */
   private ended = false;
+  /** The scenario loaded last, and its road geometries when free drive may reset on it. */
+  private scenario: Scenario | null = null;
+  private geometries: RoadGeometry[] = [];
+  /** A free-drive reset waiting for its delay: the start state it goes to, and its timer. */
+  private pendingReset: StartState | null = null;
+  private resetTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A free-drive reset happened while paused: `resume` sends `start`, not `resume`. */
+  private awaitingStart = false;
+  private onRoad = false;
 
   /**
    * Builds the 3D view inside `host`'s new `view` element. Throws `NoWebglError` when WebGL is
@@ -188,9 +222,23 @@ export class DriveSession {
 
   /** Loads `scenario` and starts driving it. */
   drive(scenario: Scenario): void {
+    this.cancelReset();
     this.showWorld(scenario);
+    this.scenario = scenario;
+    const freeDrive = scenario.kind === 'freeDrive';
+    this.geometries =
+      freeDrive && scenario.run.endConditions.length > 0
+        ? scenario.roads.map(buildRoadGeometry)
+        : [];
     this.controller.setSettings({ aids: scenario.start.aids });
-    this.send({ type: 'loadScenario', v: PROTOCOL_VERSION, scenario, runId: this.newRun() });
+    this.send({
+      type: 'loadScenario',
+      v: PROTOCOL_VERSION,
+      scenario,
+      runId: this.newRun(),
+      // Free drive never ends at the recording cap (R32).
+      ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
+    });
     // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header).
     this.send({ type: 'start', v: PROTOCOL_VERSION });
     this.setRunning(true);
@@ -198,6 +246,7 @@ export class DriveSession {
 
   /** Back to the start of the loaded scenario, and drives again at once. */
   restart(): void {
+    this.cancelReset();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
     this.send({ type: 'start', v: PROTOCOL_VERSION });
     this.setRunning(true);
@@ -205,6 +254,8 @@ export class DriveSession {
 
   /** Stops the simulation clock (pause menu, menus, hidden tab). */
   pause(): void {
+    // A reset waiting for its delay goes ahead now; the new run starts on `resume`.
+    if (this.resetTimer !== null) this.applyReset(false);
     if (this.running) this.send({ type: 'pause', v: PROTOCOL_VERSION });
     this.setRunning(false);
     this.keyboard.releaseAll();
@@ -219,15 +270,22 @@ export class DriveSession {
   resume(): void {
     if (this.ended) return;
     this.controller.reset();
+    if (this.awaitingStart) {
+      this.awaitingStart = false;
+      this.send({ type: 'start', v: PROTOCOL_VERSION });
+      this.setRunning(true);
+      return;
+    }
     this.send({ type: 'resume', v: PROTOCOL_VERSION });
     this.setRunning(true);
   }
 
   /** Shows or hides the HUD and camera hint (on the road or in a menu). */
   setOnRoad(onRoad: boolean): void {
+    this.onRoad = onRoad;
     this.hud.root.hidden = !onRoad;
     this.cameraLabel.hidden = !onRoad;
-    this.notice.hidden = !(onRoad && this.ended);
+    this.notice.hidden = !(onRoad && (this.ended || this.resetTimer !== null));
   }
 
   cycleCamera(): void {
@@ -292,6 +350,10 @@ export class DriveSession {
         return;
       case 'runEnd':
         if (message.runId !== this.runId) return;
+        if (this.scenario?.kind === 'freeDrive') {
+          this.beginReset(message.reason);
+          return;
+        }
         this.running = false;
         this.ended = true;
         this.notice.textContent = STRINGS.drive.recordingLimit;
@@ -305,6 +367,49 @@ export class DriveSession {
         // ready, runEvent and replay: not used by the shell yet (coach, #45 and #46).
         return;
     }
+  }
+
+  /**
+   * A free-drive run ended (see the file header): hold the view with the notice, then reset to
+   * the safe point (or the start).
+   */
+  private beginReset(endReason: string): void {
+    const scenario = this.scenario as Scenario;
+    this.running = false;
+    const reason: ResetReason =
+      endReason === 'leftRoad' || endReason === 'collision' ? endReason : 'endOfRoad';
+    const aids = this.lastInput?.message.input.aids ?? scenario.start.aids;
+    // The last snapshot of a run is its end state (src/worker/loop.ts).
+    const car = this.buffer.newest;
+    const safe =
+      reason !== 'endOfRoad' && car ? safeResetStart(scenario, this.geometries, car, aids) : null;
+    this.pendingReset = safe ?? { ...scenario.start, aids: { ...aids } };
+    this.notice.textContent = STRINGS.drive.reset[reason];
+    this.notice.hidden = !this.onRoad;
+    this.resetTimer = setTimeout(() => this.applyReset(true), RESET_DELAY_MS);
+    this.events.onReset(reason);
+  }
+
+  /** Sends the waiting reset; starts the new run at once when `drive`, else on `resume`. */
+  private applyReset(drive: boolean): void {
+    const start = this.pendingReset;
+    this.cancelReset();
+    if (start === null) return;
+    this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
+    if (drive) {
+      this.send({ type: 'start', v: PROTOCOL_VERSION });
+      this.setRunning(true);
+    } else {
+      this.awaitingStart = true;
+    }
+    this.notice.hidden = true;
+  }
+
+  private cancelReset(): void {
+    if (this.resetTimer !== null) clearTimeout(this.resetTimer);
+    this.resetTimer = null;
+    this.pendingReset = null;
+    this.awaitingStart = false;
   }
 
   private readonly resize = (): void => {

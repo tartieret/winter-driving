@@ -35,7 +35,13 @@ describe('mountain highway (spec 6.2)', () => {
     expect(result.ok ? [] : result.errors).toEqual([]);
     expect(mountainHighway.kind).toBe('freeDrive');
     expect(mountainHighway.scoring).toBeNull();
-    expect(mountainHighway.run).toEqual({ timeLimit: null, endConditions: [] });
+    // Leaving the road, a collision and the end line end a run; the app resets the car at once.
+    expect(mountainHighway.run.timeLimit).toBeNull();
+    expect(mountainHighway.run.endConditions.map((c) => c.kind)).toEqual([
+      'leftRoad',
+      'collision',
+      'crossedLine',
+    ]);
     expect(buildHighwayScenario()).toEqual(mountainHighway);
     expect(JSON.parse(JSON.stringify(mountainHighway))).toEqual(mountainHighway);
   });

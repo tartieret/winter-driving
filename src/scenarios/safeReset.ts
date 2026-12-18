@@ -12,6 +12,8 @@
  * - **Direction of travel:** along the road the way the car was moving, from its velocity when it
  *   moves faster than `RESET_TRAVEL_SPEED`, else from its heading. A car that spun and slid
  *   tail first still goes back to the lane it was driving in.
+ * - **Past an end:** a car beyond either end of the road, going away from it, is turned around:
+ *   the direction of travel is reversed, so it goes back onto the road at the end.
  * - **Lane:** the right-hand lane for that direction (traffic keeps right in BC): offset
  *   -width/4 going toward increasing station, +width/4 going the other way, the relative heading
  *   0 or π.
@@ -132,9 +134,12 @@ export function safeResetPoint(
   const vz = car.velocityWorld.z;
   const moving = Math.hypot(vx, vz) > RESET_TRAVEL_SPEED;
   const travel = moving ? { x: vx, z: vz } : forward(car.heading);
-  const direction: 1 | -1 = travel.x * along.x + travel.z * along.z >= 0 ? 1 : -1;
-
   const length = geometry.length;
+  const heading: 1 | -1 = travel.x * along.x + travel.z * along.z >= 0 ? 1 : -1;
+  // Beyond an end of the road and still going away from it: turned around, back onto the road.
+  const pastEnd = (located <= 0 && heading < 0) || (located >= length && heading > 0);
+  const direction: 1 | -1 = pastEnd ? (-heading as 1 | -1) : heading;
+
   const lo = Math.min(RESET_END_MARGIN, length / 2);
   const hi = Math.max(length - RESET_END_MARGIN, length / 2);
   const clamp = (s: number): number => Math.min(Math.max(s, lo), hi);

@@ -87,9 +87,31 @@ describe('safe reset point', () => {
     const s = straight();
     expect(safeResetPoint(s, geometriesOf(s), carAt(5, 0))?.station).toBe(RESET_END_MARGIN);
     expect(safeResetPoint(s, geometriesOf(s), carAt(-40, 0))?.station).toBe(RESET_END_MARGIN);
-    expect(safeResetPoint(s, geometriesOf(s), carAt(600, 0))?.station).toBe(500 - RESET_BACKOFF);
     const back = safeResetPoint(s, geometriesOf(s), carAt(495, 0, 10, Math.PI));
     expect(back?.station).toBe(500 - RESET_END_MARGIN);
+  });
+
+  it('turns a car around that went past an end of the road', () => {
+    const s = straight();
+    const g = geometriesOf(s);
+    // Off the start, still going away from the road: back on it, in the right-hand lane, facing in.
+    expect(safeResetPoint(s, g, carAt(-15, 0, 10, Math.PI))).toEqual({
+      road: 'main',
+      station: RESET_END_MARGIN,
+      offset: -7 / 4,
+      relativeHeading: 0,
+      direction: 1,
+    });
+    // Off the far end, still going on: facing back along the road, in its right-hand lane.
+    expect(safeResetPoint(s, g, carAt(530, 0))).toEqual({
+      road: 'main',
+      station: 500 - RESET_END_MARGIN,
+      offset: 7 / 4,
+      relativeHeading: Math.PI,
+      direction: -1,
+    });
+    // Past the end but coming back toward the road: not turned.
+    expect(safeResetPoint(s, g, carAt(-15, 0, -10, 0))?.direction).toBe(1);
   });
 
   it('steps back past an object in the lane, and ignores one in the other lane or off the road', () => {
@@ -158,7 +180,7 @@ describe('safe reset point', () => {
     const geometries = geometriesOf(mountainHighway);
     const geometry = geometries[0] as RoadGeometry;
     const sample = sampleRoad(geometry, 0);
-    for (let station = 0; station <= geometry.length; station += 97) {
+    for (let station = 3; station < geometry.length; station += 97) {
       sampleRoad(geometry, station, sample);
       for (const dir of [1, -1]) {
         const p = roadSurfacePoint(sample, dir * -12);

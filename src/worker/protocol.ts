@@ -17,8 +17,8 @@
  * sends `input` samples each animation frame (see `InputMessage` for when the worker applies
  * them) and the worker posts a `snapshot` at 60 Hz, `runEvent`s, `runningSlow` when its state
  * changes, and `runEnd` when the run's end condition is met, then one `replay` with the run's
- * replay record. `reset` returns to the scenario's start state, waiting for
- * the next `start`, and posts one `snapshot` of it.
+ * replay record. `reset` returns to the scenario's start state (or the start state it carries),
+ * waiting for the next `start`, and posts one `snapshot` of it.
  *
  * Run ids: `loadScenario` and `reset` carry a `runId` chosen by the main thread (a counter it
  * increments for each of these messages); the worker takes the id of every one that passes its
@@ -88,7 +88,18 @@ export interface LoadScenarioMessage extends Versioned {
   scenario: unknown;
   /** The run id the worker echoes from now on (see the header). */
   runId: number;
+  /**
+   * What a run of this scenario does at the recording cap (`MAX_RECORDED_STEPS`,
+   * src/worker/recorder.ts). `'end'` (the default): the run ends with `runEnd` reason
+   * `recordLimit`, then its `replay`. `'continue'` (free drive): the worker stops recording and the
+   * run goes on; if it ends later, no `replay` follows its `runEnd`.
+   */
+  recordLimit?: RecordLimitMode;
 }
+
+/** What a run does at the recording cap (`LoadScenarioMessage.recordLimit`). */
+export const RECORD_LIMIT_MODES = ['end', 'continue'] as const;
+export type RecordLimitMode = (typeof RECORD_LIMIT_MODES)[number];
 
 /** Start running the loaded scenario from its current state. */
 export interface StartMessage extends Versioned {
@@ -119,11 +130,19 @@ export interface InputMessage extends Versioned {
   sampledAtMs: number;
 }
 
-/** Return to the loaded scenario's start state, waiting for the next `start`. */
+/**
+ * Return to the loaded scenario's start state, waiting for the next `start`. With `start`, the new
+ * run starts from that start state instead (a safe reset point in free drive: src/scenarios/
+ * safeReset.ts). It is untyped here, like `LoadScenarioMessage.scenario`: the worker validates it
+ * as the loaded scenario's start (`validateScenario`); one that fails gets an `error` with code
+ * `invalidScenario`, and the car stays where it is, as after the last run.
+ */
 export interface ResetMessage extends Versioned {
   type: 'reset';
   /** The run id the worker echoes from now on (see the header). */
   runId: number;
+  /** A `StartState` (src/scenarios/types.ts) for this run instead of the scenario's own. */
+  start?: unknown;
 }
 
 /** Stop the simulation clock (menu open, tab hidden). */
@@ -312,7 +331,9 @@ export const isLoadScenarioMessage = (x: unknown): x is LoadScenarioMessage =>
   isHeader(x, 'loadScenario') &&
   'scenario' in x &&
   x['scenario'] !== undefined &&
-  isRunId(x['runId']);
+  isRunId(x['runId']) &&
+  (x['recordLimit'] === undefined ||
+    (RECORD_LIMIT_MODES as readonly unknown[]).includes(x['recordLimit']));
 
 export const isStartMessage = (x: unknown): x is StartMessage => isHeader(x, 'start');
 
@@ -320,7 +341,7 @@ export const isInputMessage = (x: unknown): x is InputMessage =>
   isHeader(x, 'input') && isDriverInput(x['input']) && inRange(x['sampledAtMs'], 0, Infinity);
 
 export const isResetMessage = (x: unknown): x is ResetMessage =>
-  isHeader(x, 'reset') && isRunId(x['runId']);
+  isHeader(x, 'reset') && isRunId(x['runId']) && (x['start'] === undefined || isRecord(x['start']));
 export const isPauseMessage = (x: unknown): x is PauseMessage => isHeader(x, 'pause');
 export const isResumeMessage = (x: unknown): x is ResumeMessage => isHeader(x, 'resume');
 
