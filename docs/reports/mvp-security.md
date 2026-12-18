@@ -29,7 +29,8 @@ after `31774dd` are not covered (see "Still outstanding").
   and is not installed on Linux.
 - `npm audit --omit=dev`: no known vulnerability in the runtime dependencies.
 - GitHub Actions: every third-party action pinned by commit SHA, with its tag in a comment;
-  checkout keeps no credentials; the workflow token is read-only (`contents: read`).
+  checkout keeps no credentials; the CI workflow token is read-only (`contents: read`); the PR labeler workflow also has
+  `pull-requests: write`, to label PRs, on the `pull_request` trigger.
 - The pre-commit hook repository was pinned by tag (L1).
 
 ### Injection
@@ -78,5 +79,6 @@ No finding needed a private security advisory.
 
 - osv-scanner (section 9) was not run on the lockfile; `npm audit` covers the same npm advisory
   data for the runtime dependencies, but not the build tools.
+- The headers in `netlify.toml` were checked against a local server, not on the deployed site.
 - Re-run this review on the final tree: after the polish issue (#54) merges and before the final
   review (#57), on the difference between `main` and `feat/mvp`.
