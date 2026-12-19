@@ -2765,8 +2765,8 @@ R40, R43 and R44
   - **Trees:** snow-laden spruces (three branch layers, 7 to 17 m tall, varied tint and taper):
     dark green needles on the steep skirt of each layer and snow on its shallow upper face (the
     snow follows each facet's slope), from 10 m beyond any road's paved edge out to the terrain's
-    edge, thinner near the road and in clusters, none in the creek under the bridge. Scenery only: no collider, no shadow. Low draws
-    40 % of them, for margin on a weak laptop.
+    edge, thinner near the road and in clusters, none in the creek under the bridge. Scenery
+    only: no collider, no shadow. Low draws 40 % of them, for margin on a weak laptop.
   - **Guard rails:** drawn as a galvanised W-beam (two ridges) on posts. Until now each rail's
     collider boxes were also drawn, as a grey wall that hid the beam and the posts; they are no
     longer drawn (the collider is unchanged). The beam's face toward the road is the collider's
@@ -2781,10 +2781,10 @@ R40, R43 and R44
   W11 chose code); (2) all trees at low too (they are instanced, but a weak laptop gains margin
   from fewer), or a shorter tree draw distance at low (thinning keeps the forest's look); (3)
   tree shadows (the sun's shadow covers only the 24 m around the car, which no tree reaches);
+  (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m);
   (5) for the driver camera, a modelled door mirror instead of the cabin (it shows at the edge of
   the view without framing it, and a mirror with a working reflection costs a second render), or
-  no cabin at all (the hood alone, with the door mirror floating in the corner);
-  (4) keep drawing the rails' collider boxes (they hid the rail and cost a draw call per 2 m).
+  no cabin at all (the hood alone, with the door mirror floating in the corner).
 - **Why:** the owner asked for a clear step toward realism before the simulator is shared
   (2026-12-18, #108); a car, rails and trees that read as real ones are what a driver looks at
   most. Product rule 1 holds: the render reads the physics state and never writes it.
@@ -2794,6 +2794,251 @@ R40, R43 and R44
   `src/render/materials/`, `src/render/quality.ts`.
 - **To reverse:** set the preset fields back (`materialTier: 'basic'` everywhere gives the old
   cost), or revert the PR.
+
+### R54. Graphics upgrade, wheels: tire tracks and snow spray, and the cabin's mirror
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** the tracks and spray PR
+
+- **Decided:**
+  - **Tire tracks:** on packed snow each wheel leaves a track where its contact point has been,
+    taken from the car as it is drawn (render state only). A rolling tyre prints its tread: snow
+    pressed a step darker and a little glossier than the snow beside it, with the block pattern
+    of a winter tyre and soft edges. A sliding tyre (slip angle above about 6°, or a wheel locked
+    or spinning, from the slip the physics reports) leaves a wider, smoothed mark: its width is
+    the tyre's width and contact patch length seen across the direction it moves, plus the snow
+    it pushes aside, and the tread blocks smear into streaks. No tracks on dry asphalt or in the
+    air. Tracks fade out over the last third of their length behind the car: 60 m at low, 150 m
+    at medium, 300 m at high (`trackLength`, a new preset field), and are cleared when a run
+    restarts or a replay goes back in time (a jump forward leaves a gap). One draw call for all
+    four wheels.
+  - **Snow spray:** small soft white particles thrown from the wheels on packed snow, a little at
+    speed and much more with slip (wheelspin, a locked wheel, a slide), tossed higher the faster
+    the tyre slips, falling and fading within about a second. None at low, up to 240 at once at
+    medium, 640 at high (`sprayParticles`, a new preset field). One draw call.
+  - **Looks only, no grip and no cue the physics does not give:** the tracks and the spray are
+    drawn from the state the car is drawn from and nothing reads them back. A fresh track has
+    exactly the grip of the snow beside it (Product Rule 1, as in R52). A smeared mark appears
+    only where the tyre model reports a slide, so it shows what the car did, never a slide the
+    physics did not produce.
+  - **Cabin (R53 follow-up):** the dashboard and the roof's edge reach just inside the body sides,
+    and a dark lower dashboard toward the knees and door trim under the side windows hide the
+    body's belt line, which runs through the cabin inside the car model, so no gap and no red
+    paint show at a wide field of view (checked up to 90°: the bottom of the view is dark trim,
+    and the lower left corner looks out through the side window). The interior mirror moves from about 30° right and 17° up to
+    about 32° right and 12° up, mounted on the windscreen by a short stem, so at 1280x800 it sits
+    under the HUD's grip and heading panel and right of the coaching text instead of behind the
+    panel. The HUD is unchanged.
+- **Alternatives:** (1) decals projected onto the road (exact on any surface, but a draw call or
+  a shader pass per mark); (2) tracks that never fade (memory grows with the drive); (3) spray at
+  low too (a few hundred points are cheap, but low is kept for the weakest laptops); (4) moving
+  the HUD panel instead of the mirror (the panel's place is shared by every view; the mirror is
+  only in the driver view); (5) rebuilding the tracks from the recording after a replay scrub
+  (exact, but a larger change; the tracks start again from a point scrubbed back to).
+- **Why:** #108: what the wheels leave in the snow is what a driver sees of a skid in the mirror
+  and in a replay, and it makes the road look driven on. Product Rule 1 holds: render only.
+- **Where:** `src/render/tireTracks.ts`, `src/render/snowSpray.ts`, `src/render/wheelEffects.ts`,
+  `src/render/materials/tracks.ts`, `src/render/materials/spray.ts`,
+  `src/render/materials/proceduralMaps.ts`, `src/render/sedanInterior.ts`,
+  `src/render/quality.ts`.
+- **To reverse:** set `sprayParticles` to 0 and `trackLength` to 0 in every preset (a zero
+  length draws no track), or revert the PR; the mirror's place is `INTERIOR_LAYOUT.mirror`.
+
+### R55. Graphics upgrade, trees: BC conifers in winter, near and far
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** #157
+
+- **Decided:** (replaces the "Trees" bullet of R53; placement and density are unchanged)
+  - **Species:** three BC conifers in seeded stands about 120 m across, each favouring one species
+    with the others mixed in: spruce (Engelmann, white or Sitka: a cone of drooping branches to the
+    ground, about half the forest), subalpine fir (a narrow spire of short, flat sprays, about
+    30 %) and lodgepole pine (a bare trunk to about 40 % of its height and a short crown of
+    up-swept branches with tufts of long needles, about 20 %). Heights stay 7 to 17 m; each tree
+    gets its own width (from its species' usual width to half as wide again), turn, a lean of up to
+    3 degrees, tint and snow load. Real Engelmann spruce and subalpine fir are narrow, but trees
+    that grow at a road's edge in the open have fuller crowns, and the roadside stands should read
+    as full as the old cones: the crowns are wide at the base, with extra branches in the lowest
+    whorls. No dead snags or bare aspens for now.
+  - **Near trees** (within 80 m at medium, 160 m at high): a trunk and branch cards, about 250 to
+    480 triangles per tree. Each branch is two crossed alpha-tested cards from the trunk out, in
+    whorls up the trunk, shorter toward the top: one seen from the side (the branch, its hanging
+    branchlets and needles, snow resting on top) and one seen from above (a frond with snow clumps
+    on its upper face only). Three crossed core cards fill the crown, so the gaps between branches
+    show dark needles rather than sky. The silhouette is ragged and see-through at the edges.
+  - **Far trees:** one impostor per tree, turned toward the camera about the vertical, showing the
+    same species model drawn from the side at load, so a far tree looks like the near one. Near
+    and far cross-fade over 12 m with a screen-door dither (no blending, no sorting). Low draws
+    impostors only.
+  - **Snow:** on the upper side of every branch and in clumps on the branchlets, from 75 % to
+    110 % of the textures' snow per tree. Trees in a shaded corner (spec 6.2) are darker and bluer
+    by the same factor as the ground there. The snow fades out of a tree's texture as it shrinks
+    into the smallest mipmaps (from about 180 m at 1280x800 and 250 m at 1920x1080 for the far versions, since it depends on
+    the window size), so distant trees read as dark
+    green-grey shapes softened by the fog rather than pale specks; the far versions also fill in
+    at a distance, so a far stand is a solid silhouette.
+  - **Textures:** generated at load (W19), painted in a worker so the page does not stall while
+    they are made (about 150 ms off the main thread); the trees are invisible for that moment
+    after the first load. If the worker has not answered within 4 s, the textures are painted on
+    the main thread instead, so the trees never stay invisible. No specular sheen on needles and
+    snow, so cards seen edge-on do not catch the sky.
+  - **Cost:** the trees are drawn in four draw calls whatever their number (one impostor mesh,
+    one near mesh per species), against one per 200 m cell before.
+  - **Test:** the end-to-end highway test now records the reset notice in the page instead of
+    polling for it during its 1.5 s, which software rendering's long frames could miss.
+- **Alternatives:** (1) keep the low-poly cones with better snow (cheap, but they read as cones,
+  which the owner flagged); (2) tree model files (glTF) from an outside source (a download and a
+  licence, W19); (3) impostors rendered on the GPU at load (needs the renderer when the trees are
+  built; the CPU drawing is deterministic and tested); (4) a hard switch between near and far
+  (cheaper, but the switch shows as a pop at 80 m); (5) wind sway (not needed for driving
+  practice); (6) textures painted on the main thread (simpler, but about 150 ms of stall at load,
+  above the budget).
+- **Why:** the owner looked at the released build and said the trees need improvement
+  (2026-12-18). Real BC roadside forest is spruce, fir and pine with snow on the branches, which a
+  driver sees at 30 to 200 m. Product rule 1 holds: trees are scenery, no collider, and the render
+  never writes the physics.
+- **Where:** `src/render/trees.ts`, `src/render/treeSpecies.ts`, `src/render/materials/tree.ts`,
+  `src/render/materials/treeTextures.ts`, `src/render/materials/treeTextures.worker.ts`,
+  `src/render/quality.ts` (`treeDetailDistance`).
+- **To reverse:** set `treeDetailDistance` to 0 for impostors only, or revert the PR.
+
+### R56. Graphics upgrade, sky, distance and image quality: clouds, sun disc, mountains, bloom and anti-aliasing
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #108 ·
+**PR:** #155
+
+- **Decided:**
+  - **Sky:** a deeper winter blue toward the zenith, still exactly the fog's colour at the horizon
+    as it shows on screen (three.js mixes the fog in after the tone curve when it draws straight to
+    the screen, so at medium and low the fog takes the horizon colour as the curve leaves it;
+    otherwise distant snow showed a pale band under the sky). Soft fair-weather clouds (about two
+    fifths of the sky) on a flat layer overhead, thinning toward the horizon and drifting slowly;
+    drawn in the sky's own shader, so they cost no draw call. The sun is a small bright disc (about
+    0.9 degrees across, a little larger than the real sun so it reads on a screen) with a tight warm
+    glow and a wider haze; a cloud passing in front dims it. The sky's environment light on the
+    ground has no clouds and no disc, as before.
+  - **Distant mountains:** three snow-capped ranges in a ring around the horizon, 6.5 to 24 km out,
+    at most about 7 degrees above the horizon (a skyline, well below the 21-degree sun). Smoothly
+    shaded (normals shared across the mesh, a touch of facet left on the high ridges for a crisp
+    skyline), with the surface chosen per pixel from height and slope and blended softly, so
+    colours run across faces as on a real range seen from 6.5 to 24 km: dark forest below a tree
+    line at about 36 % of a range's height, snow fields above about 44 % on slopes gentle enough to
+    hold it (steeper ones near the summits), rock bands on the steep faces; a little seeded noise
+    makes the tree and snow lines ragged and breaks the upper slopes into outcrops and gullies. All
+    lit by the same sun. Aerial perspective: the farther the range, the bluer and paler, and every
+    range fades into exactly the fog's colour at its foot, where it meets the fogged terrain (worked
+    out per pixel by angle above the horizon, so a nearer ridge never shows paler than the range
+    behind it). The ranges draw nearest last over the sky, testing the scene's depth but writing
+    none, so the order never breaks into a mosaic of misplaced cells. They are scenery drawn like the sky
+    (centred on the camera), so they never come closer than any draw distance, have no collider and
+    cast no shadow. Seeded, so they are the same on every load. One draw call, about 35,000
+    triangles.
+  - **Quality presets** (spec 9) gain four explicit fields: `skyClouds` (medium and high),
+    `distantMountains` (every preset: one draw call), `bloom` and `postAntialias` (high only).
+    Low keeps a plain gradient sky with the sun disc and the mountains.
+  - **Post-processing, high only:** the frame is drawn off-screen with high dynamic range and 4x
+    multisampling (the edge smoothing the canvas gives at medium and low), then a subtle bloom
+    (strength 0.35, a tight radius, and a threshold far above white, so only the sun's disc and
+    the sun's reflection on glossy paint glow; sunlit snow does not), the same ACES tone curve,
+    and SMAA anti-aliasing (three.js examples), which also smooths the shimmer of thin lines and
+    glints. Medium and low draw straight to the screen as before: FXAA at medium was left out,
+    since the canvas already smooths edges and FXAA would soften the snow's texture.
+  - **Cost at high, above the brief's guide:** the scene itself gains one draw call (the
+    mountains), but the post-processing adds about 17 full-screen passes (about 12 for the bloom,
+    1 for the output, 3 for SMAA), so the draw calls the `?perf` view reports grow about 25 to
+    30 % at high on the highway (62 to 80 in the sun, 53 to 68 in the shade), above the 20 %
+    guide for #108. Full-screen passes cannot be merged or instanced; each costs the CPU little
+    (+0.4 ms per frame in all), but the GPU pays for each pass over the whole screen. If the
+    owner wants the 20 % guide to count these passes, dropping the bloom at high (`bloom: false`)
+    removes most of them and keeps SMAA. Medium and low gain one draw call (under 3 %).
+  - **Start of a run:** the warm-up before a run (R53) draws one frame through the
+    post-processing chain, so its programs are compiled before the clock starts.
+- **Alternatives:** (1) clouds as a textured dome or billboards (a texture to generate or
+  download, and a draw call); (2) mountains as a painted panorama texture (a large generated
+  texture, blurry up close at high); (3) mountains as real terrain beyond the scenario's (would
+  need the far plane pushed out to kilometres, costing depth precision for the road); (4) FXAA
+  instead of SMAA at high (cheaper, blurrier); (5) bloom at medium (two to three extra
+  full-screen passes on the reference laptop for a glow few drivers notice); (6) a stronger,
+  wider bloom (it washed the hood's sun glint over the dashboard in the driver's view).
+- **Why:** #108: the sky was pale and plain, the distance an empty white, and the sun never seen
+  in the usual views. A blue sky with clouds, a sun with a glow, and mountains on the horizon
+  are what a person notices at once, and they cost little: the clouds are in a shader that
+  already runs, the mountains are one draw call. Product rule 1: all of it is drawn only; the
+  render reads the physics state and never writes it.
+- **Where:** `src/render/sky.ts`, `src/render/mountains.ts`, `src/render/post.ts`,
+  `src/render/scene.ts`, `src/render/quality.ts`; the drive session and the development views
+  draw through `FrameRenderer` (`src/render/post.ts`).
+- **To reverse:** set `skyClouds`, `distantMountains`, `bloom` to false and `postAntialias` to
+  `'none'` in every preset; the colours, the sun disc, the bloom and the mountains' shapes are
+  constants at the top of their modules.
+
+### R57. The car looks like a compact five-door hatchback, after the second-generation Toyota Matrix
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #158 ·
+**PR:** #159
+
+- **Decided:** (replaces the "Car" bullet of R53 and the car's look in R5; the driving model is
+  unchanged)
+  - **Shape:** the car is drawn as a compact five-door hatchback after the proportions of a
+    second-generation Toyota Matrix (2009 to 2014), as the owner asked (2026-12-18): a rounded nose
+    and a short hood sloping up to a raked windscreen, a high roof that falls gently to a raked
+    hatch glass (about 40 degrees from the vertical, like the real car's sport-wagon tail, not a
+    van's) over a gently curved hatch panel with a blank licence plate recess, a small roof spoiler,
+    a belt line that rises toward the tail, a rear door window whose lower edge kicks up at the
+    back, a black B-pillar, a wide body-coloured rear pillar that wraps round the hatch glass, short
+    overhangs, wheel arches with a mild flare, swept-back wedge-shaped head lamps in a black
+    outline, two low creases along the hood, a thin upper grille and a wide black lower grille in a
+    body-coloured bumper, fog lamp recesses, tail lamps on the rear corners under the hatch glass, a
+    high-mounted stop lamp under the spoiler (dark until the brake is pressed, like a real one),
+    door mirrors on the doors, body-coloured door handles and thin door gaps. Built in code like the
+    sedan before it (W19: no model file, nothing downloaded).
+  - **No brand:** no logo, badge, model name, emblem or lettering anywhere, front or back; the
+    shapes of the lamps and grilles are simplified, not copied (W11, licence rules).
+  - **Size:** 4.41 m long, 1.765 m wide over the body (about 2.05 m with the mirrors), 1.55 m
+    high. The published Matrix figures are 4.365 m long, 1.765 m wide, 1.55 m high, a 2.60 m
+    wheelbase and 1.517 m tracks, 0.147 m ground clearance, tyres P205/55R16 to P215/45R18
+    (Toyota Canada, 2009 Matrix specifications,
+    https://media.toyota.ca/en/specifications/2009/2009-matrix-specifications.html; some trims
+    are 4.395 m long or 1.56 m high). The wheels stay where the
+    physics car has them (spec 4.4: 2.70 m wheelbase, 1.57 and 1.56 m tracks, 0.33 m tyre
+    radius, drawn as 215/55 R17 on 17-inch five double-spoke alloys), so the overhangs are a
+    little shorter than the real car's (0.91 m front, 0.80 m rear) to keep its overall length,
+    and the arches flare out over the 5 cm wider track.
+  - **Paint:** a dark metallic red (sRGB #7C161D), close to one of the colours the car was
+    commonly sold in, with the clear coat of R53 at medium and high. Changing it is one value
+    (`SEDAN_COLOURS.body`).
+  - **Glass:** dark tinted, smoother and a little more mirror-like than before, so the sky shows
+    on the windscreen and hatch glass at medium and high (where the scene has its sky reflection).
+  - **Driver's seat:** the eye is 1.28 m above the ground (1.20 m before), for the taller seating
+    of a hatchback. The dashboard now reaches forward to the base of the raked windscreen, its
+    front edge about 16 degrees below the horizon (21 degrees before), with the instrument hood
+    just under it; the hood shows beyond it up to its front edge, about 11 degrees below. A-pillars,
+    header, door trim and the interior mirror of R54 keep their places from the eye; nothing of
+    the body's paint shows inside the cabin at up to a 90 degree field of view.
+  - **Cost:** about 17,000 triangles at high (with the roof snow), 16,000 at medium (14,500
+    before) and 6,400 at low (5,400 before). One more mesh and draw call: the high-mounted stop
+    lamp, apart so it can stay dark while the tail lamps glow (it casts no shadow).
+- **Not changed, for the lead:** the physics car's collision box (`SEDAN_BODY_BOX`,
+  `src/physics/vehicles/sedan.ts`) still has the sedan's outline: 4.70 m long with 1.05 m of rear
+  overhang, the roof at 1.42 m. The car drawn is 0.29 m shorter (0.25 m of it behind the rear axle)
+  and 0.13 m taller, so in a crash the car stops a little before its drawn tail touches, and a low
+  object could touch the drawn roof's edge without a contact. Updating the box is a physics change
+  that needs the physics reviewer, left to issue #160. The wheelbase, tracks and tyre size are the
+  physics car's, not the Matrix's (2.60 m, 1.517 m, about 0.31 m radius).
+- **Alternatives:** (1) keep the generic sedan (R53); (2) a Matrix model file (a download and a
+  licence, and the real car's badges would have to be removed; W19); (3) the Matrix's own
+  wheelbase and tracks (the wheels would no longer sit where the physics puts them); (4) a
+  silver car (silver is the other common colour, but it reads poorly against snow, R5); (5) a
+  small rear quarter window behind the rear door (left out to keep the rear pillar wide and the
+  side simple).
+- **Why:** the owner asked for the car to look like a Matrix. A car people
+  recognise makes the drills feel closer to their own; the shape is drawn only, so the handling
+  still comes from the physics car (product rule 1). A real car's shape in a public app: it
+  carries no name or badge, which keeps it to a generic look-alike, but the owner may prefer a
+  less specific shape.
+- **Where:** `src/render/sedanGeometry.ts`, `src/render/sedan.ts`, `src/render/sedanInterior.ts`,
+  `src/render/materials/car.ts`, `src/render/cameras.ts` (`DRIVER_EYE_HEIGHT`).
+- **To reverse:** revert the PR (the sedan's profiles come back with it).
 
 ## Blocked
 

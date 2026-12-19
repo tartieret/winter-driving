@@ -43,8 +43,11 @@ export function clampFovDeg(fovDeg: number): number {
   return Math.min(FOV_MAX_DEG, Math.max(FOV_MIN_DEG, fovDeg));
 }
 
-/** Driver's eye height above the ground at rest, m. */
-export const DRIVER_EYE_HEIGHT = 1.2;
+/**
+ * Driver's eye height above the ground at rest, m: the taller seating of a compact hatchback
+ * (the car drawn is 1.55 m high; #158, owner-review R57), against 1.2 m for a sedan.
+ */
+export const DRIVER_EYE_HEIGHT = 1.28;
 /** Driver's eye distance behind the front axle, m. */
 export const DRIVER_EYE_BEHIND_FRONT_AXLE = 1.45;
 /** Driver's eye offset left of the centreline (left-hand drive, as in BC), m. */

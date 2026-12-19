@@ -60,11 +60,14 @@ test('a drill run replays from the post-run screen and returns to it', async ({ 
     page.locator('.telemetry-key', { hasText: /^reference \(scripted\)$/ }),
   ).toBeVisible();
 
-  // Pause, slow motion, top-down camera.
-  await viewer.getByRole('button', { name: 'Pause' }).click();
-  await expect(viewer).toHaveAttribute('data-playing', 'false');
+  // Slow motion, pause, top-down camera. Slow motion first: with software WebGL the replay can
+  // reach its end before a click lands, and a click on the button then would restart it.
   await viewer.getByRole('button', { name: '0.25x' }).click();
   await expect(viewer).toHaveAttribute('data-speed', '0.25');
+  if ((await viewer.getAttribute('data-playing')) === 'true') {
+    await viewer.getByRole('button', { name: 'Pause' }).click();
+  }
+  await expect(viewer).toHaveAttribute('data-playing', 'false');
   await viewer.getByRole('button', { name: 'Top-down' }).click();
   await expect(viewer).toHaveAttribute('data-camera', 'topDown');
 

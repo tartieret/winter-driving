@@ -21,11 +21,18 @@ describe('quality presets', () => {
           'shadowMapSize',
           'shadows',
           'treeDensity',
+          'treeDetailDistance',
           'environmentLighting',
           'physicalMaterials',
           'shadowSoftness',
           'snowSparkle',
           'textureAnisotropy',
+          'skyClouds',
+          'distantMountains',
+          'bloom',
+          'postAntialias',
+          'trackLength',
+          'sprayParticles',
         ].sort(),
       );
     }
@@ -46,6 +53,32 @@ describe('quality presets', () => {
     }
   });
 
+  it('draws the mountains on every preset, clouds from medium, post-processing at high only (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect([low.distantMountains, medium.distantMountains, high.distantMountains]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([low.skyClouds, medium.skyClouds, high.skyClouds]).toEqual([false, true, true]);
+    expect([low.bloom, medium.bloom, high.bloom]).toEqual([false, false, true]);
+    expect([low.postAntialias, medium.postAntialias, high.postAntialias]).toEqual([
+      'none',
+      'none',
+      'smaa',
+    ]);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      const p = QUALITY_PRESETS[id];
+      expect([s.skyClouds, s.distantMountains, s.bloom, s.postAntialias]).toEqual([
+        p.skyClouds,
+        p.distantMountains,
+        p.bloom,
+        p.postAntialias,
+      ]);
+    }
+  });
+
   it('draws fewer trees at low only (#108)', () => {
     const { low, medium, high } = QUALITY_PRESETS;
     expect(low.treeDensity).toBeGreaterThan(0);
@@ -53,6 +86,19 @@ describe('quality presets', () => {
     expect([medium.treeDensity, high.treeDensity]).toEqual([1, 1]);
     for (const id of QUALITY_PRESET_IDS)
       expect(renderSettingsFor(id, 1).treeDensity).toBe(QUALITY_PRESETS[id].treeDensity);
+  });
+
+  it('draws the trees in full nearer at medium and further at high, impostors only at low', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.treeDetailDistance).toBe(0);
+    expect(medium.treeDetailDistance).toBeGreaterThanOrEqual(60);
+    expect(high.treeDetailDistance).toBeGreaterThan(medium.treeDetailDistance);
+    // Within the draw distance, so the fog never hides the switch to impostors entirely.
+    expect(high.treeDetailDistance).toBeLessThan(high.drawDistance);
+    for (const id of QUALITY_PRESET_IDS)
+      expect(renderSettingsFor(id, 1).treeDetailDistance).toBe(
+        QUALITY_PRESETS[id].treeDetailDistance,
+      );
   });
 
   it('keeps low light, gives medium the main look and high the extras (#108)', () => {
@@ -72,6 +118,23 @@ describe('quality presets', () => {
       // Sparkle lives in the physically based snow maps: never without them.
       expect(s.snowSparkle && !s.physicalMaterials).toBe(false);
       expect(s.environmentLighting).toBe(QUALITY_PRESETS[id].environmentLighting);
+    }
+  });
+
+  it('leaves tracks at every preset, longer at high, and throws snow spray from medium (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect(low.trackLength).toBeGreaterThan(0);
+    expect(low.trackLength).toBeLessThan(medium.trackLength);
+    expect(medium.trackLength).toBeLessThan(high.trackLength);
+    expect(low.sprayParticles).toBe(0);
+    expect(medium.sprayParticles).toBeGreaterThan(0);
+    expect(medium.sprayParticles).toBeLessThan(high.sprayParticles);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      expect([s.trackLength, s.sprayParticles]).toEqual([
+        QUALITY_PRESETS[id].trackLength,
+        QUALITY_PRESETS[id].sprayParticles,
+      ]);
     }
   });
 

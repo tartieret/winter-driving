@@ -3,24 +3,19 @@
  * generated at load, no image file is downloaded). Each generator is a pure function of its
  * arguments and a seed (integer hashing through `valueNoise`, no Math.random), so the same seed
  * gives the same bytes, and Vitest can check them without WebGL. `dataTexture` wraps a map into a
- * Three.js texture; each material module caches the textures it makes and shares them across its
- * meshes.
+ * Three.js texture through ./textures.ts (so every map gets the preset's anisotropic filtering),
+ * and `cachedTexture` times its generation into the same readout as the ground's (the #108 budget
+ * of about 150 ms at medium); each material module caches the textures it makes and shares them
+ * across its meshes.
  *
  * Maps are small (at most 256 x 128 px): they carry detail the eye reads at driving distance (tyre
  * tread, the ridges of a W-beam, mottled zinc, concrete), not close-up photography.
  */
 
-import {
-  DataTexture,
-  LinearFilter,
-  LinearMipmapLinearFilter,
-  NoColorSpace,
-  RepeatWrapping,
-  RGBAFormat,
-  SRGBColorSpace,
-  UnsignedByteType,
-} from 'three';
+import type { DataTexture } from 'three';
 import { smoothstep, valueNoise } from '../../scenarios/terrain';
+import { normalMapFromHeight, tileableNoise } from './noise';
+import { dataTexture as textureOf, timed } from './textures';
 
 /** An RGBA image, 8 bits per channel, rows from v = 0 (bottom) up. */
 export interface PixelMap {
@@ -38,33 +33,14 @@ function clampByte(x: number): number {
   return Math.min(255, Math.max(0, Math.round(x)));
 }
 
-/**
- * A tangent-space normal map from a height field (`width · height` values, 0..1, rows from v = 0),
- * wrapping at the edges (the maps repeat). `strength` scales the slopes: the height unit is
- * `strength` pixels. A flat field gives (128, 128, 255), the "no change" normal.
- */
-export function heightToNormalMap(
+/** A normal map (./noise.ts, `normalMapFromHeight`) as a `PixelMap`. */
+function normalPixelMap(
   heights: Float32Array,
   width: number,
   height: number,
   strength: number,
 ): PixelMap {
-  const map = blank(width, height);
-  const at = (i: number, j: number): number =>
-    heights[((j + height) % height) * width + ((i + width) % width)] as number;
-  for (let j = 0; j < height; j++) {
-    for (let i = 0; i < width; i++) {
-      const dx = ((at(i + 1, j) - at(i - 1, j)) / 2) * strength;
-      const dy = ((at(i, j + 1) - at(i, j - 1)) / 2) * strength;
-      const len = Math.hypot(dx, dy, 1);
-      const k = 4 * (j * width + i);
-      map.data[k] = clampByte((-dx / len) * 127.5 + 127.5);
-      map.data[k + 1] = clampByte((-dy / len) * 127.5 + 127.5);
-      map.data[k + 2] = clampByte((1 / len) * 127.5 + 127.5);
-      map.data[k + 3] = 255;
-    }
-  }
-  return map;
+  return { width, height, data: normalMapFromHeight(heights, width, strength, height) };
 }
 
 /** The band of the tyre's lathe profile the tread covers, as texture v (0..1). */
@@ -102,7 +78,7 @@ export function treadNormalMap(band: TreadBand, seed: number, blocks = 32): Pixe
       heights[j * width + i] = shoulder * circ * (1 - lateral);
     }
   }
-  return heightToNormalMap(heights, width, height, 3);
+  return normalPixelMap(heights, width, height, 3);
 }
 
 /**
@@ -119,7 +95,7 @@ export function wBeamNormalMap(): PixelMap {
     const h = 0.5 - 0.5 * Math.cos(4 * Math.PI * v);
     for (let i = 0; i < width; i++) heights[j * width + i] = h;
   }
-  return heightToNormalMap(heights, width, height, 18);
+  return normalPixelMap(heights, width, height, 18);
 }
 
 /**
@@ -198,31 +174,106 @@ export function stripeMap(stripes: readonly Stripe[], height = 128): PixelMap {
 /** How a `PixelMap` is read: as colour (sRGB) or as data (normals, roughness). */
 export type MapKind = 'colour' | 'data';
 
-/** A repeating, mipmapped texture of a pixel map. */
+/** A repeating, mipmapped texture of a pixel map (./textures.ts: the preset's filtering). */
 export function dataTexture(map: PixelMap, kind: MapKind): DataTexture {
-  const texture = new DataTexture(map.data, map.width, map.height, RGBAFormat, UnsignedByteType);
-  texture.colorSpace = kind === 'colour' ? SRGBColorSpace : NoColorSpace;
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
-  texture.magFilter = LinearFilter;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
+  return textureOf(map.data, map.width, map.height, { colour: kind === 'colour' });
 }
 
 const textures = new Map<string, DataTexture>();
 
 /**
  * A texture made once per page by `make` and shared by every mesh and scenario that asks for
- * `key`. Cached textures are small and never disposed.
+ * `key`, its generation time added to `textureStats.generationMs`. Cached textures are small and
+ * never disposed.
  */
 export function cachedTexture(key: string, make: () => DataTexture): DataTexture {
   let texture = textures.get(key);
   if (!texture) {
-    texture = make();
+    texture = timed(make);
     textures.set(key, texture);
   }
   return texture;
+}
+
+/** Size of the tire track imprint maps: across the track (u) and along it (v), px. */
+export const TRACK_MAP_SIZE = { across: 32, along: 64 } as const;
+/** Tread blocks along one repeat of the track maps (v from 0 to 1). */
+export const TRACK_MAP_BLOCKS = 4;
+
+/** The imprint a winter tyre leaves in snow: a grey colour map and a normal map. */
+export interface TrackMaps {
+  /**
+   * Grey, multiplying the track's colour: pressed snow darker, the ridges between blocks lighter;
+   * its alpha softens the track's edges.
+   */
+  albedo: PixelMap;
+  normal: PixelMap;
+}
+
+/**
+ * The imprint of a tyre in snow (../tireTracks.ts): u runs across the track (0 left edge, 1 right),
+ * v along it, `TRACK_MAP_BLOCKS` tread blocks per repeat. The blocks press the snow down; the
+ * grooves between them leave low ridges (angled in a V, as the tread's lateral grooves are, and two
+ * along the track from the circumferential grooves), and the snow rises at the track's edges.
+ * A little snow grain on top. Pure and seeded: the same seed gives the same bytes.
+ */
+export function trackImprintMaps(seed: number): TrackMaps {
+  const width = TRACK_MAP_SIZE.across;
+  const height = TRACK_MAP_SIZE.along;
+  const grain = tileableNoise(width, seed, [{ cells: 8, cellsY: 16, weight: 1 }], height);
+  const heights = new Float32Array(width * height);
+  for (let j = 0; j < height; j++) {
+    const v = (j + 0.5) / height;
+    for (let i = 0; i < width; i++) {
+      const u = (i + 0.5) / width;
+      const across = Math.abs(u - 0.5) * 2;
+      // The ridges the lateral grooves leave, in a V from the track's centre.
+      const jitter = 0.06 * ((grain[j * width + i] as number) - 0.5);
+      const phase = (((v * TRACK_MAP_BLOCKS + across * 0.35 + jitter) % 1) + 1) % 1;
+      const lateral = smoothstep(0.0, 0.08, phase) * smoothstep(0.26, 0.16, phase);
+      // Two ridges along the track, from the circumferential grooves.
+      const circ = 1 - smoothstep(0.02, 0.06, Math.abs(across - 0.36));
+      // Untouched snow rises at the edges.
+      const edge = smoothstep(0.78, 1, across);
+      const ridge = Math.max(lateral * 0.55, circ * 0.5);
+      heights[j * width + i] =
+        0.45 * ridge + edge + 0.15 * ((grain[j * width + i] as number) - 0.5);
+    }
+  }
+  const albedo = blank(width, height);
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const k = j * width + i;
+      const value = clampByte(212 + 40 * Math.min(1, Math.max(0, heights[k] as number)));
+      // Soft edges: the print fades into the snow beside it instead of ending on a line.
+      const u = (i + 0.5) / width;
+      const alpha = smoothstep(0, 0.14, u) * smoothstep(1, 0.86, u);
+      albedo.data[4 * k] = value;
+      albedo.data[4 * k + 1] = value;
+      albedo.data[4 * k + 2] = value;
+      albedo.data[4 * k + 3] = clampByte(255 * alpha);
+    }
+  }
+  return { albedo, normal: normalPixelMap(heights, width, height, 4) };
+}
+
+/**
+ * A soft round sprite for a snow particle (../snowSpray.ts): white, its alpha 1 at the centre and
+ * falling smoothly to 0 at the edge, `size` px square.
+ */
+export function softDiscMap(size = 16): PixelMap {
+  const map = blank(size, size);
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const x = ((i + 0.5) / size) * 2 - 1;
+      const y = ((j + 0.5) / size) * 2 - 1;
+      const alpha = smoothstep(1, 0.35, Math.hypot(x, y));
+      const k = 4 * (j * size + i);
+      map.data[k] = 255;
+      map.data[k + 1] = 255;
+      map.data[k + 2] = 255;
+      map.data[k + 3] = clampByte(255 * alpha);
+    }
+  }
+  return map;
 }

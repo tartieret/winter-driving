@@ -81,6 +81,22 @@ test('free drive on the mountain highway: leaving the road resets the car to a s
   await expect(speed).toHaveText('0', { timeout: 20_000 });
   expect(await app.getAttribute('data-resets')).toBeNull();
 
+  // The notice shows for 1.5 s (RESET_DELAY_MS); with the software renderer's long frames the test
+  // may look only after it is gone, so the page records what it showed.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { noticesSeen: string[] }).noticesSeen = seen;
+    new MutationObserver(() => {
+      const notice = document.querySelector<HTMLElement>('.drive-notice');
+      if (notice && !notice.hidden && notice.textContent) seen.push(notice.textContent);
+    }).observe(document.body, {
+      subtree: true,
+      attributes: true,
+      childList: true,
+      characterData: true,
+    });
+  });
+
   // Pull away, then steer hard left for a moment: across the other lane and off the road.
   await page.keyboard.down('ArrowUp');
   await page.waitForTimeout(5000);
@@ -90,7 +106,11 @@ test('free drive on the mountain highway: leaving the road resets the car to a s
   await expect(app).toHaveAttribute('data-resets', '1', { timeout: 30_000 });
   await page.keyboard.up('ArrowUp');
   expect(['leftRoad', 'collision']).toContain(await app.getAttribute('data-reset-reason'));
-  await expect(page.getByText('The car goes back in its lane, a little behind.')).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { noticesSeen: string[] }).noticesSeen.join(' ')),
+    )
+    .toContain('The car goes back in its lane, a little behind.');
 
   // Back on the road at rest, still driving (not the end-of-run screen), and it drives on.
   await expect(app).toHaveAttribute('data-screen', 'driving');
