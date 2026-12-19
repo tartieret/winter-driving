@@ -99,13 +99,19 @@ import type { ReplayFrame } from '../ui/replayViewer';
 import { FrameStats, formatFrameStats, writeFrameStats } from '../render/frameStats';
 import { SnapshotBuffer } from '../render/interpolation';
 import { ReplayFramer, type ReplayScene } from '../render/replayView';
-import { renderSettingsFor, type RenderSettings } from '../render/quality';
+import {
+  DEFAULT_QUALITY_PRESET,
+  QUALITY_PRESETS,
+  renderSettingsFor,
+  type RenderSettings,
+} from '../render/quality';
 import { createScenarioWorld, type ScenarioWorld } from '../render/roadMesh';
 import {
   applyMaterialTier,
   DEFAULT_MATERIAL_TIER,
   type MaterialTier,
 } from '../render/materials/tier';
+import { FrameRenderer } from '../render/post';
 import { createScenarioTrees, type ScenarioTrees } from '../render/trees';
 import {
   applyRendererSettings,
@@ -208,6 +214,8 @@ export class DriveSession {
   private readonly cameraLabel: HTMLElement;
   private readonly notice: HTMLElement;
   private readonly renderer: WebGLRenderer;
+  /** Draws each frame, through the post-processing chain when the preset has one. */
+  private readonly frameRenderer: FrameRenderer;
   private readonly winter: WinterScene;
   private readonly car: SedanModel;
   private readonly rig: CameraRig;
@@ -328,9 +336,10 @@ export class DriveSession {
       throw new NoWebglError('WebGL unavailable');
     }
     this.winter = createWinterScene();
+    this.frameRenderer = new FrameRenderer(this.renderer, this.winter);
     const dims = GENERIC_SEDAN_DIMENSIONS;
     this.car = new SedanModel(dims);
-    this.winter.scene.add(this.car.root, this.car.contactShadow);
+    this.winter.scene.add(this.car.root, this.car.contactShadow, this.car.effects.group);
     this.rig = new CameraRig(this.winter.camera, dims, START_CAMERA);
 
     // Input: the merged keyboard, gamepad and mouse layer, with the driver's bindings. The aids
@@ -411,6 +420,7 @@ export class DriveSession {
     this.renderSettings = render;
     applySceneSettings(this.winter, render, this.renderer);
     applyRendererSettings(this.renderer, render);
+    this.frameRenderer.apply(render);
     this.world?.applySettings(render);
     this.car.setContactShadow(render.contactShadow);
     this.car.applyQuality(render);
@@ -418,6 +428,7 @@ export class DriveSession {
     if (this.world) applyMaterialTier(this.world.group, this.materialTier);
     this.treeDensity = render.treeDensity;
     this.trees?.setDensity(this.treeDensity);
+    this.trees?.setDetailDistance(render.treeDetailDistance);
     // Settings open only from home or the pause menu: the next start or resume compiles first.
     this.needsWarmUp = true;
     for (const mode of CAMERA_MODES)
@@ -606,7 +617,8 @@ export class DriveSession {
           if (value instanceof Texture) this.renderer.initTexture(value);
       }
     });
-    this.renderer.render(scene, camera);
+    // Through the post-processing chain, when there is one, so its programs compile here too.
+    this.frameRenderer.render();
     // The GPU may still be compiling and drawing that frame: two animation frames later it is done.
     await nextFrame();
     await nextFrame();
@@ -684,8 +696,9 @@ export class DriveSession {
     this.feedback.newRun();
     this.hud.setRunningSlow(false);
     this.hud.reset();
-    // Knocked-away cones come back with a new run (owner-review R22).
+    // Knocked-away cones come back with a new run (owner-review R22), and the tracks go.
     this.world?.objects.restore();
+    this.car.effects.clear();
     return this.runId;
   }
 
@@ -701,6 +714,10 @@ export class DriveSession {
     this.world.group.add(trees.group);
     this.trees = trees;
     trees.setDensity(this.treeDensity);
+    trees.setDetailDistance(
+      this.renderSettings?.treeDetailDistance ??
+        QUALITY_PRESETS[DEFAULT_QUALITY_PRESET].treeDetailDistance,
+    );
     applyMaterialTier(this.world.group, this.materialTier);
     this.winter.scene.add(this.world.group);
     this.needsWarmUp = true;
@@ -913,7 +930,7 @@ export class DriveSession {
   private readonly resize = (): void => {
     const width = this.view.clientWidth || window.innerWidth;
     const height = this.view.clientHeight || window.innerHeight;
-    this.renderer.setSize(width, height, false);
+    this.frameRenderer.setSize(width, height);
     // A replay frames the road above its panel (`frameAbovePanel`); the live view uses it all.
     frameAbovePanel(this.winter.camera, width, height, this.replayFramer.coveredPx);
   };
@@ -938,13 +955,15 @@ export class DriveSession {
     }
     if (state && this.world) {
       this.car.applyVehicleState(state);
+      this.car.effects.update(state);
       focusSunOn(this.winter, state.position);
       this.rig.update(state, dtS);
       this.car.setDriverView(this.rig.mode === 'driver');
+      this.trees?.update(this.winter.camera);
       this.hud.update(state, this.inputDisplay);
       this.prompts.update(state.time);
       const renderBegan = this.perf ? performance.now() : 0;
-      this.renderer.render(this.winter.scene, this.winter.camera);
+      this.frameRenderer.render();
       if (this.perf) this.recordFrameCost(this.perf, dtS, began, renderBegan);
       this.watchStart();
     }
@@ -1011,7 +1030,8 @@ export class DriveSession {
     const frame = driver.tick(dtS);
     if (frame === null || !this.world) return;
     this.replayFramer.apply(this.replayScene, frame, dtS);
-    this.renderer.render(this.winter.scene, this.winter.camera);
+    this.trees?.update(this.winter.camera);
+    this.frameRenderer.render();
   }
 }
 

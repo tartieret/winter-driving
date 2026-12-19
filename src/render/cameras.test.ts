@@ -63,7 +63,7 @@ describe('camera modes', () => {
 });
 
 describe('driver camera', () => {
-  it('sits at the driver eye: left seat, 1.2 m above the ground, behind the front axle', () => {
+  it('sits at the driver eye: left seat, at a hatchback driver eye height, behind the front axle', () => {
     const eye = driverEyeVehicle(dims);
     expect(eye.y).toBeGreaterThan(0.2); // left of the centreline (ISO y left)
     expect(eye.z + dims.cgHeight).toBeCloseTo(DRIVER_EYE_HEIGHT, 12);

@@ -1,6 +1,7 @@
 /**
  * Quality presets (docs/spec.md, section 9): they change shadows, draw distance, pixel ratio and
- * how detailed the lighting, the ground, the car and the roadside objects are, never the physics,
+ * how detailed the lighting, the ground, the sky, the distance, the car and the roadside objects are,
+ * and the post-processing at high, never the physics,
  * the camera's field of view or where anything is drawn. Every cost of the look sits behind an
  * explicit field here (#108): low stays light, medium has the main look, high adds the extras.
  */
@@ -36,6 +37,11 @@ export interface QualityPreset {
    * so the trees drawn at low are a subset of those at medium.
    */
   treeDensity: number;
+  /**
+   * Distance up to which the conifers are drawn in full, with trunk and branch cards, m
+   * (./trees.ts); beyond it they are flat impostors turned toward the camera. 0: impostors only.
+   */
+  treeDetailDistance: number;
   /** Softness of the shadow edges: the shadow filter's radius, shadow map texels. */
   shadowSoftness: number;
   /**
@@ -49,6 +55,26 @@ export interface QualityPreset {
   snowSparkle: boolean;
   /** Anisotropic filtering of the generated textures (samples); the GPU's maximum caps it. */
   textureAnisotropy: number;
+  /** Soft, slowly drifting clouds in the sky (./sky.ts); a plain gradient sky when false. */
+  skyClouds: boolean;
+  /** Snow-capped mountain ranges around the horizon (./mountains.ts): one draw call. */
+  distantMountains: boolean;
+  /**
+   * Post-processing (./post.ts): a soft glow (bloom) around what is far brighter than white, the
+   * sun's disc and the brightest glints. Draws the scene into an off-screen buffer first.
+   */
+  bloom: boolean;
+  /**
+   * Anti-aliasing after the scene is drawn (./post.ts): 'smaa' also smooths the shimmer of thin
+   * lines and glints inside surfaces, which the hardware's multisampling of edges does not.
+   */
+  postAntialias: 'none' | 'smaa';
+  /**
+   * Length of the tire tracks the car leaves in snow before they fade out, m (./tireTracks.ts). One draw call for all four wheels whatever the length.
+   */
+  trackLength: number;
+  /** Most snow spray particles thrown by the wheels at once (./snowSpray.ts); 0 draws none. */
+  sprayParticles: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityPreset>>> = {
@@ -61,11 +87,18 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     carDetail: 'low',
     carSnow: false,
     treeDensity: 0.4,
+    treeDetailDistance: 0,
     shadowSoftness: 1,
     physicalMaterials: false,
     environmentLighting: false,
     snowSparkle: false,
     textureAnisotropy: 4,
+    skyClouds: false,
+    distantMountains: true,
+    bloom: false,
+    postAntialias: 'none',
+    trackLength: 60,
+    sprayParticles: 0,
   },
   medium: {
     shadows: true,
@@ -76,11 +109,18 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     carDetail: 'full',
     carSnow: false,
     treeDensity: 1,
+    treeDetailDistance: 80,
     shadowSoftness: 2,
     physicalMaterials: true,
     environmentLighting: true,
     snowSparkle: false,
     textureAnisotropy: 8,
+    skyClouds: true,
+    distantMountains: true,
+    bloom: false,
+    postAntialias: 'none',
+    trackLength: 150,
+    sprayParticles: 240,
   },
   high: {
     shadows: true,
@@ -91,11 +131,18 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetId, Readonly<QualityP
     carDetail: 'full',
     carSnow: true,
     treeDensity: 1,
+    treeDetailDistance: 160,
     shadowSoftness: 3,
     physicalMaterials: true,
     environmentLighting: true,
     snowSparkle: true,
     textureAnisotropy: 16,
+    skyClouds: true,
+    distantMountains: true,
+    bloom: true,
+    postAntialias: 'smaa',
+    trackLength: 300,
+    sprayParticles: 640,
   },
 };
 
@@ -126,11 +173,18 @@ export interface RenderSettings {
   carDetail: 'low' | 'full';
   carSnow: boolean;
   treeDensity: number;
+  treeDetailDistance: number;
   shadowSoftness: number;
   physicalMaterials: boolean;
   environmentLighting: boolean;
   snowSparkle: boolean;
   textureAnisotropy: number;
+  skyClouds: boolean;
+  distantMountains: boolean;
+  bloom: boolean;
+  postAntialias: 'none' | 'smaa';
+  trackLength: number;
+  sprayParticles: number;
 }
 
 /** Parses a preset name, for example from a URL or stored settings; unknown names give undefined. */
@@ -158,10 +212,17 @@ export function renderSettingsFor(id: QualityPresetId, devicePixelRatio: number)
     carDetail: preset.carDetail,
     carSnow: preset.carSnow,
     treeDensity: preset.treeDensity,
+    treeDetailDistance: preset.treeDetailDistance,
     shadowSoftness: preset.shadowSoftness,
     physicalMaterials: preset.physicalMaterials,
     environmentLighting: preset.environmentLighting,
     snowSparkle: preset.physicalMaterials && preset.snowSparkle,
     textureAnisotropy: preset.textureAnisotropy,
+    skyClouds: preset.skyClouds,
+    distantMountains: preset.distantMountains,
+    bloom: preset.bloom,
+    postAntialias: preset.postAntialias,
+    trackLength: preset.trackLength,
+    sprayParticles: preset.sprayParticles,
   };
 }

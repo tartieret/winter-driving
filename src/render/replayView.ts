@@ -58,6 +58,7 @@ export class ReplayFramer {
       for (const i of frame.hidden) scene.objects.knockAway(i);
     }
     scene.car.applyVehicleState(frame.state);
+    scene.car.effects.update(frame.state);
     focusSunOn(scene.winter, frame.state.position);
     rig.update(frame.state, dtS);
     scene.car.setDriverView(rig.mode === 'driver');

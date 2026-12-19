@@ -16,6 +16,40 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **The car looks like a compact hatchback after the second-generation Toyota Matrix (issue #158,
+  R57, PR #159).** On a real GPU, at medium and high, in the free drive: look at the car with the
+  chase camera in the sun, and turn the camera round it in a replay (or open
+  `/?scene&scenario=highway&camera=chase&orbit=38`, then `orbit=90`, `orbit=120` and `orbit=145`).
+  Check that someone who knows the Matrix recognises the shape, from behind too (the hatch glass
+  should look raked, not like a van's), that no logo or lettering shows anywhere, that the glass
+  reads as tinted glass with the sky in it, that the paint reads as a dark red, and that the head
+  and tail lamps sit where they should; the high-mounted stop lamp under the spoiler is dark until
+  the brake is pressed and lights with the tail lamps. Then from the driver's seat at 60 and 90
+  degrees of field of view: no red paint or gap shows between the dashboard and the windscreen or
+  below the side windows, the hood is visible beyond the dashboard, and the higher eye point feels
+  like sitting in a hatchback. At 90 degrees only a thin band of hood shows beyond the dashboard: in
+  the understeer drills, check that this band is still enough to judge where the car points (if not,
+  the dashboard can drop a little, R57). At high, the snow at the base of the windscreen should look
+  like a little snow on the cowl, not a white bar. At low, check the car still looks complete and
+  the frame rate holds. Why: the tests check the size, the windows, the mirrors and the cabin's
+  coverage with rays, not how the car looks or whether it is recognisable.
+
+- **Trees: BC conifers in winter, near and far (issue #108, R55, PR #157).** On the reference
+  laptop of R50 with `/?perf` at medium, free drive on the mountain highway: check the readout
+  still shows at least 59 fps and under 12 ms main-thread time per frame at the start, in the
+  forest past the bridge and in the shaded curve, and the same at high on a stronger GPU. Then
+  look, at medium and high: from the driver's seat, trees at 30 to 200 m read as spruce, fir and
+  pine with snow on the branches, not as cones; no tree pops, flickers or changes shape where it
+  passes from the full model to the flat far version (about 80 m at medium, 160 m at high: drive
+  past a stand and watch it); the needles' edges do not crawl or shimmer while driving; trees in
+  the shaded curve look darker and bluer like the ground there; at low, the far versions alone
+  still look like trees. Far stands near the vanishing point show no pale or white specks, and
+  the snow on far trees fades out gradually rather than at one distance (on a real GPU with
+  MSAA, at 1280x800 and 1920x1080). Right after a first load, the trees may appear a moment after the road:
+  check it is not noticeable once a drive starts. Why: the tests check the models, textures,
+  placement and the gathering of near trees, not how the forest looks or what it costs on a real
+  GPU (the software renderer used in the tests draws the alpha-tested cards slower than a GPU).
+
 - **A failed run scores at most 60, in every drill (R51, the failed-run cap PR).** Run each of
   drills 2 to 7 once to a failure (drive into the obstacle, off the road, or let the time run out)
   and once to completion. Check that every failed run shows 60 or less, that the results screen
@@ -46,6 +80,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
   best of the three. Why: headless tests draw with a software renderer, so neither the look on a
   real GPU nor its frame rate can be judged there; the new materials cost GPU time at medium.
 
+- **Graphics upgrade: sky, distant mountains, bloom and anti-aliasing (issue #108, R56).** On
+  the reference laptop of R50 (Iris Xe, 1920x1080, current Chrome), production build, free drive
+  on the mountain highway with `/?perf`. (1) At medium, record the frame rate and the mean
+  main-thread time on the start straight, the bridge and the shaded curve: they should stay at the
+  R50 targets (at least 59 fps, under 12 ms). Repeat at high, where the bloom and SMAA add
+  full-screen passes on the GPU, and note the figures; if high drops well below medium, say so.
+  (2) Look, at low, medium and high: the sky is a deeper blue overhead, still with no seam where
+  the fog meets it; at medium and high, soft clouds drift slowly and never pop or crawl as the
+  camera turns; the snow-capped ranges on the horizon read as distant mountains (bluer and paler
+  far away), never as a painted wall, and their foot melts into the fog with no hard line or
+  stair steps; they never move against the trees as the car drives. (3) On the highway near
+  station 1,500 (the straight heading toward the sun), from the driver's seat: the sun shows as a
+  small bright disc with a soft glow, and at high a gentle halo; the sun's glint on the hood
+  glows a little at high without washing over the dashboard. (4) At high, thin lines (guard rail
+  posts, the edge lines far ahead, tree tips) should crawl less than at medium. Why: headless
+  tests draw with a software renderer, so neither the look of the bloom, the clouds' motion nor
+  the GPU cost of the post-processing on a real laptop can be judged there.
+
 - **Graphics upgrade: the car, trees, guard rails and cones (issue #108, R53).** On a laptop
   with a real GPU (the reference laptop of R50 if at hand), production build, full screen at
   1920x1080. (1) Free drive on the mountain highway at medium with `/?perf`: drive the start
@@ -70,6 +122,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
   with C: the door mirrors are back and no dashboard shows. Why: headless tests run software
   WebGL, where the frame rate and the look of the lighting say nothing about a laptop GPU, and
   whether the cabin frames the view well is a judgement no test makes.
+
+- **Graphics upgrade: tire tracks, snow spray and the cabin (issue #108, R54).** On a laptop
+  with a real GPU (the reference laptop of R50 if at hand), production build, 1920x1080. (1) At
+  medium with `/?perf`, free drive on the mountain highway and drive the start straight, the
+  bridge and the shaded curve: the frame rate and main-thread time stay at the R50 targets (at
+  least 59 fps, under 12 ms); note the draw calls (two more than before). (2) Chase camera at
+  medium and high: drill 2, brake hard and hold: four tracks run back from the tyres, a step
+  darker than the snow, with a fine tread print, and fade out far behind; they do not flicker or
+  float above the road, and do not show on the dry strip of drill 1. Drill 5 or 7, make the car
+  slide: the sliding tyres' marks turn wider and smoother, and snow puffs from the wheels and
+  falls within about a second, more the harder the tyres slip. Press R to restart: the tracks
+  are gone. Watch the replay and scrub it: scrubbed back, the tracks start again from there;
+  scrubbed forward, they leave a gap (both expected); switching the camera keeps them. At low there is no spray and the tracks are shorter. (3) Driver camera at 1280x800
+  and 1920x1080: the interior mirror sits under the grip and heading panel, not behind it, and
+  right of the coaching text; step the field of view up to 90° with `]`: no gap shows between
+  the dashboard, the pillars and the roof's edge, and no red paint shows under the dashboard.
+  Why: headless tests draw with a software renderer at a few frames per second, so how the
+  tracks and spray look and move at 60 fps, and their cost on a real GPU, need a person.
 
 - **Browser smoke tests on Firefox and WebKit (issue #52).** On a machine with Playwright's
   browsers (`npx playwright install firefox webkit`), run `npm run test:smoke:all` and check that
