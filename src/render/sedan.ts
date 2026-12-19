@@ -1,14 +1,18 @@
 /**
- * The generic sedan (W11: no brand, no model file), its meshes built in code (./sedanGeometry.ts)
- * and its materials in one module (./materials/car.ts; spec 9, #108).
+ * The car as drawn (W11: no brand, no model file): a compact five-door hatchback after the
+ * proportions of a second-generation Toyota Matrix, unbranded (#158, owner-review R57), on the
+ * wheelbase and tracks of the physics car (the generic sedan of docs/spec.md, section 4.4). Its
+ * meshes are built in code (./sedanGeometry.ts) and its materials in one module
+ * (./materials/car.ts; spec 9, #108). The module keeps its `sedan` names, which the rest of the
+ * app imports.
  *
  * Frames (src/physics/types.ts): the model is built facing world -Z with Y up, so the renderer
  * applies `VehicleState.position` and `orientation` to it directly. Its origin is the centre of
  * gravity. In the model's own axes, forward is -Z, left is -X and up is +Y.
  *
  * The quality preset sets the mesh detail, the material tier and whether snow lies on the car
- * (`applyQuality`); the tail lamps glow brighter while the driver input's brake is on. For the
- * driver camera (`setDriverView`) the door mirrors are hidden and the cabin (./sedanInterior.ts)
+ * (`applyQuality`); the tail lamps glow brighter, and the high-mounted stop lamp lights, while
+ * the driver input's brake is on. For the driver camera (`setDriverView`) the door mirrors are hidden and the cabin (./sedanInterior.ts)
  * frames the view. The model reads the vehicle state only, never writes it.
  */
 import {
@@ -31,7 +35,12 @@ import {
 } from './materials/car';
 import { applyMaterialTier, useTieredMaterial, type MaterialTier } from './materials/tier';
 import type { RenderSettings } from './quality';
-import { buildSedanGeometries, type SedanDetail, type SedanGeometries } from './sedanGeometry';
+import {
+  buildSedanGeometries,
+  SEDAN_BODY,
+  type SedanDetail,
+  type SedanGeometries,
+} from './sedanGeometry';
 import { sedanInteriorGeometry } from './sedanInterior';
 import { WheelEffects } from './wheelEffects';
 
@@ -89,7 +98,7 @@ export const GENERIC_SEDAN_DIMENSIONS: Readonly<SedanDimensions> = {
 };
 
 /** Size of the contact shadow on the ground, m: the body's footprint plus a soft margin. */
-export const CONTACT_SHADOW_SIZE = { width: 2.3, length: 5.1 } as const;
+export const CONTACT_SHADOW_SIZE = { width: 2.25, length: 4.8 } as const;
 /** Darkness of the contact shadow at its centre, 0 to 1. */
 const CONTACT_SHADOW_OPACITY = 0.55;
 /** Height of the contact shadow above the ground under the car, m, so it does not flicker. */
@@ -293,12 +302,17 @@ export class SedanModel {
       m.castShadow = true;
       return m;
     };
+    // The high-mounted stop lamp is its own mesh, dark until the brake is on; it is too small to
+    // cast a shadow worth a shadow-pass draw call.
+    const stopLamp = mesh('sedan-stoplight', geometries.stoplight, 'stoplight');
+    stopLamp.castShadow = false;
     this.body.add(
       mesh('sedan-paint', geometries.paint, 'paint'),
       mesh('sedan-glass', geometries.glass, 'glass'),
       mesh('sedan-trim', geometries.trim, 'trim'),
       mesh('sedan-headlights', geometries.headlight, 'headlight'),
       mesh('sedan-taillights', geometries.taillight, 'taillight'),
+      stopLamp,
       mesh('sedan-snow', geometries.snow, 'snow'),
       mesh('sedan-mirrors', geometries.mirrors, 'paint'),
     );
@@ -378,7 +392,13 @@ export class SedanModel {
     const geometry = new PlaneGeometry(CONTACT_SHADOW_SIZE.width, CONTACT_SHADOW_SIZE.length)
       .rotateX(-Math.PI / 2)
       // Centred under the body, which sits slightly behind the CG.
-      .translate(0, 0, dims.wheelbase / 2 + 0.05 - dims.cgToFrontAxle);
+      .translate(
+        0,
+        0,
+        dims.wheelbase / 2 -
+          dims.cgToFrontAxle -
+          (SEDAN_BODY.frontOverhang - SEDAN_BODY.rearOverhang) / 2,
+      );
     this.shadowParts.push(material, geometry);
     const mesh = new Mesh(geometry, material);
     mesh.name = 'sedan-contact-shadow';

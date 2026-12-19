@@ -25,7 +25,11 @@ import { disposeTiered, type TieredMaterial } from './tier';
 
 /** Paint and material colours, sRGB. */
 export const SEDAN_COLOURS = {
-  body: 0xb0362a,
+  /**
+   * A dark metallic red, one of the colours the hatchback the car is drawn after was commonly
+   * sold in (owner-review R57).
+   */
+  body: 0x7c161d,
   glass: 0x1d262d,
   trim: 0x18191b,
   tire: 0x1e1e1f,
@@ -44,6 +48,11 @@ export const PAINT_LOOK = {
 
 /** Tail lamp glow, as emissive intensity: lit (running lights) and with the brake fully on. */
 export const TAILLIGHT_GLOW = { running: 0.35, braking: 2.2 } as const;
+/**
+ * The high-mounted stop lamp: its lens colour when unlit (dark red, like a real one under its
+ * spoiler) and its glow with the brake on (dark, emissive 0, with the brake off).
+ */
+export const STOPLIGHT_LENS = 0x3a0d10;
 /** Head lamp glow (daytime running lights), emissive intensity. */
 export const HEADLIGHT_GLOW = 0.6;
 
@@ -54,6 +63,7 @@ export interface CarMaterials {
   trim: TieredMaterial;
   headlight: TieredMaterial;
   taillight: TieredMaterial;
+  stoplight: TieredMaterial;
   tire: TieredMaterial;
   rim: TieredMaterial;
   snow: TieredMaterial;
@@ -69,15 +79,15 @@ function treadTexture(band: TreadBand): DataTexture {
 
 /** Builds the car's materials. `tread` is where the tread sits on the tyre's profile. */
 export function createCarMaterials(tread: TreadBand): CarMaterials {
-  const lamp = (colour: number, glow: number): TieredMaterial => ({
+  const lamp = (colour: number, glow: number, lens = colour): TieredMaterial => ({
     basic: new MeshStandardMaterial({
-      color: colour,
+      color: lens,
       emissive: new Color(colour),
       emissiveIntensity: glow,
       roughness: 0.3,
     }),
     pbr: new MeshPhysicalMaterial({
-      color: colour,
+      color: lens,
       emissive: new Color(colour),
       emissiveIntensity: glow,
       roughness: 0.15,
@@ -107,11 +117,13 @@ export function createCarMaterials(tread: TreadBand): CarMaterials {
     },
     glass: {
       basic: new MeshStandardMaterial({ color: SEDAN_COLOURS.glass, roughness: 0.2 }),
+      // Tinted glass that mirrors the sky: a smooth, partly metallic surface over a dark tint, so
+      // the environment map's sky shows on the windscreen and the hatch glass.
       pbr: new MeshStandardMaterial({
         color: SEDAN_COLOURS.glass,
-        roughness: 0.04,
-        metalness: 0.2,
-        envMapIntensity: 1.3,
+        roughness: 0.03,
+        metalness: 0.4,
+        envMapIntensity: 1.8,
       }),
     },
     trim: {
@@ -120,6 +132,7 @@ export function createCarMaterials(tread: TreadBand): CarMaterials {
     },
     headlight: lamp(SEDAN_COLOURS.headlight, HEADLIGHT_GLOW),
     taillight: lamp(SEDAN_COLOURS.taillight, TAILLIGHT_GLOW.running),
+    stoplight: lamp(SEDAN_COLOURS.taillight, 0, STOPLIGHT_LENS),
     tire: {
       basic: new MeshLambertMaterial({ color: SEDAN_COLOURS.tire }),
       pbr: new MeshStandardMaterial({
@@ -158,7 +171,7 @@ export function createCarMaterials(tread: TreadBand): CarMaterials {
 }
 
 /**
- * Sets the tail lamps' glow from the brake pedal, 0..1 (read from the vehicle state's driver
+ * Sets the tail lamps' and the high-mounted stop lamp's glow from the brake pedal, 0..1 (read from the vehicle state's driver
  * input; the model never writes it).
  */
 export function setBrakeGlow(materials: CarMaterials, brake: number): void {
@@ -168,6 +181,10 @@ export function setBrakeGlow(materials: CarMaterials, brake: number): void {
   const glow = TAILLIGHT_GLOW.running + (TAILLIGHT_GLOW.braking - TAILLIGHT_GLOW.running) * on;
   for (const m of [materials.taillight.basic, materials.taillight.pbr]) {
     (m as MeshStandardMaterial).emissiveIntensity = glow;
+  }
+  // The high-mounted stop lamp has no running light: dark until the brake is pressed.
+  for (const m of [materials.stoplight.basic, materials.stoplight.pbr]) {
+    (m as MeshStandardMaterial).emissiveIntensity = TAILLIGHT_GLOW.braking * on;
   }
 }
 
