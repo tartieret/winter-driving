@@ -28,6 +28,7 @@ import { tinyScenario } from '../scenarios/examples/tiny';
 import { buildRoadGeometry } from '../scenarios/geometry';
 import { ReplayViewer } from '../ui/replayViewer';
 import { CameraRig, frameAbovePanel } from './cameras';
+import { FrameRenderer } from './post';
 import { ReplayFramer, type ReplayScene } from './replayView';
 import { roadDriveState } from './devStream';
 import { SNAPSHOT_INTERVAL_S } from './interpolation';
@@ -135,6 +136,8 @@ export function startDevReplay(host: HTMLElement, search: string): void {
   winter.scene.add(car.root, car.contactShadow, car.effects.group);
   applySceneSettings(winter, settings, renderer);
   applyRendererSettings(renderer, settings);
+  const frameRenderer = new FrameRenderer(renderer, winter);
+  frameRenderer.apply(settings);
   car.setContactShadow(settings.contactShadow);
   car.applyQuality(settings);
   const rig = new CameraRig(winter.camera, dims, 'chase');
@@ -143,7 +146,7 @@ export function startDevReplay(host: HTMLElement, search: string): void {
   const resize = (): void => {
     const width = view.clientWidth || window.innerWidth;
     const height = view.clientHeight || window.innerHeight;
-    renderer.setSize(width, height, false);
+    frameRenderer.setSize(width, height);
     frameAbovePanel(winter.camera, width, height, framer.coveredPx);
   };
   const scene: ReplayScene = { rig, car, winter, objects: world.objects, reframe: resize };
@@ -187,7 +190,7 @@ export function startDevReplay(host: HTMLElement, search: string): void {
       host.dataset['frameMs'] = (costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(2);
       if (++frames > WARMUP_FRAMES) longest = Math.max(longest, cost);
       host.dataset['frameMsMax'] = longest.toFixed(2);
-      if (draw) renderer.render(winter.scene, winter.camera);
+      if (draw) frameRenderer.render();
       host.dataset['replay'] = 'ready';
     }
     requestAnimationFrame(frame);

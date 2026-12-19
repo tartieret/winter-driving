@@ -76,6 +76,24 @@ the checks under `Unreleased`, then rename that heading to the release version.
   best of the three. Why: headless tests draw with a software renderer, so neither the look on a
   real GPU nor its frame rate can be judged there; the new materials cost GPU time at medium.
 
+- **Graphics upgrade: sky, distant mountains, bloom and anti-aliasing (issue #108, R56).** On
+  the reference laptop of R50 (Iris Xe, 1920x1080, current Chrome), production build, free drive
+  on the mountain highway with `/?perf`. (1) At medium, record the frame rate and the mean
+  main-thread time on the start straight, the bridge and the shaded curve: they should stay at the
+  R50 targets (at least 59 fps, under 12 ms). Repeat at high, where the bloom and SMAA add
+  full-screen passes on the GPU, and note the figures; if high drops well below medium, say so.
+  (2) Look, at low, medium and high: the sky is a deeper blue overhead, still with no seam where
+  the fog meets it; at medium and high, soft clouds drift slowly and never pop or crawl as the
+  camera turns; the snow-capped ranges on the horizon read as distant mountains (bluer and paler
+  far away), never as a painted wall, and their foot melts into the fog with no hard line or
+  stair steps; they never move against the trees as the car drives. (3) On the highway near
+  station 1,500 (the straight heading toward the sun), from the driver's seat: the sun shows as a
+  small bright disc with a soft glow, and at high a gentle halo; the sun's glint on the hood
+  glows a little at high without washing over the dashboard. (4) At high, thin lines (guard rail
+  posts, the edge lines far ahead, tree tips) should crawl less than at medium. Why: headless
+  tests draw with a software renderer, so neither the look of the bloom, the clouds' motion nor
+  the GPU cost of the post-processing on a real laptop can be judged there.
+
 - **Graphics upgrade: the car, trees, guard rails and cones (issue #108, R53).** On a laptop
   with a real GPU (the reference laptop of R50 if at hand), production build, full screen at
   1920x1080. (1) Free drive on the mountain highway at medium with `/?perf`: drive the start

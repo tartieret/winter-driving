@@ -1,3 +1,4 @@
+import type { ShaderMaterial } from 'three';
 import { Fog, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { renderSettingsFor } from './quality';
@@ -66,6 +67,19 @@ describe('winter scene', () => {
     const across = (p: Vector3) => p.clone().addScaledVector(along, -p.dot(along));
     expect(across(a).distanceTo(across(b))).toBeLessThan(1e-9);
     expect(across(a).distanceTo(across(c))).toBeGreaterThan(texel / 2);
+  });
+
+  it('applies the clouds and the distant mountains of a preset', () => {
+    const winter = createWinterScene();
+    expect(winter.scene.children).toContain(winter.mountains);
+    const clouds = (): unknown =>
+      (winter.sky.mesh.material as ShaderMaterial).uniforms['clouds']?.value;
+    for (const id of ['low', 'medium', 'high'] as const) {
+      const s = renderSettingsFor(id, 1);
+      applySceneSettings(winter, s);
+      expect(clouds()).toBe(s.skyClouds ? 1 : 0);
+      expect(winter.mountains.visible).toBe(s.distantMountains);
+    }
   });
 
   it('draws a sky dome whose horizon is the fog colour, and points the sun low', () => {

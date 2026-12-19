@@ -335,9 +335,11 @@ the car straightens). See the Sources list of the concept. All strings sit in on
 - **Quality presets** (low, medium, high) change shadows, draw distance, pixel ratio, and the
   detail of materials and lighting (#108: physically based ground and sky light at medium and
   high, snow sparkle at high, colour-only ground at low; owner review R52), and the cost of the
-  car's and the roadside objects' materials and meshes (#108, owner review R53), and how far the
+  car's and the roadside objects' materials and meshes (#108, owner review R53), how far the
   tire tracks in snow last and how much snow spray the wheels throw (#108, owner review R54),
-  never the physics. Tracks and spray are drawn from the render state and never read back.
+  and the sky and image quality (#108, owner review R56: clouds at medium and high, distant
+  mountains on every preset, bloom and SMAA anti-aliasing at high), never the physics. Tracks
+  and spray are drawn from the render state and never read back.
 - **Audio** (Web Audio): tire scrub driven by friction use, ABS chatter driven by ABS phase, engine
   note from rpm. Assets ship in the build.
 - **Rumble** (Gamepad API `vibrationActuator`, where the browser supports it) on ABS activity and

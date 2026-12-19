@@ -14,8 +14,8 @@
  *
  * Frame cost (./frameStats.ts): a readout at the top of the view, and on `#app` the data attributes
  * `data-fps`, `data-frame-ms` (mean main-thread time of the frame callback, ms), `data-frame-p95-ms`
- * and `data-render-ms` (the `renderer.render` call's share), over the last `FRAME_STATS_WINDOW`
- * frames, and `data-texture-ms` (time spent generating the ground textures, ms), for the Playwright check that records them (tests/e2e/highway.spec.ts).
+ * and `data-render-ms` (the frame's draw call's share, ./post.ts), over the last `FRAME_STATS_WINDOW`
+ * frames, and `data-texture-ms` (time spent generating the ground textures and the distant mountains, ms), for the Playwright check that records them (tests/e2e/highway.spec.ts).
  * `data-near-trees`: how many trees are drawn in full (./trees.ts) around the camera.
  */
 import { Vector3 } from 'three';
@@ -45,6 +45,7 @@ import {
 } from './scene';
 import { applyMaterialTier } from './materials/tier';
 import { textureStats } from './materials/textures';
+import { FrameRenderer } from './post';
 import { createScenarioWorld } from './roadMesh';
 import { createScenarioTrees } from './trees';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from './sedan';
@@ -113,9 +114,11 @@ export function startDevScene(host: HTMLElement, search: string): void {
   trees.setDensity(settings.treeDensity);
   trees.setDetailDistance(settings.treeDetailDistance);
   applySceneSettings(winter, settings, renderer);
-  // Time spent generating the ground textures so far (#108 budget: about 150 ms at medium).
+  // Time spent generating the ground textures and the mountains so far (#108 budget: about 150 ms at medium).
   host.dataset['textureMs'] = textureStats.generationMs.toFixed(1);
   applyRendererSettings(renderer, settings);
+  const frameRenderer = new FrameRenderer(renderer, winter);
+  frameRenderer.apply(settings);
   car.setContactShadow(settings.contactShadow);
   car.applyQuality(settings);
   applyMaterialTier(world.group, settings.materialTier);
@@ -152,7 +155,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
   const resize = (): void => {
     const width = view.clientWidth || window.innerWidth;
     const height = view.clientHeight || window.innerHeight;
-    renderer.setSize(width, height, false);
+    frameRenderer.setSize(width, height);
     winter.camera.aspect = width / height;
     winter.camera.updateProjectionMatrix();
   };
@@ -213,7 +216,7 @@ export function startDevScene(host: HTMLElement, search: string): void {
       trees.update(winter.camera);
       host.dataset['nearTrees'] = String(trees.nearCount());
       const renderBegan = performance.now();
-      renderer.render(winter.scene, winter.camera);
+      frameRenderer.render();
       const ended = performance.now();
       stats.record(intervalS, ended - began, ended - renderBegan);
       host.dataset['scene'] = 'ready';

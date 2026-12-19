@@ -27,6 +27,10 @@ describe('quality presets', () => {
           'shadowSoftness',
           'snowSparkle',
           'textureAnisotropy',
+          'skyClouds',
+          'distantMountains',
+          'bloom',
+          'postAntialias',
           'trackLength',
           'sprayParticles',
         ].sort(),
@@ -45,6 +49,32 @@ describe('quality presets', () => {
         QUALITY_PRESETS[id].materialTier,
         QUALITY_PRESETS[id].carDetail,
         QUALITY_PRESETS[id].carSnow,
+      ]);
+    }
+  });
+
+  it('draws the mountains on every preset, clouds from medium, post-processing at high only (#108)', () => {
+    const { low, medium, high } = QUALITY_PRESETS;
+    expect([low.distantMountains, medium.distantMountains, high.distantMountains]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([low.skyClouds, medium.skyClouds, high.skyClouds]).toEqual([false, true, true]);
+    expect([low.bloom, medium.bloom, high.bloom]).toEqual([false, false, true]);
+    expect([low.postAntialias, medium.postAntialias, high.postAntialias]).toEqual([
+      'none',
+      'none',
+      'smaa',
+    ]);
+    for (const id of QUALITY_PRESET_IDS) {
+      const s = renderSettingsFor(id, 1);
+      const p = QUALITY_PRESETS[id];
+      expect([s.skyClouds, s.distantMountains, s.bloom, s.postAntialias]).toEqual([
+        p.skyClouds,
+        p.distantMountains,
+        p.bloom,
+        p.postAntialias,
       ]);
     }
   });
