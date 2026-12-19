@@ -7,7 +7,7 @@
  * ridges for a crisp skyline. The surface is chosen per pixel from height and slope, with soft
  * blends and a little seeded noise: dark forest below a ragged tree line, snow fields on the high,
  * gentle slopes, rock bands on the steep faces, so the colours run across faces as on a real range
- * at 10 to 40 km rather than one colour per face. They are drawn like the sky dome: centred on the camera (rotation only), so
+ * at 6.5 to 24 km rather than one colour per face. They are drawn like the sky dome: centred on the camera (rotation only), so
  * they sit "at infinity" on every preset and never come closer than any draw distance, and on the
  * far side of the depth range, behind everything but the sky, so the terrain, the trees and the
  * car always cover them. The fog cannot reach them (they are beyond the far plane), so the shader
@@ -460,6 +460,8 @@ export function createMountains(light: MountainLight): Mesh {
   mesh.frustumCulled = false;
   // After the opaque scene (which covers them nearly everywhere) and after the sky (./sky.ts),
   // over it, since they write no depth to keep it out.
+  // After the sky (1000) and with no depth write: an opaque object that writes no depth, or draws
+  // after 1001, would be painted over by the mountains.
   mesh.renderOrder = 1001;
   return mesh;
 }

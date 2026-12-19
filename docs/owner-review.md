@@ -2921,7 +2921,7 @@ R40, R43 and R44
     at most about 7 degrees above the horizon (a skyline, well below the 21-degree sun). Smoothly
     shaded (normals shared across the mesh, a touch of facet left on the high ridges for a crisp
     skyline), with the surface chosen per pixel from height and slope and blended softly, so
-    colours run across faces as on a real range seen from 10 to 40 km: dark forest below a tree
+    colours run across faces as on a real range seen from 6.5 to 24 km: dark forest below a tree
     line at about 36 % of a range's height, snow fields above about 44 % on slopes gentle enough to
     hold it (steeper ones near the summits), rock bands on the steep faces; a little seeded noise
     makes the tree and snow lines ragged and breaks the upper slopes into outcrops and gullies. All
