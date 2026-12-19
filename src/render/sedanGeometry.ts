@@ -6,11 +6,11 @@
  * whole car draws in a handful of calls.
  *
  * Body. The lower body is the side profile (wheel arches, a rounded nose, a short sloping hood, a
- * belt line that rises toward the tail, and a near-vertical hatch panel over the rear bumper)
+ * belt line that rises toward the tail, and a gently curved hatch panel over the rear bumper)
  * extruded across the car with a bevel that rounds every edge, then narrowed toward the nose and
  * tail (plan taper), at the shoulders and at the sills, and widened a little round the wheel
  * arches (flares). The glasshouse is a second extruded profile (a raked windscreen, a high roof
- * that falls gently to the hatch glass) with tumblehome (narrower at the roof), the roof a painted
+ * that falls gently to a raked hatch glass) with tumblehome (narrower at the roof), the roof a painted
  * skin over its top with a small spoiler at its rear edge. Painted frames on the glasshouse sides
  * leave the side windows open: a front door window and a rear door window whose lower edge kicks
  * up toward the back, a black B-pillar between them and a wide body-coloured rear pillar, which
@@ -90,6 +90,8 @@ export interface SedanGeometries {
   trim: BufferGeometry;
   headlight: BufferGeometry;
   taillight: BufferGeometry;
+  /** The high-mounted stop lamp under the spoiler: dark until the brake is pressed. */
+  stoplight: BufferGeometry;
   snow: BufferGeometry;
   tire: BufferGeometry;
   /** Rim facing +X (right-hand wheels) and facing -X (left-hand wheels). */
@@ -160,9 +162,10 @@ function lowerProfile(l: Layout): Shape {
   s.quadraticCurveTo(f - 0.1, 0.87, f + BELT.cowlU, BELT.cowlV);
   // The belt line under the side windows, rising toward the tail.
   s.lineTo(r + BELT.rearU, BELT.rearV);
-  // The top of the tail under the hatch glass, then the near-vertical hatch panel and bumper.
+  // The top of the tail under the hatch glass, then the hatch panel, gently curved and leaning
+  // in a little toward the glass, and the bumper.
   s.quadraticCurveTo(t + 0.12, BELT.rearV + 0.02, t + 0.06, BELT.rearV - 0.03);
-  s.lineTo(t + 0.01, 0.62);
+  s.quadraticCurveTo(t + 0.005, 0.86, t, 0.62);
   s.lineTo(t, 0.55);
   s.quadraticCurveTo(t, 0.33, t + 0.2, 0.33);
   return s;
@@ -183,6 +186,30 @@ function beltHeight(l: Layout, u: number): number {
   return BELT.cowlV + (BELT.rearV - BELT.cowlV) * k + BODY_BEVEL.size;
 }
 
+/**
+ * The hatch glass in profile, m from the rear axle (u, forward) and above the ground (v): its top
+ * at the roof's rear edge, its curve's control point and its base on the top of the tail. The
+ * real car's hatch glass is clearly raked, as its side photographs show; it is drawn about 40°
+ * from the vertical here (`hatchGlassRake`), because a near-vertical hatch reads as a small van.
+ */
+const HATCH = {
+  roofEndU: -0.34,
+  roofEndV: 1.45,
+  controlU: -0.6,
+  controlV: 1.26,
+  baseU: -0.735,
+  baseV: 1.0,
+} as const;
+
+/**
+ * The hatch glass's rake from the vertical, rad, measured on the chord from the roof's rear edge
+ * to the glass's base (profile coordinates).
+ */
+export function hatchGlassRake(dims: SedanShapeDimensions): number {
+  const k = glasshouseKeys(layout(dims));
+  return Math.atan2(k.roofEnd.x - k.rearBase.x, k.roofEnd.y - k.rearBase.y);
+}
+
 /** Key points of the glasshouse profile (u, v): windscreen base and top, roof end, screen base. */
 function glasshouseKeys(l: Layout): {
   base: Vector2;
@@ -194,16 +221,18 @@ function glasshouseKeys(l: Layout): {
   rearControl: Vector2;
 } {
   const { uFront: f, uRear: r } = l;
+  const h = HATCH;
   // A raked windscreen from the cowl, a high roof that peaks over the B-pillar and falls gently
-  // to the hatch, and the hatch glass, close to vertical, down to the top of the tail.
+  // to the hatch, and the hatch glass, raked like a sport wagon's and gently curved, from the
+  // roof's rear edge (over the back of the rear arch) down to the top of the tail.
   return {
     base: new Vector2(f + BELT.cowlU, 0.96),
     screenControl: new Vector2(f - 0.92, 1.3),
     screenTop: new Vector2(f - 1.36, 1.505),
-    roofControl: new Vector2((f - 1.36 + r - 0.52) / 2, 1.57),
-    roofEnd: new Vector2(r - 0.52, 1.465),
-    rearControl: new Vector2(r - 0.68, 1.33),
-    rearBase: new Vector2(r - 0.735, 1.0),
+    roofControl: new Vector2((f - 1.36 + r + h.roofEndU) / 2, 1.575),
+    roofEnd: new Vector2(r + h.roofEndU, h.roofEndV),
+    rearControl: new Vector2(r + h.controlU, h.controlV),
+    rearBase: new Vector2(r + h.baseU, h.baseV),
   };
 }
 
@@ -850,6 +879,42 @@ function hatchSurround(l: Layout, glassWidth: number, curveSegments: number): Bu
   return merge(parts, true);
 }
 
+/**
+ * Two low ridges along the hood, from the base of the windscreen toward the inner corners of the
+ * head lamps: a hint of the real car's hood creases. Painted. Model frame.
+ */
+function hoodCreases(l: Layout, curveSegments: number): BufferGeometry[] {
+  const n = l.uNose;
+  const f = l.uFront;
+  // The hood's curve in the lower profile, raised onto the painted surface (the bevel's size).
+  const a = new Vector2(n - 0.12, 0.78);
+  const c = new Vector2(f - 0.1, 0.87);
+  const b = new Vector2(f + BELT.cowlU, BELT.cowlV);
+  const top: Vector2[] = [];
+  for (let i = 0; i <= curveSegments; i++) {
+    const p = quadratic(a, c, b, 0.18 + (0.8 * i) / curveSegments);
+    top.push(new Vector2(p.x, p.y + BODY_BEVEL.size + 0.008));
+  }
+  const s = new Shape();
+  s.moveTo((top[0] as Vector2).x, (top[0] as Vector2).y);
+  for (const p of top.slice(1)) s.lineTo(p.x, p.y);
+  for (const p of [...top].reverse()) s.lineTo(p.x, p.y - 0.03);
+  const parts: BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const g = extrude(s, 0.05, { size: 0.004, thickness: 0.02, segments: 1 }, 2, l.cg);
+    // Closer together toward the nose, like the real creases that run toward the grille.
+    const p = g.getAttribute('position') as BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const u = -p.getZ(i);
+      const k = Math.min(Math.max((u - b.x) / (a.x - b.x), 0), 1);
+      p.setX(i, p.getX(i) + side * (0.42 - 0.08 * k));
+    }
+    g.computeVertexNormals();
+    parts.push(colourBy(g, () => 1));
+  }
+  return parts;
+}
+
 /** Black wheel-well plates inside each arch, so an arch does not show through to the far side. */
 function wheelWells(l: Layout, inset: number): BufferGeometry {
   const parts: BufferGeometry[] = [];
@@ -1125,21 +1190,25 @@ export function buildSedanGeometries(
   for (const side of [-1, 1]) {
     const at = (x: number, v: number): Vector2 => new Vector2(side * x, v);
     // Swept-back, wedge-shaped head lamps: tall at the outer corner, pointed toward the grille,
-    // their top edge under the hood's leading edge.
-    lights.push(
-      fit(
-        outlined(
-          [at(0.3, 0.722), at(0.7, 0.672), at(0.79, 0.7), at(0.785, 0.8), at(0.34, 0.77)],
-          0.05,
-          0.006,
-        ),
-        'front',
-      ),
-    );
+    // their top edge under the hood's leading edge, in a black bezel that outlines the wedge.
+    const headLamp = [
+      at(0.28, 0.725),
+      at(0.66, 0.66),
+      at(0.79, 0.685),
+      at(0.8, 0.805),
+      at(0.62, 0.8),
+      at(0.32, 0.775),
+    ];
+    lights.push(fit(outlined(headLamp, 0.05, 0.007), 'front'));
+    trims.push(fit(outlined(insetPolygon(headLamp, -0.018), 0.05, 0.003), 'front'));
     // Tail lamps on the rear corners, under the hatch glass, wrapping toward the sides.
     tails.push(
       fit(
-        outlined([at(0.48, 0.88), at(0.79, 0.8), at(0.8, 1.0), at(0.5, 1.02)], 0.05, 0.006),
+        outlined(
+          [at(0.44, 0.87), at(0.79, 0.78), at(0.81, 1.0), at(0.6, 1.035), at(0.45, 0.98)],
+          0.05,
+          0.006,
+        ),
         'back',
       ),
     );
@@ -1178,7 +1247,6 @@ export function buildSedanGeometries(
   // The high-mounted stop lamp under the spoiler.
   const stop = new BoxGeometry(0.3, 0.018, 0.02);
   stop.translate(0, e.y - 0.012 - cg, -(e.x - 0.115));
-  tails.push(stop);
   trims.push(
     // A thin upper grille between the head lamps, the wide lower grille in the bumper, and the
     // black lower valance at the rear.
@@ -1197,9 +1265,14 @@ export function buildSedanGeometries(
       'front',
     ),
     fit({ x: 0, v: 0.35, width: 1.3, height: 0.09, depth: 0.05, proud: 0.01 }, 'back'),
+    // The licence plate's recess in the hatch panel (blank: no lettering anywhere).
+    fit({ x: 0, v: 0.7, width: 0.56, height: 0.18, depth: 0.05, proud: 0.002 }, 'back'),
     doorGaps(l, (side, u, v) => sideX(side, u, v)),
   );
-  const paint = merge([body, roof, frames, rearPillars, spoiler, ...handles], true);
+  const paint = merge(
+    [body, roof, frames, rearPillars, spoiler, ...hoodCreases(l, seg.curve), ...handles],
+    true,
+  );
 
   // Snow: a layer on the roof and a drift at the base of the windscreen.
   let roofSnow = extrude(
@@ -1239,6 +1312,7 @@ export function buildSedanGeometries(
     trim: merge(trims),
     headlight: merge(lights),
     taillight: merge(tails),
+    stoplight: stop,
     snow,
     tire,
     rimRight,

@@ -19,7 +19,7 @@ import {
   type SedanPose,
 } from './sedan';
 import { TAILLIGHT_GLOW } from './materials/car';
-import { sideWindowOpenings } from './sedanGeometry';
+import { hatchGlassRake, sideWindowOpenings } from './sedanGeometry';
 import { renderSettingsFor } from './quality';
 
 const dims = GENERIC_SEDAN_DIMENSIONS;
@@ -219,12 +219,16 @@ describe('look and quality (#108)', () => {
     model.dispose();
   });
 
-  it('draws in at most 16 meshes: one per material on the body, the door mirrors, the cabin, tyre and rim per wheel', () => {
+  it('draws in at most 17 meshes: one per material on the body, the door mirrors, the cabin, tyre and rim per wheel', () => {
     const model = new SedanModel();
     const all = meshes(model);
-    expect(all.length).toBeLessThanOrEqual(16);
+    expect(all.length).toBeLessThanOrEqual(17);
     for (const wheel of model.wheels) expect(wheel.spin.children).toHaveLength(2);
-    for (const mesh of all) expect(mesh.castShadow).toBe(mesh.name !== 'sedan-interior');
+    // The cabin and the small high-mounted stop lamp cast no shadow.
+    for (const mesh of all)
+      expect(mesh.castShadow).toBe(
+        mesh.name !== 'sedan-interior' && mesh.name !== 'sedan-stoplight',
+      );
     // Only one of the door mirrors and the cabin is drawn at a time.
     expect(all.filter((m) => m.visible)).toHaveLength(
       all.length - 1 - (part(model, 'sedan-snow').visible ? 0 : 1),
@@ -293,6 +297,22 @@ describe('look and quality (#108)', () => {
     model.dispose();
   });
 
+  it('keeps the high-mounted stop lamp dark until the brake is pressed', () => {
+    const model = new SedanModel();
+    const glow = (): number =>
+      ((part(model, 'sedan-stoplight') as Mesh).material as MeshStandardMaterial).emissiveIntensity;
+    model.applyVehicleState(pose());
+    expect(glow()).toBe(0);
+    model.applyVehicleState({ ...pose(), input: { brake: 0.6 } });
+    expect(glow()).toBe(TAILLIGHT_GLOW.braking);
+    model.applyVehicleState({ ...pose(), input: { brake: 0 } });
+    expect(glow()).toBe(0);
+    // Unlit, its lens is dark, not the tail lamps' bright red.
+    const lens = ((part(model, 'sedan-stoplight') as Mesh).material as MeshStandardMaterial).color;
+    expect(lens.r + lens.g + lens.b).toBeLessThan(0.5);
+    model.dispose();
+  });
+
   it('keeps the body over its wheels, clear of the ground, at the size of a compact hatchback', () => {
     const model = new SedanModel();
     model.applyVehicleState(pose());
@@ -328,6 +348,12 @@ describe('the hatchback shape (#158)', () => {
     }
     expect(widest).toBeGreaterThan(tyreFace);
     model.dispose();
+  });
+
+  it('rakes its hatch glass like a sport wagon, not a van', () => {
+    const rakeDeg = (hatchGlassRake(dims) * 180) / Math.PI;
+    expect(rakeDeg).toBeGreaterThan(30);
+    expect(rakeDeg).toBeLessThan(50);
   });
 
   it('has two side windows, the rear one kicking up toward the back', () => {

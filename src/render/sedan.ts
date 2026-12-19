@@ -11,8 +11,8 @@
  * gravity. In the model's own axes, forward is -Z, left is -X and up is +Y.
  *
  * The quality preset sets the mesh detail, the material tier and whether snow lies on the car
- * (`applyQuality`); the tail lamps glow brighter while the driver input's brake is on. For the
- * driver camera (`setDriverView`) the door mirrors are hidden and the cabin (./sedanInterior.ts)
+ * (`applyQuality`); the tail lamps glow brighter, and the high-mounted stop lamp lights, while
+ * the driver input's brake is on. For the driver camera (`setDriverView`) the door mirrors are hidden and the cabin (./sedanInterior.ts)
  * frames the view. The model reads the vehicle state only, never writes it.
  */
 import {
@@ -302,12 +302,17 @@ export class SedanModel {
       m.castShadow = true;
       return m;
     };
+    // The high-mounted stop lamp is its own mesh, dark until the brake is on; it is too small to
+    // cast a shadow worth a shadow-pass draw call.
+    const stopLamp = mesh('sedan-stoplight', geometries.stoplight, 'stoplight');
+    stopLamp.castShadow = false;
     this.body.add(
       mesh('sedan-paint', geometries.paint, 'paint'),
       mesh('sedan-glass', geometries.glass, 'glass'),
       mesh('sedan-trim', geometries.trim, 'trim'),
       mesh('sedan-headlights', geometries.headlight, 'headlight'),
       mesh('sedan-taillights', geometries.taillight, 'taillight'),
+      stopLamp,
       mesh('sedan-snow', geometries.snow, 'snow'),
       mesh('sedan-mirrors', geometries.mirrors, 'paint'),
     );

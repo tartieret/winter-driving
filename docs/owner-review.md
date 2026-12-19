@@ -2975,26 +2975,31 @@ R40, R43 and R44
 ### R57. The car looks like a compact five-door hatchback, after the second-generation Toyota Matrix
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-18 · **Issue:** #158 ·
-**PR:** the hatchback PR
+**PR:** #159
 
 - **Decided:** (replaces the "Car" bullet of R53 and the car's look in R5; the driving model is
   unchanged)
   - **Shape:** the car is drawn as a compact five-door hatchback after the proportions of a
-    second-generation Toyota Matrix (2009 to 2014), as the owner asked (2026-12-18): a rounded nose and a short hood sloping up to a
-    raked windscreen, a high roof that falls gently to a near-vertical hatch with a small roof
-    spoiler, a belt line that rises toward the tail, a rear door window whose lower edge kicks up
-    at the back, a black B-pillar, a wide body-coloured rear pillar that wraps round the hatch
-    glass, short overhangs, wheel arches with a mild flare, swept-back wedge-shaped head lamps, a
-    thin upper grille and a wide black lower grille in a body-coloured bumper, fog lamp recesses,
-    tail lamps on the rear corners under the hatch glass, a high-mounted stop lamp under the
-    spoiler, door mirrors on the doors, body-coloured door handles and thin door gaps. Built in
-    code like the sedan before it (W19: no model file, nothing downloaded).
+    second-generation Toyota Matrix (2009 to 2014), as the owner asked (2026-12-18): a rounded nose
+    and a short hood sloping up to a raked windscreen, a high roof that falls gently to a raked
+    hatch glass (about 40 degrees from the vertical, like the real car's sport-wagon tail, not a
+    van's) over a gently curved hatch panel with a blank licence plate recess, a small roof spoiler,
+    a belt line that rises toward the tail, a rear door window whose lower edge kicks up at the
+    back, a black B-pillar, a wide body-coloured rear pillar that wraps round the hatch glass, short
+    overhangs, wheel arches with a mild flare, swept-back wedge-shaped head lamps in a black
+    outline, two low creases along the hood, a thin upper grille and a wide black lower grille in a
+    body-coloured bumper, fog lamp recesses, tail lamps on the rear corners under the hatch glass, a
+    high-mounted stop lamp under the spoiler (dark until the brake is pressed, like a real one),
+    door mirrors on the doors, body-coloured door handles and thin door gaps. Built in code like the
+    sedan before it (W19: no model file, nothing downloaded).
   - **No brand:** no logo, badge, model name, emblem or lettering anywhere, front or back; the
     shapes of the lamps and grilles are simplified, not copied (W11, licence rules).
   - **Size:** 4.41 m long, 1.765 m wide over the body (about 2.05 m with the mirrors), 1.55 m
     high. The published Matrix figures are 4.365 m long, 1.765 m wide, 1.55 m high, a 2.60 m
     wheelbase and 1.517 m tracks, 0.147 m ground clearance, tyres P205/55R16 to P215/45R18
-    (Toyota Canada, 2009 Matrix specifications, media.toyota.ca). The wheels stay where the
+    (Toyota Canada, 2009 Matrix specifications,
+    https://media.toyota.ca/en/specifications/2009/2009-matrix-specifications.html; some trims
+    are 4.395 m long or 1.56 m high). The wheels stay where the
     physics car has them (spec 4.4: 2.70 m wheelbase, 1.57 and 1.56 m tracks, 0.33 m tyre
     radius, drawn as 215/55 R17 on 17-inch five double-spoke alloys), so the overhangs are a
     little shorter than the real car's (0.91 m front, 0.80 m rear) to keep its overall length,
@@ -3010,14 +3015,15 @@ R40, R43 and R44
     just under it; the hood shows beyond it up to its front edge, about 11 degrees below. A-pillars,
     header, door trim and the interior mirror of R54 keep their places from the eye; nothing of
     the body's paint shows inside the cabin at up to a 90 degree field of view.
-  - **Cost:** about 15,800 triangles at high and medium (14,500 before) and 6,000 at low (5,400
-    before), in the same number of draw calls (no new mesh).
+  - **Cost:** about 17,000 triangles at high (with the roof snow), 16,000 at medium (14,500
+    before) and 6,400 at low (5,400 before). One more mesh and draw call: the high-mounted stop
+    lamp, apart so it can stay dark while the tail lamps glow (it casts no shadow).
 - **Not changed, for the lead:** the physics car's collision box (`SEDAN_BODY_BOX`,
-  `src/physics/vehicles/sedan.ts`) still has the sedan's outline: 4.70 m long with 1.05 m of
-  rear overhang, the roof at 1.42 m. The car drawn is 0.29 m shorter (0.25 m of it behind the
-  rear axle) and 0.13 m taller, so in a crash the car stops a little before its drawn tail
-  touches, and a low object could touch the drawn roof's edge without a contact. Updating the box
-  is a physics change, left for a separate decision. The wheelbase, tracks and tyre size are the
+  `src/physics/vehicles/sedan.ts`) still has the sedan's outline: 4.70 m long with 1.05 m of rear
+  overhang, the roof at 1.42 m. The car drawn is 0.29 m shorter (0.25 m of it behind the rear axle)
+  and 0.13 m taller, so in a crash the car stops a little before its drawn tail touches, and a low
+  object could touch the drawn roof's edge without a contact. Updating the box is a physics change
+  that needs the physics reviewer, left to issue #160. The wheelbase, tracks and tyre size are the
   physics car's, not the Matrix's (2.60 m, 1.517 m, about 0.31 m radius).
 - **Alternatives:** (1) keep the generic sedan (R53); (2) a Matrix model file (a download and a
   licence, and the real car's badges would have to be removed; W19); (3) the Matrix's own

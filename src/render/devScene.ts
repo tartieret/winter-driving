@@ -140,7 +140,12 @@ export function startDevScene(host: HTMLElement, search: string): void {
   view.append(label, readout);
   const showCamera = (): void => {
     host.dataset['camera'] = rig.mode;
-    label.textContent = `${CAMERA_LABELS[rig.mode]} camera, field of view ${rig.fov}°. C: change camera, [ and ]: field of view.`;
+    // The `orbit` view replaces the rig's camera: say so, so a screenshot is not read as the
+    // driver's (or chase) view.
+    label.textContent =
+      orbitDeg !== undefined
+        ? `Orbit view at ${orbitDeg}° around the car, field of view ${rig.fov}°. Set by the orbit URL parameter.`
+        : `${CAMERA_LABELS[rig.mode]} camera, field of view ${rig.fov}°. C: change camera, [ and ]: field of view.`;
   };
   showCamera();
 

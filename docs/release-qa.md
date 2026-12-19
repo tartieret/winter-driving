@@ -16,16 +16,20 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **The car looks like a compact hatchback after the second-generation Toyota Matrix (issue
-  #158, R57, the hatchback PR).** On a real GPU, at medium and high, in the free drive: look at
-  the car with the chase camera in the sun, and turn the camera round it in a replay (or open
-  `/?scene&scenario=highway&camera=chase&orbit=38`, then `orbit=90` and `orbit=145`). Check that
-  someone who knows the Matrix recognises the shape, that no logo or lettering shows anywhere,
-  that the glass reads as tinted glass with the sky in it, that the paint reads as a dark red,
-  and that the head and tail lamps sit where they should. Then from the driver's seat at 60 and
-  90 degrees of field of view: no red paint or gap shows between the dashboard and the windscreen
-  or below the side windows, the hood is visible beyond the dashboard, and the higher eye point
-  feels like sitting in a hatchback. At high, the snow at the base of the windscreen should look
+- **The car looks like a compact hatchback after the second-generation Toyota Matrix (issue #158,
+  R57, PR #159).** On a real GPU, at medium and high, in the free drive: look at the car with the
+  chase camera in the sun, and turn the camera round it in a replay (or open
+  `/?scene&scenario=highway&camera=chase&orbit=38`, then `orbit=90`, `orbit=120` and `orbit=145`).
+  Check that someone who knows the Matrix recognises the shape, from behind too (the hatch glass
+  should look raked, not like a van's), that no logo or lettering shows anywhere, that the glass
+  reads as tinted glass with the sky in it, that the paint reads as a dark red, and that the head
+  and tail lamps sit where they should; the high-mounted stop lamp under the spoiler is dark until
+  the brake is pressed and lights with the tail lamps. Then from the driver's seat at 60 and 90
+  degrees of field of view: no red paint or gap shows between the dashboard and the windscreen or
+  below the side windows, the hood is visible beyond the dashboard, and the higher eye point feels
+  like sitting in a hatchback. At 90 degrees only a thin band of hood shows beyond the dashboard: in
+  the understeer drills, check that this band is still enough to judge where the car points (if not,
+  the dashboard can drop a little, R57). At high, the snow at the base of the windscreen should look
   like a little snow on the cowl, not a white bar. At low, check the car still looks complete and
   the frame rate holds. Why: the tests check the size, the windows, the mirrors and the cabin's
   coverage with rays, not how the car looks or whether it is recognisable.
