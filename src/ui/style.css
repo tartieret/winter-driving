@@ -523,10 +523,12 @@ body.scene-mode #app {
   color: #fff;
 }
 
-/* Drill prompts on the road: the brief at the start, then each marker's cue (src/ui/drillPrompts.ts). */
+/* Drill prompts: the brief at the start, then each marker's cue (src/ui/drillPrompts.ts). At the
+   bottom, like subtitles, over the hood and dashboard, so the road ahead stays clear; above the
+   mouse steering mark (owner feedback, issue #163). */
 .drill-prompt {
   position: absolute;
-  top: 22%;
+  bottom: 5.5rem;
   left: 50%;
   transform: translateX(-50%);
   max-width: min(44rem, 80%);

@@ -495,6 +495,10 @@ test('a drill shows its brief at the start, then its cue at the marker line', as
   await expect(prompt).toBeVisible();
   await expect(prompt).toHaveAttribute('data-kind', 'brief');
   await expect(prompt).toContainText('An obstacle appears: stop.');
+  // The prompt sits in the bottom part of the screen, clear of the road ahead.
+  const promptBox = await prompt.boundingBox();
+  const viewport = page.viewportSize();
+  expect(promptBox && viewport && promptBox.y > viewport.height * 0.6).toBe(true);
   await expect(prompt).toHaveAttribute('data-kind', 'cue', { timeout: 15_000 });
   await expect(prompt).toHaveText('Press hard and hold. Do not pump.');
   // Over a menu the prompt hides.
