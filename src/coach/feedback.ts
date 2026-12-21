@@ -61,9 +61,11 @@ export interface FeedbackOptions {
 export const MIN_LOST_POINTS = 0.5;
 
 export interface DrillPrompt {
-  /** Shown before the drill starts. */
+  /** The technique the drill teaches, in the drill list (src/ui/menus.ts). */
   brief: string;
-  /** Short prompt shown while the drill runs (spec 8.1). */
+  /** What to do and when, in the instruction bar as the drill starts (issue #163). */
+  steps: string;
+  /** Short prompt shown at the drill's action point while it runs (spec 8.1). */
   cue: string;
 }
 
@@ -76,8 +78,8 @@ export function drillPrompt(
   titleKey: DrillTitleKey | null,
 ): DrillPrompt | null {
   if (kind !== 'drill' || titleKey === null) return null;
-  const { brief, cue } = STRINGS.coach.drills[titleKey];
-  return { brief, cue };
+  const { brief, steps, cue } = STRINGS.coach.drills[titleKey];
+  return { brief, steps, cue };
 }
 
 /**
@@ -92,7 +94,7 @@ export function markerPromptText(key: string): string | null {
     return null;
   }
   const prompt = STRINGS.coach.drills[drill as DrillTitleKey] as Readonly<Record<string, string>>;
-  if (field === 'brief' || !Object.hasOwn(prompt, field)) return null;
+  if (field === 'brief' || field === 'steps' || !Object.hasOwn(prompt, field)) return null;
   return prompt[field] ?? null;
 }
 

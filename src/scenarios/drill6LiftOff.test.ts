@@ -132,8 +132,8 @@ describe('drill 6, lift-off in a curve: the scenario', () => {
 
 describe('drill 6, lift-off in a curve: coaching', () => {
   it('shows the merged drill 6 prompt; the brake cue, then the drill cue', () => {
-    const { brief, cue } = STRINGS.coach.drills.liftOff;
-    expect(drillPrompt('drill', 'liftOff')).toEqual({ brief, cue });
+    const { brief, steps, cue } = STRINGS.coach.drills.liftOff;
+    expect(drillPrompt('drill', 'liftOff')).toEqual({ brief, steps, cue });
     expect(brief).toMatch(/stability control is off/i);
     expect(brief).toMatch(/do not brake/i);
     expect(markerPromptText(LIFT_OFF_PROMPTS.brake)).toBe(STRINGS.coach.drills.liftOff.brakeCue);

@@ -373,6 +373,89 @@ export const STRINGS = {
   },
 
   /**
+   * What each drill asks and how it is scored, in the drill list and in the instruction bar at the
+   * bottom of the view (src/ui/drillGuide.ts, src/ui/drillPrompts.ts; issue #163, owner-review
+   * R58). Plain drill instructions and score labels, not coaching: the technique each drill
+   * teaches comes from `coach.drills` below, where each line cites its source.
+   */
+  drillGuide: {
+    /** The drill's goal, one sentence, by drill (keys of `drills.planned`). */
+    goals: {
+      feelTheGrip: 'Feel how much further the car needs to stop on packed snow than on a dry road.',
+      absStop: 'Stop with ABS before the cones that close your lane, or steer around them.',
+      absOff: 'Stop without ABS, keeping the wheels turning so the car still steers.',
+      hillStart: 'Pull away up a snowy hill without spinning the wheels.',
+      understeer: 'Get round a curve that you reach a little too fast.',
+      liftOff: 'Catch the rear of the car when it slides in a curve.',
+      overcorrection: 'Change lanes at speed, catch the slide, and do not let it swing back.',
+    } as Readonly<Record<string, string>>,
+    /** Where the drill's speed limit applies (the score's prevention zone), by drill. */
+    zones: {
+      feelTheGrip: 'before the stop line',
+      absStop: 'before the painted line',
+      absOff: 'before the painted line',
+      hillStart: 'on the climb',
+      understeer: 'before the curve',
+      liftOff: 'before the brake cue',
+      overcorrection: 'before the cones',
+    } as Readonly<Record<string, string>>,
+    /** Which part of a drill of several parts is running: "Part 1 of 2: dry road". */
+    part: (n: number, total: number, name: string): string => `Part ${n} of ${total}: ${name}`,
+    /** A part's name in the instruction bar and the score line, by part id. */
+    partNames: {
+      dry: 'dry road',
+      snow: 'packed snow',
+    } as Readonly<Record<string, string>>,
+    /** The speed to keep up to the drill's action point. */
+    keepSpeed: (speed: string): string => `Hold about ${speed}, no faster.`,
+    /** An aid the drill switches off, said before the instructions. */
+    aidOff: {
+      abs: 'ABS is off in this drill.',
+      tcs: 'Traction control is off in this drill.',
+      esc: 'Stability control is off in this drill.',
+    },
+    /** The drill list: what opens a drill's steps, score line and technique. */
+    moreTitle: 'What to do, and how it is scored',
+    /** The drill list: heading of the drill's technique (the cited coaching brief). */
+    techniqueTitle: 'The technique, from the official guides:',
+    /** The last joins of a list: "a, b and c", "a, b or c". */
+    and: 'and',
+    or: 'or',
+    /** The drill list: what the score rewards, from the drill's scoring (src/ui/drillGuide.ts). */
+    score: {
+      title: 'Score out of 100.',
+      technique: (points: number, checks: string): string =>
+        `Correct technique ${points}: ${checks}.`,
+      /** A technique check that weighs more than the others. */
+      weighted: (check: string, weight: number): string =>
+        weight === 2 ? `${check} (counts twice)` : `${check} (counts ${weight} times)`,
+      prevention: (points: number, speed: string, zone: string): string =>
+        `Prevention (speed) ${points}: ${speed} or less ${zone}.`,
+      skidControl: (points: number): string =>
+        `Reaction time, smoothness and overcorrection ${points}: smooth steering and pedals, and any skid caught quickly without swinging the other way (with no skid, reaction time and overcorrection score in full).`,
+      outcome: (points: number): string => `Outcome ${points}: finish the drill.`,
+      /** The outcome with the drill's reference stopping distances, from where braking began. */
+      outcomeStop: (points: number, stops: string): string =>
+        `Outcome ${points}: finish the drill, and stop within ${stops}, measured from where you start braking.`,
+      /** One reference stopping distance: "12 m (dry road)", "33 m from 50 km/h". */
+      stopOnPart: (metres: number, part: string): string => `${Math.round(metres)} m (${part})`,
+      stopFrom: (metres: number, speed: string): string => `${Math.round(metres)} m from ${speed}`,
+      meanOfParts: 'Each part is scored, and the drill score is their mean.',
+      /** The failed-run cap (owner-review R51), with the ways the drill's run can fail. */
+      capped: (reasons: string, cap: number): string =>
+        `A failed run (${reasons}) scores ${Math.round(cap)} at most.`,
+      /** The ways a run fails, by end condition kind; `timeLimit` for the time limit. */
+      failReasons: {
+        collision: 'a hit',
+        leftRoad: 'off the road',
+        stopped: 'stopping before the end',
+        crossedLine: 'not stopped before the clear line',
+        timeLimit: 'out of time',
+      } as Readonly<Record<string, string>>,
+    },
+  },
+
+  /**
    * The post-run screen after a drill (src/ui/postRun.ts; issue #48, owner-review R46). Plain
    * statements of what happened, not coaching: the coaching lines it shows come from
    * `coach` below, where each cites its source.
@@ -651,8 +734,13 @@ export const STRINGS = {
         // icbcTuneUp p. 29: "In poor road or weather conditions, go to four." (seconds)
         brief:
           'Stop from the same speed on a dry road, then on packed snow, and compare where the car stops. On snow, allow extra space margins, including more following distance: four seconds in poor road or weather conditions.',
-        // icbcLtds8 p. 122: "Allow extra space margins (including more following distance)."
-        cue: 'Allow extra space.',
+        // What to do and when, in the instruction bar (issue #163). The car has ABS.
+        // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come
+        // to a complete stop." "At the stop line" is the drill's set-up (R58).
+        steps: 'At the stop line, press the brake hard and hold it down until the car stops.',
+        // The cue at the stop line (issue #163).
+        // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down".
+        cue: 'Brake now: press hard and hold.',
       },
       absStop: {
         // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come
@@ -662,8 +750,13 @@ export const STRINGS = {
         // some mechanical noise."
         brief:
           'An obstacle appears: stop. Press down hard on the brake pedal, and hold it down until you come to a complete stop. Do not pump the brakes. You will feel the pedal pulse and may hear a mechanical noise: that is ABS working. ABS lets you brake and steer at the same time, so look and steer in the direction you want to go.',
+        // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come
+        // to a complete stop." "Do not pump the brakes." "ABS which allows you to brake and steer
+        // at the same time". "At the painted line" is the drill's set-up (R58).
+        steps:
+          'At the painted line, press the brake hard and hold it down until you stop, and steer around the cones. Do not pump the brakes.',
         // icbcLtds8 p. 116: "Press down hard ... and hold it down". "Do not pump the brakes."
-        cue: 'Press hard and hold. Do not pump.',
+        cue: 'Brake now: press hard and hold. Do not pump.',
       },
       absOff: {
         // icbcLtds8 p. 116 (without ABS): "Press down hard on the brake pedal, but not hard enough
@@ -673,8 +766,15 @@ export const STRINGS = {
         // control".
         brief:
           'The same stop with ABS switched off. Press down hard on the brake pedal, but not hard enough to lock the wheels. Locked wheels do not steer: if the wheels lock, ease off the brakes and then re-apply them to maintain steering control.',
+        // icbcLtds8 p. 116 (without ABS): "Press down hard on the brake pedal, but not hard enough
+        // to lock the wheels."
+        // icbcLtds8 p. 123: "Ease off the brakes and then re-apply them to maintain steering
+        // control". "At the painted line" is the drill's set-up (R58).
+        steps:
+          'At the painted line, press the brake hard, but not hard enough to lock the wheels. If they lock, ease off the brakes and then re-apply them to keep steering.',
+        // The cue at the painted line (issue #163).
         // icbcLtds8 p. 116: "but not hard enough to lock the wheels."
-        cue: 'Firm, but not hard enough to lock the wheels.',
+        cue: 'Brake now: firm, but not hard enough to lock the wheels.',
       },
       hillStart: {
         // icbcLtds8 p. 122: "Sudden starts can send a vehicle into a skid or cause the wheels to
@@ -683,6 +783,10 @@ export const STRINGS = {
         // down to help it regain traction".
         brief:
           'Stop on the hill, then pull away. Accelerate gently: sudden starts can cause the wheels to spin. The TCS light shows when traction control slows a spinning wheel down to help it regain traction.',
+        // icbcLtds8 p. 122: "Accelerate gently." "Sudden starts can send a vehicle into a skid or
+        // cause the wheels to spin." "The line at the top" is the drill's set-up (R58).
+        steps:
+          'Accelerate gently and drive up past the line at the top. Sudden starts can cause the wheels to spin.',
         // icbcLtds8 p. 122: "Accelerate gently."
         cue: 'Accelerate gently.',
       },
@@ -693,6 +797,11 @@ export const STRINGS = {
         // Concept, drill table (drill 5): "do not add more steering" (our wording, R34).
         brief:
           'The curve comes up a little too fast for packed snow. If the front of the car slides wide, take your foot off the accelerator or the brake, and look and steer in the direction you would like to go. Do not add more steering. Next time, slow down before entering curves and corners.',
+        // mpiSkid: "Take your foot off the accelerator or the brake." "Look and steer in the
+        // direction you would like to go."
+        // Concept, drill table (drill 5): "do not add more steering" (our wording, R34).
+        steps:
+          'Follow the curve to the left. If the front slides wide, take your foot off the accelerator or the brake, look and steer where you would like to go, and do not add more steering.',
         // mpiSkid: "Take your foot off the accelerator or the brake." "Look and steer in the
         // direction you would like to go."
         cue: 'Ease off. Look and steer where you want to go.',
@@ -706,6 +815,11 @@ export const STRINGS = {
         // brake when the cue tells you to" is our wording (the drill's set-up, R43).
         brief:
           'Stability control is off in this drill. Keep your speed into the curve, and brake when the cue tells you to. Braking in a curve, or going around it too fast, can make the rear of the car skid. If the rear slides, ease off the accelerator, and look and steer smoothly in the direction you want to go. Do not brake: this will make the situation worse.',
+        // icbcLtds8 p. 117: "Ease off the accelerator, and look and steer smoothly in the
+        // direction you want to go." "Don't brake [dash] this will make the situation worse."
+        // "At the first cue, brake, for this drill only" is the drill's set-up (R43, R58).
+        steps:
+          'At the first cue, brake, for this drill only. When the rear slides, ease off, do not brake, and look and steer smoothly where you want to go.',
         // icbcLtds8 p. 117: "Ease off the accelerator" ... "Don't brake".
         cue: 'Ease off. Do not brake. Look and steer where you want to go.',
         // The drill's set-up, shown before `cue` and never with it (R34 review, R43): our
@@ -721,8 +835,15 @@ export const STRINGS = {
         // the front wheels "to prevent a skid in the opposite direction."
         brief:
           'Stability control is off in this drill, so no wheel is braked for you. When the rear slides, look and steer smoothly in the direction you want to go. As the car straightens out, straighten the front wheels to prevent a skid in the opposite direction. You may need to repeat this until you regain control.',
-        // mpiSkid: straighten the front wheels as the vehicle straightens out.
-        cue: 'Straighten the wheels as the car straightens.',
+        // icbcLtds8 p. 117: "look and steer smoothly in the direction you want to go."
+        // mpiSkid: straighten the front wheels "As the vehicle straightens out".
+        // "Change to the left lane before the cones" is the drill's set-up (R58).
+        steps:
+          'Change to the left lane before the cones. When the rear slides, look and steer smoothly where you want to go, and straighten the front wheels as the car straightens out.',
+        // The cue at the painted line, 35 m before the cones (issue #163).
+        // mpiSkid: straighten the front wheels as the vehicle straightens out. "Change lanes now"
+        // is the drill's set-up (R58).
+        cue: 'Change lanes now. As the car straightens, straighten the wheels.',
       },
     },
 

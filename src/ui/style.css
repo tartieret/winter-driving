@@ -212,7 +212,7 @@ body.scene-mode #app {
 
 .drill-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 1rem;
   padding: 0.5rem 0;
   border-bottom: 1px solid rgb(255 255 255 / 15%);
@@ -223,17 +223,56 @@ body.scene-mode #app {
   opacity: 0.8;
 }
 
-.drill-title {
+.drill-body {
   flex: 1;
+  min-width: 0;
 }
 
-.drill-item.coming-soon .drill-title {
-  opacity: 0.6;
+.drill-title {
+  font-weight: 600;
 }
 
-.drill-soon {
+/* What the drill asks and how it scores (src/ui/drillGuide.ts; issue #163). */
+.drill-info p {
+  margin: 0.2rem 0 0;
   font-size: 0.85rem;
-  opacity: 0.7;
+}
+
+.drill-info .drill-goal {
+  font-size: 0.9rem;
+  opacity: 0.9;
+}
+
+.drill-more summary {
+  margin-top: 0.2rem;
+  font-size: 0.85rem;
+  color: #9cc8ff;
+  cursor: pointer;
+}
+
+.drill-more .drill-steps {
+  font-weight: 600;
+}
+
+.drill-more .drill-score,
+.drill-more .drill-technique {
+  opacity: 0.85;
+}
+
+.drill-more .drill-technique-title {
+  margin-top: 0.4rem;
+  font-weight: 600;
+}
+
+/* The drill list grew with each drill's goal: Back stays in reach as a bar at the bottom of the
+   list (issue #163). */
+[data-menu='drills'] > .menu-back {
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  margin-top: 1rem;
+  background: rgb(26 38 52);
+  box-shadow: 0 0.5rem 0 0.5rem rgb(12 20 30);
 }
 
 /* The HUD while driving (src/ui/hud.ts, owner review R33). */
@@ -531,19 +570,46 @@ body.scene-mode #app {
   bottom: 5.5rem;
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(44rem, 80%);
+  width: max-content;
+  max-width: min(46rem, 86%);
   margin: 0;
-  padding: 0.6rem 1rem;
+  padding: 0.6rem 1.1rem;
   border-radius: 0.3rem;
-  background: rgb(0 0 0 / 65%);
+  background: rgb(0 0 0 / 68%);
   color: #fff;
+  font-size: 1.05rem;
+  line-height: 1.35;
   text-align: center;
   pointer-events: none;
 }
 
-.drill-prompt[data-kind='cue'] {
-  font-size: 1.5rem;
+.drill-prompt[hidden],
+.drill-prompt p[hidden] {
+  display: none;
+}
+
+.drill-prompt p {
+  margin: 0;
+}
+
+/* "Part 1 of 2: dry road". */
+.drill-prompt .drill-prompt-part {
+  margin-bottom: 0.2rem;
+  color: #f2b705;
+  font-size: 0.85rem;
   font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.drill-prompt .drill-prompt-goal {
+  margin-bottom: 0.25rem;
+  font-weight: 700;
+}
+
+/* At the action point: the cue, short and large. */
+.drill-prompt[data-kind='cue'] .drill-prompt-text {
+  font-size: 1.6rem;
+  font-weight: 700;
 }
 
 /* Disclaimer links, desktop-only notice and "clear my data" (issue #32). */

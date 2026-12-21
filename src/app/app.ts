@@ -53,6 +53,8 @@ import {
 import { buildEndOfSession, buildPostRun, postRunView } from '../ui/postRun';
 import { ReplayViewer, type ReplaySource } from '../ui/replayViewer';
 import { STRINGS } from '../ui/strings';
+import { drillInfo } from '../ui/drillGuide';
+import type { SpeedUnit } from '../ui/units';
 import { DRILLS, type DrillEntry, type DrillRegistry } from '../scenarios/drills';
 import type { DrillResult } from '../coach/drillResult';
 import { replaySource } from './replay';
@@ -115,6 +117,14 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     available: s.drill !== undefined,
   }));
   const drillScreen = buildDrills(drillRows);
+  // What each drill asks and how it scores, in the settings' speed unit (issue #163).
+  const showDrillInfo = (unit: SpeedUnit): void => {
+    for (const slot of drillSlots(drills)) {
+      const info = slot.drill ? drillInfo(slot.drill, unit) : null;
+      if (info !== null) drillScreen.setInfo(slot.id, info);
+    }
+  };
+  showDrillInfo(settings.speedUnit);
   const freeDrive = buildFreeDrive(
     FREE_DRIVE_CHOICES.map((c) => c.id),
     Object.fromEntries(FREE_DRIVE_CHOICES.map((c) => [c.id, c.label])) as Record<
@@ -219,6 +229,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     settings = next;
     session?.applySettings(settings);
     replayViewer.setSpeedUnit(settings.speedUnit);
+    showDrillInfo(settings.speedUnit);
     freeDrive.setKeys(settings.bindings, settings.mouseSteering);
     const saved = storage.saveSettings(settings);
     if (!saved.ok && saved.reason !== 'unavailable')

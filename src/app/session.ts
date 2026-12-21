@@ -128,6 +128,8 @@ import { RUN_EVENT } from '../scenarios/run';
 import { safeResetStart } from '../scenarios/safeReset';
 import type { Scenario, StartState } from '../scenarios/types';
 import { DrillPrompts } from '../ui/drillPrompts';
+import { drillBrief, type DrillBrief } from '../ui/drillGuide';
+import { DEFAULT_SPEED_UNIT, type SpeedUnit } from '../ui/units';
 import { Hud } from '../ui/hud';
 import { LowFrameRateMonitor } from '../ui/hudModel';
 import type { Settings } from '../ui/storage';
@@ -202,6 +204,8 @@ export class DriveSession {
   readonly hud = new Hud();
   /** The drill's brief and its markers' prompts over the view (src/ui/drillPrompts.ts). */
   private readonly prompts = new DrillPrompts();
+  /** The speed unit of the settings, for the instruction bar's speeds. */
+  private speedUnit: SpeedUnit = DEFAULT_SPEED_UNIT;
   /** The low-frame-rate warning (spec 10), fed only while a run goes on the road. */
   private readonly frameRate = new LowFrameRateMonitor();
   /**
@@ -434,6 +438,7 @@ export class DriveSession {
     for (const mode of CAMERA_MODES)
       this.rig.setFovFor(mode, settings.fieldOfViewDeg[mode] ?? DEFAULT_FOV_DEG[mode]);
     this.hud.setSpeedUnit(settings.speedUnit);
+    this.speedUnit = settings.speedUnit;
     this.feedback.applySettings(settings);
     this.resize();
   }
@@ -509,7 +514,7 @@ export class DriveSession {
       // Free drive never ends at the recording cap (R32).
       ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
     });
-    this.prompts.startRun(scenario, this.drill?.titleKey ?? null, true);
+    this.prompts.startRun(scenario, this.partBrief(0));
     // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header). The
     // clock starts once a new world's shaders are compiled (`goWarm`).
     this.goWarm('start');
@@ -521,10 +526,15 @@ export class DriveSession {
     this.cancelReset();
     this.cancelWarm();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
-    if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, true);
+    if (this.scenario) this.prompts.startRun(this.scenario, this.partBrief(0));
     this.goWarm('start');
     // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
     if (this.drill) this.startDrill();
+  }
+
+  /** The instruction bar's brief of the drill's part `index` (none in free drive). */
+  private partBrief(index: number): DrillBrief | null {
+    return this.drill ? drillBrief(this.drill, index, this.speedUnit) : null;
   }
 
   /** The drill starts over at its first part, on the run just started. */
@@ -904,8 +914,9 @@ export class DriveSession {
     // throttle held from the slide starts again from centre and released, so the reset run
     // begins like a fresh start.
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
-    // A later part of a drill, or a free-drive reset: the markers' prompts, not the brief again.
-    if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, false);
+    // A later part of a drill shows its own brief ("Part 2 of 2: ..."); a free-drive reset none.
+    if (this.scenario)
+      this.prompts.startRun(this.scenario, part === null ? null : this.partBrief(part));
     if (part !== null && this.drill) {
       this.drillPart = part;
       this.partOfRun.set(this.runId, part);

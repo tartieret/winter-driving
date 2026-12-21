@@ -3040,6 +3040,70 @@ R40, R43 and R44
   `src/render/materials/car.ts`, `src/render/cameras.ts` (`DRIVER_EYE_HEIGHT`).
 - **To reverse:** revert the PR (the sedan's profiles come back with it).
 
+### R58. Drill instructions: a bar at the bottom, what to do and when, a cue at every action point, and the score explained before the drill
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #163 ·
+**PR:** (this PR)
+
+- **Decided:** (answers the owner's feedback after trying the release: the drill text blocked part
+  of the view, and drill 1 did not say what to do, when to brake or how the score works; treated
+  as a bug in every drill)
+  - **Where:** the drill text is a bar at the bottom of the view, like subtitles, over the hood and
+    dashboard in the driver view and over the lower part of the car in the chase view; clear of
+    the road ahead and the HUD panels at the top, above the mouse steering mark.
+  - **What the bar shows as a drill part starts:** in a drill of several parts, which part it is
+    ("Part 1 of 2: dry road"); the drill's goal in one sentence (bold); then what to do and when:
+    the aid the drill switches off, if any ("Stability control is off in this drill."), the speed
+    to hold, read off the part's start speed in the unit of the settings ("Hold about 50 km/h, no
+    faster."), and the drill's steps ("At the stop line, press the brake hard and hold it down
+    until the car stops."). A later part shows its own brief again (before, it showed nothing).
+  - **At the action point:** a short cue in large type that says the action, under the part's
+    name: drill 1 "Brake now: press hard and hold." at both stop lines (drill 1 had no cue
+    before; its unused cue was "Allow extra space."); drill 2 "Brake now: press hard and hold. Do
+    not pump." (before: "Press hard and hold. Do not pump."); drill 3 "Brake now: firm, but not
+    hard enough to lock the wheels." at the painted line (drill 3 had no cue before); drill 7
+    "Change lanes now. As the car straightens, straighten the wheels." at the painted line
+    (before: only the second sentence). Drills 5 and 6 keep their cues. Drill 4 starts at rest,
+    so its action is at the start and its steps say it ("Accelerate gently and drive up past the
+    line at the top."); it has no cue line.
+  - **The drill list:** each drill shows its goal under its title, and "What to do, and how it is
+    scored" opens the steps, a score line and the drill's cited technique (the brief the bar
+    showed before, now too long for a subtitle). The score line is built from the drill's
+    scoring code (`src/ui/drillGuide.ts`): each component with its points, the technique checks
+    with the ones that count twice, the safe speed and where it applies, the reference stopping
+    distances, the mean of the parts, and the failed-run cap with the ways the drill's run can
+    fail. Drill 1: "Score out of 100. Correct technique 30: progressive braking. Prevention
+    (speed) 25: 50 km/h or less before the stop line. Reaction time, smoothness and overcorrection
+    40: ... Outcome 5: finish the drill, and stop within 12 m (dry road) and 33 m (packed snow),
+    measured from where you start braking. Each part is scored, and the drill score is their
+    mean. A failed run (off the road, a hit or out of time) scores 60 at most." The drill list's
+    Back button stays at the bottom of the screen while the list scrolls.
+  - **Wording:** the steps and the changed cues are coaching text, so each cites ICBC Learn to
+    Drive Smart (p. 116, 117, 122, 123) or Manitoba Public Insurance in `src/ui/strings.ts` and
+    `src/coach/sources.ts`, and passes the technique checks of `src/coach/sources.test.ts` (no
+    pumping with ABS, no braking in a rear skid, no added steering in understeer). Where a step is
+    the drill's set-up rather than the official technique ("at the stop line", "at the first
+    cue, brake, for this drill only", "change lanes now"), `sources.ts` says so (`ownWording`).
+    The goals, the part names, "Hold about ... no faster" and the score line are drill
+    instructions and labels, not coaching.
+- **Alternatives:** (1) keep the long cited brief in the bar, moved to the bottom (it covered
+  most of the lower view and took longer to read than drill 1's run-up, about 4 s); (2) a start
+  screen per drill that holds the car until the driver presses a key (a change to the run flow,
+  left as an open question); (3) the score line always visible in the drill list (seven drills
+  then fill more than a 1280x800 screen); (4) hand-written score lines (they would drift from the
+  scoring code).
+- **Why:** a first-time driver needs to know what the drill asks, when to act and what earns
+  points before the run, and a cue at the moment to act that says the action. The bar at the
+  bottom keeps the road ahead clear. Building the score line from the scoring code keeps it true
+  when a weight or a check changes.
+- **Open:** drill 1's run-up to the stop line is about 4 s, so the brief shows only that long
+  before the cue replaces it; drill 4's car rolls back down the hill until the driver accelerates.
+  A first-time driver may want a moment before the car moves (alternative 2).
+- **Where:** `src/ui/drillGuide.ts`, `src/ui/drillPrompts.ts`, `src/ui/menus.ts`,
+  `src/ui/strings.ts` (`drillGuide`, `coach.drills.*.steps` and cues), `src/coach/sources.ts`,
+  `src/scenarios/drill1FeelTheGrip.ts` and `src/scenarios/absOffDrill.ts` (cue markers),
+  `src/ui/style.css`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

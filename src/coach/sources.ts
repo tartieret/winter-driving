@@ -102,17 +102,42 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
     cites: [LTDS('p. 122'), { source: 'icbcTuneUp', where: 'p. 29' }],
     topics: [],
   },
-  'drills.feelTheGrip.cue': { cites: [LTDS('p. 122')], topics: [] },
+  'drills.feelTheGrip.steps': {
+    cites: [LTDS('p. 116')],
+    topics: ['abs'],
+    ownWording: '"At the stop line" (drill 1 set-up, R58)',
+  },
+  'drills.feelTheGrip.cue': { cites: [LTDS('p. 116')], topics: ['abs'] },
   'drills.absStop.brief': { cites: [LTDS('p. 116'), CSC], topics: ['abs'] },
+  'drills.absStop.steps': {
+    cites: [LTDS('p. 116')],
+    topics: ['abs'],
+    ownWording: '"At the painted line" (drill 2 set-up, R58)',
+  },
   'drills.absStop.cue': { cites: [LTDS('p. 116'), CSC], topics: ['abs'] },
   'drills.absOff.brief': { cites: [LTDS('p. 116'), LTDS('p. 123')], topics: ['absOff'] },
+  'drills.absOff.steps': {
+    cites: [LTDS('p. 116'), LTDS('p. 123')],
+    topics: ['absOff'],
+    ownWording: '"At the painted line" (drill 3 set-up, R58)',
+  },
   'drills.absOff.cue': { cites: [LTDS('p. 116')], topics: ['absOff'] },
   'drills.hillStart.brief': { cites: [LTDS('p. 122'), CSC], topics: [] },
+  'drills.hillStart.steps': {
+    cites: [LTDS('p. 122')],
+    topics: [],
+    ownWording: '"drive up past the line at the top" (drill 4 set-up, R58)',
+  },
   'drills.hillStart.cue': { cites: [LTDS('p. 122')], topics: [] },
   'drills.understeer.brief': {
     cites: [LTDS('p. 123'), MPI],
     topics: ['frontSkid'],
     ownWording: '"Do not add more steering" (concept, drill 5)',
+  },
+  'drills.understeer.steps': {
+    cites: [MPI],
+    topics: ['frontSkid'],
+    ownWording: '"Follow the curve to the left" (drill 5 set-up, R58); "do not add more steering"',
   },
   'drills.understeer.cue': { cites: [MPI], topics: ['frontSkid'] },
   'drills.liftOff.brief': {
@@ -120,6 +145,11 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
     topics: ['rearSkid'],
     ownWording:
       '"Keep your speed into the curve, and brake when the cue tells you to" (drill 6 set-up)',
+  },
+  'drills.liftOff.steps': {
+    cites: [LTDS('p. 117')],
+    topics: ['rearSkid'],
+    ownWording: '"At the first cue, brake, for this drill only" (drill 6 set-up, R43, R58)',
   },
   'drills.liftOff.cue': { cites: [LTDS('p. 117')], topics: ['rearSkid'] },
   // The drill's set-up before the skid, not technique: shown before the cue, never with it.
@@ -132,7 +162,16 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
     cites: [{ source: 'tcEsc' }, LTDS('p. 117'), MPI],
     topics: ['rearSkid'],
   },
-  'drills.overcorrection.cue': { cites: [MPI], topics: ['rearSkid'] },
+  'drills.overcorrection.steps': {
+    cites: [LTDS('p. 117'), MPI],
+    topics: ['rearSkid'],
+    ownWording: '"Change to the left lane before the cones" (drill 7 set-up, R58)',
+  },
+  'drills.overcorrection.cue': {
+    cites: [MPI],
+    topics: ['rearSkid'],
+    ownWording: '"Change lanes now" (drill 7 set-up, R58)',
+  },
 
   'events.frontSkid': {
     cites: [LTDS('p. 118'), LTDS('p. 123')],

@@ -29,7 +29,8 @@ import type { Scenario } from './types';
 export const ABS_OFF_DRILL_ID = 'drill-3-abs-off';
 
 /** Id of the braking line, where the drill asks the driver to brake (training area marker). */
-const BRAKE_MARKER = 'lane-brake';
+export const ABS_OFF_BRAKE_MARKER = 'lane-brake';
+const BRAKE_MARKER = ABS_OFF_BRAKE_MARKER;
 
 /**
  * Safe speed of the approach, m/s (owner-review R40): the start speed, 50 km/h, with 5 km/h of
@@ -86,10 +87,15 @@ export function absOffDrillScenario(): Scenario {
   const scenario = trainingAreaScenario(start);
   const brakeLine = scenario.markers.find((m) => m.id === BRAKE_MARKER);
   if (brakeLine === undefined) throw new Error(`training area has no marker "${BRAKE_MARKER}"`);
+  // The drill's cue (STRINGS.coach.drills.absOff.cue, "Brake now") at the braking line (#163).
+  const markers = scenario.markers.map((m) =>
+    m.id === BRAKE_MARKER ? { ...m, prompt: 'absOff' } : m,
+  );
   return {
     ...scenario,
     id: ABS_OFF_DRILL_ID,
     kind: 'drill',
+    markers,
     run: {
       timeLimit: ABS_OFF_TIME_LIMIT,
       // In this order (R29: the first condition met wins a tie): a cone hit or a wheel on the
