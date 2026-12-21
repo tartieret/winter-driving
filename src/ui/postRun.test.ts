@@ -6,6 +6,7 @@ import type { ScoreBreakdown } from '../coach/score';
 import { kmhToMetresPerSecond } from '../physics/units';
 import type { RunResult } from '../scenarios/run';
 import {
+  comparisonView,
   describeInputs,
   eventText,
   MAX_EVENTS_PER_PART,
@@ -75,6 +76,49 @@ const frontSkid: CoachEvent = {
   type: 'front',
   direction: 1,
 };
+
+describe('comparisonView (issue #167)', () => {
+  const result = (dry: number, snow: number, refs = true): DrillResult => ({
+    drillId: 'drill-1',
+    parts: [
+      part('dry', breakdown({ stoppingDistance: dry, stoppingReference: refs ? 12 : null })),
+      part('snow', breakdown({ stoppingDistance: snow, stoppingReference: refs ? 33 : null })),
+    ],
+    finished: true,
+    outcome: 'completed',
+    total: 90,
+    failedTotalCap: null,
+  });
+
+  it('draws the bars to a scale from 0 that holds the longest stop and the references', () => {
+    const view = comparisonView(result(12, 29));
+    expect(view?.rows.map((r) => [r.value, r.share, r.referenceShare])).toEqual([
+      ['12 m', 12 / 35, 12 / 35],
+      ['29 m', 29 / 35, 33 / 35],
+    ]);
+    expect(view?.summary).toBe(
+      'On packed snow the car needed 2.4 times the distance it needed on the dry road.',
+    );
+    expect(view?.referenceNote).toContain('dry road 12 m, packed snow 33 m');
+    // A snow stop past every reference sets the scale; the bar ends at the scale's end or before.
+    const long = comparisonView(result(12, 41));
+    expect(long?.rows[1]?.share).toBeCloseTo(41 / 45, 10);
+    for (const r of long?.rows ?? []) expect(r.share).toBeLessThanOrEqual(1);
+  });
+
+  it('says when the stops are about the same, or when the snow stop was shorter', () => {
+    expect(comparisonView(result(20, 20.5))?.summary).toBe(
+      'On packed snow the car needed about the same distance as on the dry road.',
+    );
+    expect(comparisonView(result(20, 16))?.summary).toContain('0.8 times');
+  });
+
+  it('leaves out the references when the drill gives none', () => {
+    const view = comparisonView(result(12, 29, false));
+    expect(view?.referenceNote).toBeNull();
+    expect(view?.rows.map((r) => r.referenceShare)).toEqual([null, null]);
+  });
+});
 
 describe('describeInputs', () => {
   it('names each input change by its direction', () => {
@@ -266,6 +310,8 @@ describe('postRunView', () => {
     });
     expect(view.breakdown.rows).toHaveLength(7);
     expect(view.stops).toBeNull();
+    // One part: nothing to compare.
+    expect(view.comparison).toBeNull();
     expect(view.events).toHaveLength(1);
     expect(view.events[0]?.heading).toBeNull();
     expect(view.events[0]?.events[0]?.text).toBe(S.events.frontSkid);
@@ -311,6 +357,31 @@ describe('postRunView', () => {
       cells: ['80.0 / 100', '60.0 / 100'],
     });
     expect(view.scoreNotes).toEqual([S.meanOfParts]);
+    // The two stops compared as bars to one scale (issue #167): 41.2 m is the longest, so 45 m.
+    expect(view.comparison).toEqual({
+      title: S.compare.title,
+      rows: [
+        {
+          partId: 'dry',
+          label: 'Dry road',
+          value: '15 m',
+          share: 14.6 / 45,
+          referenceShare: 15 / 45,
+          ariaLabel: 'Dry road: 15 m',
+        },
+        {
+          partId: 'snow',
+          label: 'Packed snow',
+          value: '41 m',
+          share: 41.2 / 45,
+          referenceShare: 40 / 45,
+          ariaLabel: 'Packed snow: 41 m',
+        },
+      ],
+      summary: 'On packed snow the car needed 2.8 times the distance it needed on the dry road.',
+      referenceNote:
+        'The white tick on each bar is the distance this drill allows, from published brake tests: dry road 15 m, packed snow 40 m.',
+    });
     expect(view.events.map((g) => g.heading)).toEqual([
       S.eventsPart('dry'),
       S.eventsPart('packed snow'),

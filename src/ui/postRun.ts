@@ -18,7 +18,7 @@
  * failure, R32): the app shows it only for drills.
  */
 
-import type { DrillResult } from '../coach/drillResult';
+import { stopComparison, type DrillResult } from '../coach/drillResult';
 import type { CoachEvent, InputChange, ReactionEvent } from '../coach/events';
 import type { FeedbackLine, FeedbackTone } from '../coach/feedback';
 import { endOfSessionMessage } from '../coach/feedback';
@@ -67,6 +67,32 @@ export interface ViewCoachingLine extends FeedbackLine {
   parts: string[];
 }
 
+/** One bar of the stops compared (issue #167). */
+export interface ViewComparisonRow {
+  partId: string;
+  label: string;
+  /** The stopping distance, as text ("12 m"). */
+  value: string;
+  /** The bar's length, as a share of the scale (0 to 1). */
+  share: number;
+  /** Where the tick of the distance the drill allows falls, as a share of the scale, or null. */
+  referenceShare: number | null;
+  /** The bar's accessible label. */
+  ariaLabel: string;
+}
+
+/**
+ * The stops of a drill of several parts compared (issue #167): one bar per part, drawn to one
+ * scale from 0, the ratio of the last stop to the first, and what the ticks are.
+ */
+export interface ViewComparison {
+  title: string;
+  rows: ViewComparisonRow[];
+  summary: string;
+  /** The distances the drill allows, or null when no part has one. */
+  referenceNote: string | null;
+}
+
 /** What the post-run screen shows, as text. */
 export interface PostRunView {
   title: string;
@@ -77,6 +103,8 @@ export interface PostRunView {
   /** Notes under the score: how a drill of parts is scored, a cap that applied. */
   scoreNotes: string[];
   breakdown: ViewTable;
+  /** The stops of a drill of several parts compared as bars, or null (`stopComparison`). */
+  comparison: ViewComparison | null;
   /** The stops side by side, or null when no part had a stop. */
   stops: ViewTable | null;
   events: ViewEventGroup[];
@@ -285,6 +313,56 @@ function stopsTable(input: PostRunInput): ViewTable | null {
   return { head, rows };
 }
 
+/** A part's name in a sentence ("dry road", "packed snow"). */
+function partPhrase(id: string): string {
+  return STRINGS.drillGuide.partNames[id] ?? partName(id);
+}
+
+/** Scale of the compared stops' bars, m: the longest distance or reference, up to 5 m. */
+export const COMPARISON_SCALE_STEP = 5;
+
+/**
+ * The stops of a finished drill of several parts as bars to one scale, with the ratio of the last
+ * to the first and the distances the drill allows (issue #167), or null (`stopComparison`).
+ */
+export function comparisonView(result: DrillResult): ViewComparison | null {
+  const comparison = stopComparison(result);
+  if (comparison === null) return null;
+  const { stops } = comparison;
+  const longest = Math.max(...stops.map((s) => Math.max(s.metres, s.reference ?? 0)));
+  const scale = Math.ceil(longest / COMPARISON_SCALE_STEP) * COMPARISON_SCALE_STEP;
+  const C = S.compare;
+  const rows = stops.map((s) => {
+    const label = C.label[s.partId] ?? partName(s.partId);
+    return {
+      partId: s.partId,
+      label,
+      value: S.metres(s.metres),
+      share: s.metres / scale,
+      referenceShare: s.reference === null ? null : s.reference / scale,
+      ariaLabel: C.bar(label, s.metres),
+    };
+  });
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  const references = stops.filter((s) => s.reference !== null);
+  return {
+    title: C.title,
+    rows,
+    summary: C.ratio(
+      partPhrase(last?.partId ?? ''),
+      partPhrase(first?.partId ?? ''),
+      comparison.ratio,
+    ),
+    referenceNote:
+      references.length === 0
+        ? null
+        : C.references(
+            references.map((s) => ({ name: partPhrase(s.partId), metres: s.reference as number })),
+          ),
+  };
+}
+
 /** The post-run screen of a finished drill, as text (see the module doc). */
 export function postRunView(input: PostRunInput): PostRunView {
   const { result, partIds } = input;
@@ -322,6 +400,7 @@ export function postRunView(input: PostRunInput): PostRunView {
     score: S.score(result.total),
     scoreNotes,
     breakdown: breakdownTable(input),
+    comparison: comparisonView(result),
     stops: stopsTable(input),
     events,
     coaching: mergeFeedback(
@@ -389,6 +468,41 @@ function renderTable(table: ViewTable, className: string): HTMLTableElement {
   return t;
 }
 
+/** Draws the stops compared as bars into `root`, or hides it when there is nothing to compare. */
+function renderComparison(root: HTMLElement, view: ViewComparison | null): void {
+  root.hidden = view === null;
+  if (view === null) {
+    root.replaceChildren();
+    return;
+  }
+  const rows = el('div', 'post-run-compare-rows');
+  for (const row of view.rows) {
+    const label = el('span', 'post-run-compare-label', row.label);
+    const track = el('span', 'post-run-compare-track');
+    track.setAttribute('role', 'img');
+    track.setAttribute('aria-label', row.ariaLabel);
+    const bar = el('span', `post-run-compare-bar part-${row.partId}`);
+    bar.style.width = `${(row.share * 100).toFixed(1)}%`;
+    track.append(bar);
+    if (row.referenceShare !== null) {
+      const tick = el('span', 'post-run-compare-tick');
+      tick.style.left = `${(row.referenceShare * 100).toFixed(1)}%`;
+      track.append(tick);
+    }
+    const value = el('span', 'post-run-compare-value', row.value);
+    value.dataset['part'] = row.partId;
+    rows.append(label, track, value);
+  }
+  const children: HTMLElement[] = [
+    el('h3', undefined, view.title),
+    rows,
+    el('p', 'post-run-compare-summary', view.summary),
+  ];
+  if (view.referenceNote !== null)
+    children.push(el('p', 'menu-notes post-run-compare-note', view.referenceNote));
+  root.replaceChildren(...children);
+}
+
 /** Builds the post-run screen (hidden; the app shell shows it). */
 export function buildPostRun(): PostRunScreen {
   const heading = el('h2');
@@ -398,6 +512,8 @@ export function buildPostRun(): PostRunScreen {
   const score = el('p', 'post-run-score');
   score.dataset['testid'] = 'post-run-score';
   const scoreNotes = el('div', 'menu-notes');
+  const comparison = el('section', 'post-run-compare');
+  comparison.dataset['testid'] = 'post-run-compare';
   const nav = el('nav', 'menu-nav post-run-nav');
   const retry = button(S.retry, 'menu-button');
   const next = button(S.next, 'menu-button');
@@ -408,7 +524,7 @@ export function buildPostRun(): PostRunScreen {
   nav.append(retry, next, replay, drillList, replayNote);
   const keys = el('p', 'menu-notes post-run-keys');
   const body = el('div', 'post-run-body');
-  root.append(outcome, score, scoreNotes, nav, keys, body);
+  root.append(outcome, score, scoreNotes, comparison, nav, keys, body);
 
   const actions: Record<PostRunAction, HTMLButtonElement> = { retry, next, drillList };
   let primary: PostRunAction = 'retry';
@@ -448,6 +564,7 @@ export function buildPostRun(): PostRunScreen {
     );
     score.textContent = view.score;
     scoreNotes.replaceChildren(...view.scoreNotes.map((n) => el('p', undefined, n)));
+    renderComparison(comparison, view.comparison);
 
     const coaching = el('section', 'post-run-section post-run-coaching');
     coaching.append(el('h3', undefined, S.coachingTitle));

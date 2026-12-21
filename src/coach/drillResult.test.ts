@@ -7,6 +7,7 @@ import {
   nextDrillPart,
   reportDrillPart,
   stoppingDistancesLine,
+  stopComparison,
   type DrillPartResult,
 } from './drillResult';
 import type { ReplayRecord } from './replay';
@@ -128,5 +129,34 @@ describe('drill result (owner-review R38)', () => {
       part('snow', 'failed', 30, null),
     ]);
     expect(stoppingDistancesLine(noStop)).toBeNull();
+  });
+
+  it('compares the stops of a finished drill: distances, references and the ratio (issue #167)', () => {
+    const withReference = (p: DrillPartResult, reference: number): DrillPartResult => ({
+      ...p,
+      report: { ...p.report, score: { ...p.report.score, stoppingReference: reference } },
+    });
+    const both = drillResult(twoParts, [
+      withReference(part('dry', 'completed', 99, 12), 12),
+      withReference(part('snow', 'completed', 100, 28.8), 33),
+    ]);
+    const comparison = stopComparison(both);
+    expect(comparison?.stops).toEqual([
+      { partId: 'dry', metres: 12, reference: 12 },
+      { partId: 'snow', metres: 28.8, reference: 33 },
+    ]);
+    expect(comparison?.ratio).toBeCloseTo(2.4, 10);
+    // No reference given: null, not undefined.
+    const bare = stopComparison(
+      drillResult(twoParts, [part('dry', 'completed', 99, 10), part('snow', 'completed', 90, 25)]),
+    );
+    expect(bare?.stops.map((s) => s.reference)).toEqual([null, null]);
+    // Nothing to compare: the drill not finished, or a part without a stop.
+    expect(stopComparison(drillResult(twoParts, [part('dry', 'failed', 40, 20)]))).toBeNull();
+    expect(
+      stopComparison(
+        drillResult(twoParts, [part('dry', 'completed', 99, 12), part('snow', 'failed', 30, null)]),
+      ),
+    ).toBeNull();
   });
 });

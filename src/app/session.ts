@@ -46,6 +46,13 @@
  * `onDrillResult`) comes once the drill is over, for the post-run screen (#48). When a drill of several stops ends, the end notice shows their distances side by side
  * (drill 1: dry and packed snow). A restart starts the drill again from its first part.
  *
+ * Stop marks (issue #167): a drill whose parts brake at stop lines of their own (drill 1) shows,
+ * from its second part on, where each earlier part's car stopped, as an amber line and a sign
+ * across the current part's lane, at the same distance past its line ("Your dry stop", "9 m past
+ * the line"; src/render/stopMarks.ts). The replay shows each part's stop on the other parts'
+ * lanes. The view's `data-stop-marks` lists the parts whose stops show. Render only: the marks
+ * are not in the physics world, and nothing reads them back (Product Rule 1).
+ *
  * Replay (issue #49, spec 8.3, W6): the session keeps each drill part's decoded replay record
  * (`drillReplays`). `startReplay(driver)` hands the view to a replay driver (the replay viewer,
  * src/ui/replayViewer.ts), whose frames it draws instead of the live snapshots until `stopReplay`:
@@ -86,6 +93,13 @@ import {
   type DrillResult,
 } from '../coach/drillResult';
 import { drillRunReport, type DrillRunReport } from '../coach/drillReport';
+import {
+  partStop,
+  replayStopMarks,
+  stopMarksOnLane,
+  type PartStop,
+  type StopMark,
+} from '../coach/stopMarks';
 import { decodeReplay, type ReplayRecord } from '../coach/replay';
 import { outcomeForEnd, type ScoreOptions } from '../coach/score';
 import { CarFeedback } from '../feedback/feedback';
@@ -132,6 +146,7 @@ import {
   type WinterScene,
 } from '../render/scene';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from '../render/sedan';
+import { CAR_NOSE_AHEAD, StopMarks, type StopMarkView } from '../render/stopMarks';
 import type { DrillEntry, DrillPart } from '../scenarios/drills';
 import { buildRoadGeometry, type RoadGeometry } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
@@ -287,6 +302,12 @@ export class DriveSession {
   private result: DrillResult | null = null;
   /** The decoded replay record of each part of the drill scored so far, in order. */
   private replays: DrillPartReplay[] = [];
+  /** The stop marks drawn on the road (module doc, "Stop marks"). */
+  private readonly stopMarks = new StopMarks();
+  /** Where each part of the drill run so far stopped, against its own stop line. */
+  private partStops: PartStop[] = [];
+  /** The stop marks of the live run (none in free drive and in a drill's first part). */
+  private liveMarks: StopMarkView[] = [];
   /** The replay shown instead of the live run, or null. */
   private replayDriver: ReplayDriver | null = null;
   /** The live camera, restored when a replay ends. */
@@ -359,7 +380,12 @@ export class DriveSession {
     this.frameRenderer = new FrameRenderer(this.renderer, this.winter);
     const dims = GENERIC_SEDAN_DIMENSIONS;
     this.car = new SedanModel(dims);
-    this.winter.scene.add(this.car.root, this.car.contactShadow, this.car.effects.group);
+    this.winter.scene.add(
+      this.car.root,
+      this.car.contactShadow,
+      this.car.effects.group,
+      this.stopMarks.group,
+    );
     this.rig = new CameraRig(this.winter.camera, dims, START_CAMERA);
 
     // Input: the merged keyboard, gamepad and mouse layer, with the driver's bindings. The aids
@@ -490,6 +516,7 @@ export class DriveSession {
   startReplay(driver: ReplayDriver): void {
     if (this.replayDriver === null) this.liveCamera = this.rig.mode;
     this.replayDriver = driver;
+    this.showStopMarks(this.replayMarks());
     this.replayFramer.reset();
     this.rig.snap();
   }
@@ -498,6 +525,7 @@ export class DriveSession {
   stopReplay(): void {
     if (this.replayDriver === null) return;
     this.replayDriver = null;
+    this.showStopMarks(this.liveMarks);
     this.rig.setMode(this.liveCamera);
     this.rig.snap();
     this.world?.objects.restore();
@@ -517,6 +545,7 @@ export class DriveSession {
     this.showWorld(scenario);
     this.scenario = scenario;
     this.scoreOptions = scoreOptions;
+    this.clearStopMarks();
     const freeDrive = scenario.kind === 'freeDrive';
     this.geometries =
       freeDrive && scenario.run.endConditions.length > 0
@@ -549,6 +578,7 @@ export class DriveSession {
     this.cancelWarm();
     this.endHold();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
+    this.clearStopMarks();
     if (this.scenario) this.prompts.startRun(this.scenario, this.partBrief(0));
     // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
     if (this.drill) {
@@ -916,6 +946,14 @@ export class DriveSession {
     this.running = false;
     this.sampler.stop();
     this.syncFeedback();
+    // Where this part's car stopped (the run's last snapshot is its end state), for the marks of
+    // the parts that follow.
+    const end = this.buffer.newest;
+    const stop =
+      end === undefined
+        ? null
+        : partStop(drill, this.drillPart, this.world?.geometries ?? [], end, CAR_NOSE_AHEAD);
+    if (stop !== null) this.partStops.push(stop);
     this.pendingReset = { ...next.start, aids: { ...next.start.aids } };
     this.pendingPart = this.drillPart + 1;
     this.notice.textContent = STRINGS.drillRun.nextPart[next.id] ?? STRINGS.drillRun.nextPartOther;
@@ -1002,6 +1040,9 @@ export class DriveSession {
       this.prompts.startRun(this.scenario, part === null ? null : this.partBrief(part));
     if (part !== null && this.drill) {
       this.drillPart = part;
+      // The earlier parts' stops across this part's lane (module doc, "Stop marks").
+      this.liveMarks = this.markViews(stopMarksOnLane(this.drill, part, this.partStops));
+      this.showStopMarks(this.liveMarks);
       this.partOfRun.set(this.runId, part);
       this.events.onDrillPart?.((this.drill.parts[part] as DrillPart).id);
       // A drill's next part waits for the start key, as its first part did (the ready hold).
@@ -1012,6 +1053,46 @@ export class DriveSession {
       this.awaitingStart = true;
     }
     this.notice.hidden = true;
+  }
+
+  /** No stop marks, and no stops remembered (a new scenario, a restart). */
+  private clearStopMarks(): void {
+    this.partStops = [];
+    this.liveMarks = [];
+    this.showStopMarks([]);
+  }
+
+  /** Draws `marks` on the road, and lists their parts on the view (`data-stop-marks`). */
+  private showStopMarks(marks: readonly StopMarkView[]): void {
+    this.stopMarks.set(marks, this.world?.geometries ?? []);
+    const parts = this.stopMarks.partIds;
+    if (parts.length > 0) this.view.dataset['stopMarks'] = parts.join(' ');
+    else delete this.view.dataset['stopMarks'];
+  }
+
+  /** The marks with their signs' texts. */
+  private markViews(marks: readonly StopMark[]): StopMarkView[] {
+    const S = STRINGS.drillRun;
+    return marks.map((m) => ({
+      ...m,
+      label: S.stopMark.label(S.partName[m.partId] ?? m.partId),
+      detail: S.stopMark.detail(m.pastLine),
+    }));
+  }
+
+  /** The marks of the replay: each part's stop, from its record's last state, on the other lanes. */
+  private replayMarks(): StopMarkView[] {
+    const drill = this.drill;
+    if (drill === null) return [];
+    const stops: PartStop[] = [];
+    for (const replay of this.replays) {
+      const index = drill.parts.findIndex((p) => p.id === replay.partId);
+      const end = replay.record.snapshots[replay.record.snapshots.length - 1];
+      if (index < 0 || end === undefined) continue;
+      const stop = partStop(drill, index, this.world?.geometries ?? [], end, CAR_NOSE_AHEAD);
+      if (stop !== null) stops.push(stop);
+    }
+    return this.markViews(replayStopMarks(drill, stops));
   }
 
   private cancelReset(): void {

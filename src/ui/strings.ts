@@ -381,6 +381,19 @@ export const STRINGS = {
      */
     stoppingDistances: (stops: readonly { name: string; metres: number }[]): string =>
       `Stopping distance: ${stops.map((s) => `${s.name} ${Math.round(s.metres)} m`).join(', ')}.`,
+    /**
+     * The sign of a stop mark (issue #167; src/render/stopMarks.ts): where an earlier part's car
+     * stopped, drawn across a later part's lane ("Your dry stop", "9 m past the line"). The
+     * distance is the car's nose from the lane's stop line, not the stopping distance.
+     */
+    stopMark: {
+      label: (partName: string): string => `Your ${partName} stop`,
+      detail: (pastLine: number): string => {
+        const metres = Math.round(Math.abs(pastLine));
+        if (metres === 0) return 'At the line';
+        return pastLine > 0 ? `${metres} m past the line` : `${metres} m before the line`;
+      },
+    },
   },
 
   /**
@@ -550,6 +563,35 @@ export const STRINGS = {
     /** The total of a failed run is capped, in every drill (owner-review R51). */
     capped: (cap: number, uncapped: number): string =>
       `A failed run scores at most ${Math.round(cap)}: this run would have scored ${Math.round(uncapped)}.`,
+    /**
+     * The stops of a drill of several parts compared at the top of the screen, as bars drawn to
+     * scale (issue #167; drill 1: dry road, then packed snow). The distances are the stopping
+     * distances, from where braking began to the stop; the tick on each bar is the distance the
+     * drill allows (the validation references, spec 11: V1 scaled to 50 km/h, V2).
+     */
+    compare: {
+      title: 'Stopping distance, from where you started braking',
+      label: {
+        dry: 'Dry road',
+        snow: 'Packed snow',
+      } as Readonly<Record<string, string>>,
+      /** The last stop against the first, in times the distance (one decimal). */
+      ratio: (last: string, first: string, ratio: number): string => {
+        const times = ratio.toFixed(1);
+        if (times === '1.0')
+          return `On ${last} the car needed about the same distance as on the ${first}.`;
+        return ratio > 1
+          ? `On ${last} the car needed ${times} times the distance it needed on the ${first}.`
+          : `On ${last} the car needed ${times} times the distance it needed on the ${first}: less, this time.`;
+      },
+      /** What the tick on each bar is, with the distances. */
+      references: (refs: readonly { name: string; metres: number }[]): string =>
+        `The white tick on each bar is the distance this drill allows, from published brake tests: ${refs
+          .map((r) => `${r.name} ${Math.round(r.metres)} m`)
+          .join(', ')}.`,
+      /** The accessible label of a bar. */
+      bar: (name: string, metres: number): string => `${name}: ${Math.round(metres)} m`,
+    },
     /** The stops of the drill, side by side. */
     stopsTitle: 'Stops',
     speedAtBraking: 'Speed at braking',
