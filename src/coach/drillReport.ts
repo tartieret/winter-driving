@@ -68,6 +68,13 @@ export function drillRunReport(
   if (score === null) return { ok: false, message: `"${drill.scenario.id}" is not a drill` };
   return {
     ok: true,
-    report: { result: built.result, events, score, feedback: feedbackLines(events, score) },
+    report: {
+      result: built.result,
+      events,
+      score,
+      feedback: feedbackLines(events, score, {
+        abs: drill.scenario.start.aids.abs,
+      }),
+    },
   };
 }

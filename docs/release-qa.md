@@ -16,6 +16,19 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Drill instructions at the bottom, what to do and when, and the score explained (issue #163,
+  R58, PR #164).** With someone who has never used the simulator, on a laptop at 1280x800 and on a
+  1920x1080 screen: open the drill list and ask them, without help, what drill 1 asks, when to
+  brake and what earns points (open "What to do, and how it is scored"). Then run drills 1, 2, 3,
+  6 and 7 in the driver view and in the chase view. Check that the bar at the bottom never hides
+  the road ahead, the stop line or the cones, and does not cover the HUD or the mouse steering
+  mark (Settings, Controls, Steer with the mouse); that the brief can be read before the cue
+  replaces it (drill 1 gives about 4 s); that each cue appears at the line where the action is
+  due and says the action plainly; and that drill 1 says "Part 2 of 2: packed snow" on the second
+  stop. Ask them afterwards whether they knew what to do and when, and whether the score
+  breakdown matched what the list told them. Why: the tests check the text, the cue markers and
+  the bar's position, not whether a first-time driver understands them in time.
+
 - **The car looks like a compact hatchback after the second-generation Toyota Matrix (issue #158,
   R57, PR #159).** On a real GPU, at medium and high, in the free drive: look at the car with the
   chase camera in the sun, and turn the camera round it in a replay (or open

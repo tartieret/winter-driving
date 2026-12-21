@@ -255,35 +255,49 @@ test('pause: restart is instant, resume and back to the menu work', async ({ pag
   expect(errors).toEqual([]);
 });
 
-test('the drill list shows drills 1 to 7, those not landed yet coming soon', async ({ page }) => {
+test('the drill list shows drills 1 to 7, each with its Start button', async ({ page }) => {
   const errors = collectErrors(page);
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'drills');
   await expect(page.locator('.drill-item')).toHaveCount(7);
   // Drill 2 is playable (#38).
-  await expect(page.locator('.drill-item[data-drill="drill-2-abs-stop"]')).not.toHaveClass(
-    /coming-soon/,
-  );
+  await expect(
+    page.locator('.drill-item[data-drill="drill-2-abs-stop"]').locator('.drill-start'),
+  ).toHaveCount(1);
   // Drill 3 is playable (#39).
-  await expect(page.locator('.drill-item[data-drill="drill-3-abs-off"]')).not.toHaveClass(
-    /coming-soon/,
-  );
-  await expect(page.getByText('ABS emergency stop')).toBeVisible();
+  await expect(
+    page.locator('.drill-item[data-drill="drill-3-abs-off"]').locator('.drill-start'),
+  ).toHaveCount(1);
+  await expect(page.getByText('ABS emergency stop', { exact: true })).toBeVisible();
   // Drill 4 is playable (#40).
-  await expect(page.locator('.drill-item[data-drill="drill-4-hill-start"]')).not.toHaveClass(
-    /coming-soon/,
-  );
-  await expect(page.getByText('Gentle start on a hill')).toBeVisible();
+  await expect(
+    page.locator('.drill-item[data-drill="drill-4-hill-start"]').locator('.drill-start'),
+  ).toHaveCount(1);
+  await expect(page.getByText('Gentle start on a hill', { exact: true })).toBeVisible();
   // Drill 6 is playable (#42).
-  await expect(page.locator('.drill-item[data-drill="drill-6-lift-off"]')).not.toHaveClass(
-    /coming-soon/,
-  );
+  await expect(
+    page.locator('.drill-item[data-drill="drill-6-lift-off"]').locator('.drill-start'),
+  ).toHaveCount(1);
   // Drill 7 is playable (#43).
-  await expect(page.locator('.drill-item[data-drill="drill-7-overcorrection"]')).not.toHaveClass(
-    /coming-soon/,
+  await expect(
+    page.locator('.drill-item[data-drill="drill-7-overcorrection"]').locator('.drill-start'),
+  ).toHaveCount(1);
+  await expect(page.getByText('Overcorrection', { exact: true })).toBeVisible();
+  // Each drill says what it asks and what its score rewards before it starts (issue #163).
+  const grip = page.locator('.drill-item[data-drill="drill-1-feel-the-grip"]');
+  await expect(grip.locator('.drill-goal')).toHaveText(
+    'Feel how much further the car needs to stop on packed snow than on a dry road.',
   );
-  await expect(page.getByText('Overcorrection')).toBeVisible();
+  await grip.getByText('What to do, and how it is scored').click();
+  await expect(grip.locator('.drill-steps')).toContainText(
+    'At the stop line, press the brake hard and hold it down until the car stops.',
+  );
+  await expect(grip.locator('.drill-score li').first()).toHaveText(
+    'Correct technique 30: no wheel locked while braking (with ABS on: press hard and hold, do not pump).',
+  );
+  await expect(grip.locator('.drill-score')).toContainText('scores 60 at most.');
+  await expect(page.locator('.drill-score')).toHaveCount(7);
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
   expect(errors).toEqual([]);
@@ -460,7 +474,7 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   const item = page.locator('.drill-item[data-drill="drill-5-understeer"]');
-  await expect(item).not.toHaveClass(/coming-soon/);
+  await expect(item.locator('.drill-start')).toHaveCount(1);
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
@@ -481,22 +495,71 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   expect(errors).toEqual([]);
 });
 
-test('a drill shows its brief at the start, then its cue at the marker line', async ({ page }) => {
+test('a drill shows its brief at the bottom at the start, then its cue at the marker line', async ({
+  page,
+}) => {
   test.setTimeout(90_000);
   const errors = collectErrors(page);
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
+  // The bar is recorded from the page itself, the first time it shows each kind: the brief lasts
+  // about 2 s here, less than a round trip from the test takes while the page renders.
+  await page.evaluate(() => {
+    type Shown = { part: boolean; goal: string; text: string; top: number; bottom: number };
+    const w = window as unknown as { promptSeen: Record<string, Shown> };
+    w.promptSeen = {};
+    const timer = setInterval(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="drill-prompt"]');
+      const kind = el?.dataset['kind'];
+      if (!el || el.hidden || !kind || w.promptSeen[kind]) return;
+      const box = el.getBoundingClientRect();
+      w.promptSeen[kind] = {
+        part: !(el.querySelector('.drill-prompt-part') as HTMLElement).hidden,
+        goal: (el.querySelector('.drill-prompt-goal') as HTMLElement).hidden
+          ? ''
+          : (el.querySelector('.drill-prompt-goal')?.textContent ?? ''),
+        text: el.querySelector('.drill-prompt-text')?.textContent ?? '',
+        top: box.top,
+        bottom: box.bottom,
+      };
+      if (w.promptSeen['cue']) clearInterval(timer);
+    }, 10);
+  });
   await page.locator('.drill-item[data-drill="drill-2-abs-stop"]').getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
   const prompt = page.getByTestId('drill-prompt');
-  // Drill 2: the brief first, then at the braking line (about 2.2 s at 50 km/h) its cue, in place
-  // of the brief.
-  await expect(prompt).toBeVisible();
-  await expect(prompt).toHaveAttribute('data-kind', 'brief');
-  await expect(prompt).toContainText('An obstacle appears: stop.');
-  await expect(prompt).toHaveAttribute('data-kind', 'cue', { timeout: 15_000 });
-  await expect(prompt).toHaveText('Press hard and hold. Do not pump.');
+  // Drill 2: the brief first (goal, then what to do and when; issue #163), then at the braking
+  // line (about 2.2 s at 50 km/h) its cue, in place of the brief.
+  const seen = (await page
+    .waitForFunction(
+      () => {
+        const s = (window as unknown as { promptSeen: Record<string, unknown> }).promptSeen;
+        return s['brief'] && s['cue'] ? s : null;
+      },
+      undefined,
+      { timeout: 20_000 },
+    )
+    .then((h) => h.jsonValue())) as Record<
+    'brief' | 'cue',
+    { part: boolean; goal: string; text: string; top: number; bottom: number }
+  >;
+  expect(seen.brief.part).toBe(false);
+  expect(seen.brief.goal).toBe(
+    'Stop with ABS before the cones that close your lane, or steer around them.',
+  );
+  expect(seen.brief.text).toMatch(
+    /^Hold about 50 km\/h, no faster\. At the painted line, press the brake hard and hold it down/,
+  );
+  expect(seen.cue.goal).toBe('');
+  expect(seen.cue.text).toBe('Brake now: press hard and hold. Do not pump.');
+  // The bar sits in the bottom part of the screen, clear of the road ahead and of the HUD panels
+  // at the top, with its whole box on screen (issue #163).
+  const viewport = page.viewportSize() ?? { width: 0, height: 0 };
+  for (const shown of [seen.brief, seen.cue]) {
+    expect(shown.top).toBeGreaterThan(viewport.height * 0.6);
+    expect(shown.bottom).toBeLessThan(viewport.height);
+  }
   // Over a menu the prompt hides.
   await page.keyboard.press('Escape');
   await expect(prompt).toBeHidden();
