@@ -16,7 +16,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
-- **Navigation between drills and the ready hold (issue #165, R59).** With the keyboard only, then
+- **Navigation between drills and the ready hold (issue #165, R59, PR #166).** With the keyboard only, then
   with an Xbox or PlayStation gamepad only (no keyboard), on a laptop at 1280x800: start drill 1
   from the drill list and check that the car waits at its start with the brief and "Press Space
   (or A on a gamepad) to start." in the bar, the speed on the HUD not changing, for as long as you

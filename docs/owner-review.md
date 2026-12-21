@@ -3125,7 +3125,7 @@ R40, R43 and R44
 ### R59. Navigation between drills: a ready hold at every drill start, Retry and Next drill after a run, and the pause menu
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #165 ·
-**PR:** see the issue
+**PR:** #166
 
 - **Decided:** (answers the owner's feedback: "When we are done with one skill, we should easily
   have an option to retry or go to next skill", and the open point of R58: drills started moving

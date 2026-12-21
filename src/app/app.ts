@@ -88,6 +88,9 @@ const FIRST_CONTROL: Partial<Record<MenuId, string>> = {
   // The checked quality preset (the first field), not Back at the bottom.
   settings: 'input[type="radio"]:checked, input:not([type="radio"]), select',
   controls: 'input',
+  // The first drill's Start, not Back pinned at the top or a "What to do" summary, so the first
+  // gamepad A or Enter starts a drill.
+  drills: '.drill-start:not([disabled])',
 };
 
 export interface AppOptions {
