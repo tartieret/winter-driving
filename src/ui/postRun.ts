@@ -2,8 +2,10 @@
  * The post-run screen after a drill (issue #48; spec 8.2 to 8.5; owner-review R46): the outcome,
  * the score with its parts, the key events of the run with their times, the stops side by side
  * (drill 1: dry and packed snow, with the speed at braking), the coaching lines of the run, and
- * buttons to retry, replay (the replay viewer, #49; disabled when the run left no replay) and go
- * back to the drill list. Also the end-of-session message with its official links
+ * buttons to retry, go on to the next drill (issue #165, owner review R59; hidden after the last
+ * drill), replay (the replay viewer, #49; disabled when the run left no replay) and go back to the
+ * drill list. One of retry, next and drill list is the primary action (`postRunPrimary`),
+ * highlighted and focused when the screen opens, so Enter (or A on a gamepad) presses it. Also the end-of-session message with its official links
  * (`buildEndOfSession`), which the drill list shows once the driver leaves a post-run screen.
  *
  * Two halves: `postRunView` turns a drill's result (src/coach/drillResult.ts) into plain text and
@@ -332,14 +334,35 @@ export function postRunView(input: PostRunInput): PostRunView {
 // ---------------------------------------------------------------------------------------------
 // DOM
 
+/** The post-run screen's main action, focused and highlighted when it opens (owner review R59). */
+export type PostRunAction = 'retry' | 'next' | 'drillList';
+
+/**
+ * Which action the post-run screen offers first (issue #165, owner review R59): after a failed
+ * run, Retry (the lesson is not learnt yet); after a completed run, the next drill in the list,
+ * or the drill list after the last drill, where the end-of-session message waits.
+ */
+export function postRunPrimary(outcome: 'completed' | 'failed', hasNext: boolean): PostRunAction {
+  if (outcome === 'failed') return 'retry';
+  return hasNext ? 'next' : 'drillList';
+}
+
 export interface PostRunScreen {
   root: HTMLElement;
   retry: HTMLButtonElement;
+  /** The next drill in the list; hidden after the last drill (`setNavigation`). */
+  next: HTMLButtonElement;
   /** Disabled when the run left no replay to show (#49): `setReplayAvailable`. */
   replay: HTMLButtonElement;
   drillList: HTMLButtonElement;
   show: (view: PostRunView) => void;
   setReplayAvailable: (available: boolean) => void;
+  /**
+   * The next drill's title (null after the last drill) and the primary action, highlighted;
+   * call before `show`. `primaryButton` gives its button, for the focus.
+   */
+  setNavigation: (nextTitle: string | null, primary: PostRunAction) => void;
+  primaryButton: () => HTMLButtonElement;
 }
 
 function renderTable(table: ViewTable, className: string): HTMLTableElement {
@@ -375,24 +398,47 @@ export function buildPostRun(): PostRunScreen {
   const score = el('p', 'post-run-score');
   score.dataset['testid'] = 'post-run-score';
   const scoreNotes = el('div', 'menu-notes');
-  const nav = el('nav', 'menu-nav');
+  const nav = el('nav', 'menu-nav post-run-nav');
   const retry = button(S.retry, 'menu-button');
+  const next = button(S.next, 'menu-button');
   const replay = button(S.replay, 'menu-button');
   const replayNote = el('span', 'menu-notes post-run-replay-note', S.replaySoon);
   replayNote.id = 'post-run-replay-note';
   const drillList = button(S.drillList, 'menu-button menu-back-inline');
-  nav.append(retry, replay, drillList, replayNote);
-  const keys = el('p', 'menu-notes', S.keys);
+  nav.append(retry, next, replay, drillList, replayNote);
+  const keys = el('p', 'menu-notes post-run-keys');
   const body = el('div', 'post-run-body');
   root.append(outcome, score, scoreNotes, nav, keys, body);
 
+  const actions: Record<PostRunAction, HTMLButtonElement> = { retry, next, drillList };
+  let primary: PostRunAction = 'retry';
+  const showKeys = (): void => {
+    keys.replaceChildren(
+      el('span', undefined, S.keys(!next.hidden, !replay.disabled)),
+      el('br'),
+      el('span', undefined, S.padKeys),
+    );
+  };
   const setReplayAvailable = (available: boolean): void => {
     replay.disabled = !available;
     replayNote.hidden = available;
     if (available) replay.removeAttribute('aria-describedby');
     else replay.setAttribute('aria-describedby', replayNote.id);
+    showKeys();
   };
   setReplayAvailable(false);
+  const setNavigation = (nextTitle: string | null, action: PostRunAction): void => {
+    next.hidden = nextTitle === null;
+    // The next drill's name shows on the button, so the driver knows where it goes.
+    next.textContent = nextTitle === null ? S.next : S.nextTitle(nextTitle);
+    primary = nextTitle === null && action === 'next' ? 'drillList' : action;
+    for (const [id, b] of Object.entries(actions)) {
+      if (id === primary) b.dataset['primary'] = 'true';
+      else delete b.dataset['primary'];
+    }
+    showKeys();
+  };
+  setNavigation(null, 'retry');
 
   const show = (view: PostRunView): void => {
     heading.textContent = view.title;
@@ -449,7 +495,17 @@ export function buildPostRun(): PostRunScreen {
     body.replaceChildren(...sections);
   };
 
-  return { root, retry, replay, drillList, show, setReplayAvailable };
+  return {
+    root,
+    retry,
+    next,
+    replay,
+    drillList,
+    show,
+    setReplayAvailable,
+    setNavigation,
+    primaryButton: () => actions[primary],
+  };
 }
 
 /**

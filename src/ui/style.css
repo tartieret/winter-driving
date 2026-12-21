@@ -622,6 +622,14 @@ body.scene-mode #app {
   font-weight: 700;
 }
 
+/* The ready hold (owner review R59): the start key, under the brief, until the run starts. */
+.drill-prompt .drill-prompt-start {
+  margin-top: 0.45rem;
+  color: #f2b705;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
 /* At the action point: the cue, short and large. */
 .drill-prompt[data-kind='cue'] .drill-prompt-text {
   font-size: 1.6rem;
@@ -819,6 +827,25 @@ body.scene-mode #app {
 .post-run .menu-back-inline {
   background: transparent;
   border: 1px solid rgb(255 255 255 / 50%);
+}
+
+/* The primary action (owner review R59): Retry after a failed run, Next drill after a completed
+   one, Drill list after the last drill. The others step back, so the eye and Enter go to it. */
+.post-run-nav .menu-button:not([data-primary]) {
+  background: transparent;
+  border: 1px solid rgb(255 255 255 / 50%);
+}
+
+.post-run-nav .menu-button[data-primary] {
+  background: #2f7de1;
+  border: 1px solid #2f7de1;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 85%);
+}
+
+.post-run-nav .menu-button:disabled {
+  background: transparent;
+  color: rgb(255 255 255 / 45%);
+  cursor: default;
 }
 
 .post-run-replay-note {

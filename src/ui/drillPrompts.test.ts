@@ -99,6 +99,23 @@ describe('drill instruction bar', () => {
     expect(model.current?.kind).toBe('brief');
   });
 
+  it('keeps the brief through the ready hold, with the start line until the run starts', () => {
+    const model = new DrillPromptModel();
+    model.startRun(absStop.scenario, brief(absStop));
+    model.setReady(true);
+    expect(model.ready).toBe(true);
+    // The clock stands at 0 while the car waits: the brief stays however long the driver reads.
+    model.update(0);
+    expect(model.current?.kind).toBe('brief');
+    model.setReady(false);
+    expect(model.ready).toBe(false);
+    expect(model.current?.kind).toBe('brief');
+    model.setReady(true);
+    model.clear();
+    expect(model.ready).toBe(false);
+    expect(STRINGS.drillRun.pressToStart).toBe('Press Space (or A on a gamepad) to start.');
+  });
+
   it('a line goes after its hold time in simulation time, and on clear', () => {
     const model = new DrillPromptModel();
     model.startRun(liftOff.scenario, brief(liftOff));

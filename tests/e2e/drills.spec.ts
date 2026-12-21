@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { skipDisclaimer } from './disclaimer';
+import { startHeldRun } from './hold';
 
 /**
  * Drill 1, feel the grip (issue #37), end to end in the app with a scripted keyboard input: the
- * drill starts on the dry strip at 50 km/h, the driver brakes at the line and holds the brake to
+ * drill starts on the dry strip at 50 km/h once the driver presses Space (the ready hold, R59), the driver brakes at the line and holds the brake to
  * a stop; the drill moves on to the same stop on packed snow; the driver brakes again; the drill
  * ends on the post-run screen (#48) with both stopping distances side by side, and a score
  * (src/coach/drillResult.ts), also exposed as `data-drill-score`.
@@ -30,8 +31,10 @@ test('drill 1 runs both stops end to end and ends with a score', async ({ page }
   const speed = page.locator('[data-testid="speed"]');
 
   // Each part: about 4 s to the line at 50 km/h, then the brake held until the car has stopped.
+  // Each part waits at its start for the start key (the ready hold, owner review R59).
   for (const part of ['dry', 'snow']) {
     await expect(app).toHaveAttribute('data-drill-part', part, { timeout: 15_000 });
+    await startHeldRun(page);
     await expect(speed).not.toHaveText('0', { timeout: 10_000 });
     await page.waitForTimeout(3500);
     await page.keyboard.down('ArrowDown');

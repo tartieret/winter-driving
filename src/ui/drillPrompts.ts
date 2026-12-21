@@ -14,6 +14,10 @@
  *   after the other, never together (R34 review). It stays until the next one, or for
  *   `PROMPT_HOLD.cue` s.
  *
+ * - While the drill waits at its start for the driver (the ready hold, issue #165, owner review
+ *   R59: the car at its start pose, the clock stopped), a last line says which key starts it
+ *   (`setReady`). The brief stays all that time, since the simulation time stands at 0.
+ *
  * Hold times count simulation time (the run event times and the snapshot time), so a paused run
  * keeps its prompt, and the frame rate changes nothing. Text comes from the coach strings and the
  * drill guide (src/ui/strings.ts, W10); this module adds no wording. It reads run events and
@@ -27,6 +31,7 @@ import { markerPromptText } from '../coach/feedback';
 import { RUN_EVENT } from '../scenarios/run';
 import type { Scenario } from '../scenarios/types';
 import type { DrillBrief } from './drillGuide';
+import { STRINGS } from './strings';
 
 /** How long a prompt stays when nothing replaces it, s of simulation time (owner review R43). */
 export const PROMPT_HOLD = {
@@ -53,10 +58,21 @@ export class DrillPromptModel {
   private part: string | null = null;
   private line: PromptLine | null = null;
   private until = 0;
+  private waiting = false;
 
   /** The line shown now, or null. */
   get current(): PromptLine | null {
     return this.line;
+  }
+
+  /** The run waits for the driver's start key (the ready hold): the start line shows. */
+  get ready(): boolean {
+    return this.waiting;
+  }
+
+  /** The ready hold begins (true) or ends (false). */
+  setReady(ready: boolean): void {
+    this.waiting = ready;
   }
 
   /**
@@ -96,6 +112,7 @@ export class DrillPromptModel {
   /** Nothing shows (the run ended, or none runs). */
   clear(): void {
     this.line = null;
+    this.waiting = false;
   }
 
   private show(line: PromptLine, time: number, hold: number): void {
@@ -111,6 +128,7 @@ export class DrillPrompts {
   private readonly partEl: HTMLElement;
   private readonly goalEl: HTMLElement;
   private readonly textEl: HTMLElement;
+  private readonly startEl: HTMLElement;
   private onRoad = false;
   private shown: PromptLine | null = null;
 
@@ -125,7 +143,15 @@ export class DrillPrompts {
     this.goalEl = barLine('drill-prompt-goal');
     this.textEl = barLine('drill-prompt-text');
     this.textEl.hidden = false;
-    this.root.append(this.partEl, this.goalEl, this.textEl);
+    this.startEl = barLine('drill-prompt-start');
+    this.startEl.textContent = STRINGS.drillRun.pressToStart;
+    this.root.append(this.partEl, this.goalEl, this.textEl, this.startEl);
+  }
+
+  /** See `DrillPromptModel.setReady`. */
+  setReady(ready: boolean): void {
+    this.model.setReady(ready);
+    this.render();
   }
 
   /** See `DrillPromptModel.startRun`. */
@@ -168,7 +194,10 @@ export class DrillPrompts {
       this.textEl.textContent = line?.text ?? '';
       this.root.dataset['kind'] = line?.kind ?? '';
     }
-    this.root.hidden = !(this.onRoad && line !== null);
+    this.startEl.hidden = !this.model.ready;
+    this.textEl.hidden = line === null;
+    this.root.dataset['ready'] = String(this.model.ready);
+    this.root.hidden = !(this.onRoad && (line !== null || this.model.ready));
   }
 }
 
