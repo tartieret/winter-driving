@@ -88,11 +88,13 @@ export const FEEL_THE_GRIP: DrillSource = {
       id: 'dry',
       start: TRAINING_STARTS.drill1Dry,
       stoppingDistanceReference: FEEL_THE_GRIP_REFERENCE_STOP.dry,
+      stopLine: 'pad-brake-dry',
     },
     {
       id: 'snow',
       start: TRAINING_STARTS.drill1Snow,
       stoppingDistanceReference: FEEL_THE_GRIP_REFERENCE_STOP.snow,
+      stopLine: 'pad-brake-snow',
     },
   ],
   scoreOptions: {

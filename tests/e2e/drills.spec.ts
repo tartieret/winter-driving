@@ -32,8 +32,12 @@ test('drill 1 runs both stops end to end and ends with a score', async ({ page }
 
   // Each part: about 4 s to the line at 50 km/h, then the brake held until the car has stopped.
   // Each part waits at its start for the start key (the ready hold, owner review R59).
+  const view = page.locator('.scene-view');
   for (const part of ['dry', 'snow']) {
     await expect(app).toHaveAttribute('data-drill-part', part, { timeout: 15_000 });
+    // The dry part has no stop mark; the snow part shows the dry stop across its lane (#167).
+    if (part === 'dry') await expect(view).not.toHaveAttribute('data-stop-marks', /.*/);
+    else await expect(view).toHaveAttribute('data-stop-marks', 'dry');
     await startHeldRun(page);
     await expect(speed).not.toHaveText('0', { timeout: 10_000 });
     await page.waitForTimeout(3500);
@@ -51,11 +55,32 @@ test('drill 1 runs both stops end to end and ends with a score', async ({ page }
   const stops = page.locator('[data-menu="postRun"] table.post-run-stops');
   await expect(stops).toBeVisible();
   await expect(stops.locator('thead th')).toHaveText(['', 'dry', 'packed snow']);
+  // The two stops compared at the top, as bars, with the same distances (issue #167).
+  const compare = page.getByTestId('post-run-compare');
+  await expect(compare).toBeVisible();
+  // Each bar names the speed at braking; the headline compares at the same speed when the two
+  // speeds differ by more than 2 km/h, and gives the raw ratio otherwise (owner-review R60).
+  await expect(
+    compare.getByRole('img', { name: /^Dry road: \d+ m, braking from \d+ km\/h$/ }),
+  ).toBeVisible();
+  await expect(
+    compare.getByRole('img', { name: /^Packed snow: \d+ m, braking from \d+ km\/h$/ }),
+  ).toBeVisible();
+  await expect(compare.locator('.post-run-compare-speed')).toHaveText([
+    /^from \d+ km\/h$/,
+    /^from \d+ km\/h$/,
+  ]);
+  await expect(compare).toContainText(
+    /On packed snow the car needed \d+\.\d times the distance|At the same speed, the car would need about \d+\.\d times the distance on packed snow/,
+  );
+  await expect(compare).toContainText('The sign on the road counted from the stop line');
+  await expect(compare).toContainText('dry road 12 m, packed snow 33 m');
   const distanceCells = stops.getByRole('row', { name: /^Stopping distance/ }).locator('td');
   const [dry, snow] = (await distanceCells.allTextContents()).map((t) =>
     Number(/(\d+) m/.exec(t)?.[1]),
   );
   process.stdout.write(`drill 1 in the app: dry ${dry} m, packed snow ${snow} m\n`);
+  await expect(compare.locator('.post-run-compare-value')).toHaveText([`${dry} m`, `${snow} m`]);
   expect(dry).toBeGreaterThan(0);
   expect(snow).toBeGreaterThan(dry ?? Infinity);
   await expect(stops.getByRole('row', { name: /^Speed at braking/ }).locator('td')).toHaveText([

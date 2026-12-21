@@ -3183,6 +3183,79 @@ R40, R43 and R44
 - **To reverse:** the hold is `holdForStart` in `src/app/session.ts` (calling `goWarm('start')`
   there instead restores the instant start); the primary action is `postRunPrimary`.
 
+### R60. Loading screen, and drill 1's two stops compared on the results screen and marked on the road
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #167 ·
+**PR:** #168
+
+- **Decided:** (answers the owner's feedback: "when i load the page, it still show 'page in
+  construction' before switching to the new UI", and "it would be great to have a way to see at
+  which distance we stopped on normal road vs snow")
+  - **Loading screen:** the page's own HTML now shows the home screen's title and a "Loading..."
+    line with an animated bar, on a dark backdrop close to the 3D view under the menus, in the
+    same place and fonts as the home screen, until the app takes over (no "Under construction",
+    no white page, the title does not move). Without JavaScript, the page says: "Winter Driving
+    needs JavaScript and WebGL. Turn JavaScript on in your browser, or open the page in a current
+    version of Chrome, Edge, Firefox or Safari." These two texts live in `index.html`, the only
+    texts outside `src/ui/strings.ts`, because they must show before any script runs.
+  - **Results screen of drill 1:** under the score, a panel "Stopping distance, from where you
+    started braking" with one bar per part (dry road, packed snow) drawn to one scale from 0, the
+    distance in large type at the end of each row, a white tick on each bar at the distance the
+    drill allows (12 m and 33 m, R38), the line "On packed snow the car needed 2.4 times the
+    distance it needed on the dry road." (one decimal; "about the same distance" when it rounds to
+    1.0), and a note naming the ticks. The distances are the ones the drill already scores and
+    the Stops table shows: from where braking began to the stop. It shows for any drill of
+    several parts that each have a stop; today only drill 1.
+  - **Speed at braking, and a fair headline (review of PR #168):** each row names the speed where
+    braking began, in the driver's unit ("Dry road, from 44 km/h"). The car coasts down more on
+    snow before the line, so a driver who brakes at the same place often brakes slower on snow,
+    and the raw ratio then undersells the surface. When the two speeds differ by more than 2 km/h,
+    the headline brings the snow stop to the dry stop's speed (the snow distance times the square
+    of the dry speed over the snow speed, as braking distance grows with the square of speed at a
+    steady deceleration) and says so plainly: "You braked at 44 km/h on the dry road and 39 km/h
+    on packed snow. At the same speed, the car would need about 2.2 times the distance on packed
+    snow (braking distance grows with the square of speed)." Within 2 km/h it keeps the raw
+    ratio. The bars and the numbers stay the measured distances. Chosen over the raw ratio with a
+    caveat because a caveat leaves the driver to do the sum, and the drill's lesson is the
+    surface, not the approach speed.
+  - **Two numbers for one stop:** a line under the panel says "These distances count from where
+    you started braking. The sign on the road counted from the stop line, so its number can
+    differ."
+  - **Load failure:** if a part of the app fails to download or start (offline, or a stale cache
+    after an update), the loading line becomes "Winter Driving could not load. Check your
+    connection, then reload the page." and the bar goes. That text lives in `src/main.ts`, since
+    it must show when the other chunks cannot load.
+  - **Mark on the road:** during the packed snow part, an amber line across the snow lane and a
+    small sign on a post between the two lanes, "Your dry stop" and "9 m past the line" (or "before
+    the line"), at the same distance past the snow lane's stop line as the car's nose came to rest
+    past the dry lane's line. It shows from the snow part's ready hold on, only after the dry part
+    ran, and goes with a restart. It is measured from the stop line, not from where braking began,
+    so it says "past the line" rather than repeating the stopping distance: a driver who braked
+    late or early on the dry part sees where the car actually ended up. The nose, not the centre of
+    the car, so the line meets what the driver sees. In the replay, each lane shows the other
+    part's stop ("Your dry stop" on the snow lane, "Your packed snow stop" on the dry lane), so
+    the top-down view shows both stops at once.
+  - **Render only (Product Rule 1):** the marks are drawn in the scene only: no collider, the
+    worker never hears of them, nothing reads them back. A drill part now names its stop line
+    (`DrillPart.stopLine`, optional, checked against the scenario's markers); nothing in the run
+    uses it.
+- **Alternatives:** (1) a sign labelled with the stopping distance ("Your dry stop: 12 m") at the
+  stop line plus that distance (wrong place when the driver did not brake at the line); (2) the
+  mark at the car's centre (it sits under the car when the stops match); (3) a sign at the snow
+  lane's left edge (out of the chase view at the moment it matters, and behind the mirror from the
+  driver's seat); (4) a separate comparison screen (one more step before Retry or Next drill).
+- **Why:** the drill's lesson is the difference between the two stops; the bars make it a
+  glance, and the mark lets the driver see it happen on the snow lane. The loading screen removes
+  a placeholder that looked like an unfinished site.
+- **Where:** `index.html`, `src/main.ts`, `src/ui/style.css` (`.boot-screen`,
+  `.post-run-compare`), `src/coach/drillResult.ts` (`stopComparison`), `src/coach/stopMarks.ts`,
+  `src/render/stopMarks.ts`, `src/app/session.ts` (stop marks), `src/ui/postRun.ts`
+  (`comparisonView`), `src/scenarios/drills.ts` (`DrillPart.stopLine`),
+  `src/scenarios/drill1FeelTheGrip.ts`, `src/ui/strings.ts` (`postRun.compare`,
+  `drillRun.stopMark`).
+- **To reverse:** remove `stopLine` from drill 1's parts (no marks); `comparisonView` returning
+  null hides the panel; the loading screen is the `[data-boot-screen]` block of `index.html`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

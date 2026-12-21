@@ -17,6 +17,7 @@ import { SURFACE_IDS } from '../physics/types';
 import {
   buildRoadGeometry,
   buildRoadSurfaceMesh,
+  type RoadGeometry,
   type RoadMeshOptions,
   type RoadSurfaceMesh,
 } from '../scenarios/geometry';
@@ -103,6 +104,8 @@ export function terrainGeometry(mesh: TerrainMesh): BufferGeometry {
 /** The meshes of a scenario's world, and the arrays they were built from. */
 export interface ScenarioWorld {
   group: Group;
+  /** The road geometries the meshes were built on, in `Scenario.roads` order. */
+  geometries: RoadGeometry[];
   roads: RoadSurfaceMesh[];
   terrain: TerrainMesh;
   /** The objects (cones, stopped cars, guard rails) and visible markers (./objects.ts). */
@@ -183,6 +186,7 @@ export function createScenarioWorld(
   group.add(objects.group);
   return {
     group,
+    geometries,
     roads,
     terrain,
     objects,

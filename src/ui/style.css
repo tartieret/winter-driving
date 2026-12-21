@@ -13,6 +13,25 @@ body {
   padding: 0 1rem;
 }
 
+/* What index.html shows until the app takes over (issue #167): the menu layer's place and
+   padding, over a backdrop close to the 3D view under the menus, so the title does not move when
+   the home screen replaces it. Fixed, so it fills the window whatever the page's layout. */
+.menu-layer.boot-screen {
+  position: fixed;
+  background: linear-gradient(#242d3d, #131a24 55%, #0e141c);
+}
+
+/* Its no-JavaScript message, as wide as the title (the menu centres its children). */
+.boot-screen noscript {
+  display: block;
+}
+
+/* The window behind the 3D view, until its first frame is drawn: the boot screen's darkest tone,
+   not white. */
+body.scene-mode {
+  background: #0e141c;
+}
+
 /* Full-window 3D view: the app shell and the development views (?scene). */
 body.scene-mode #app {
   max-width: none;
@@ -818,6 +837,86 @@ body.scene-mode #app {
   margin-bottom: 0;
   font-size: 1.8rem;
   font-weight: 700;
+}
+
+/* The stops of a drill of several parts compared as bars to one scale (issue #167). */
+.post-run-compare {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.9rem 0.4rem;
+  border-left: 4px solid #f2b705;
+  background: rgb(255 255 255 / 6%);
+}
+
+.post-run-compare[hidden] {
+  display: none;
+}
+
+.post-run-compare h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.post-run-compare-rows {
+  display: grid;
+  grid-template-columns: max-content 1fr 4rem;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+}
+
+.post-run-compare-label {
+  font-weight: 600;
+}
+
+.post-run-compare-speed {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.post-run-compare-track {
+  position: relative;
+  height: 1.3rem;
+  border-radius: 0.2rem;
+  background: rgb(255 255 255 / 10%);
+}
+
+.post-run-compare-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 0.2rem;
+  background: #7fb2f0;
+}
+
+.post-run-compare-bar.part-dry {
+  background: #c9ced6;
+}
+
+.post-run-compare-tick {
+  position: absolute;
+  top: -0.2rem;
+  bottom: -0.2rem;
+  width: 3px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(12 20 30 / 80%);
+}
+
+.post-run-compare-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.post-run-compare-summary {
+  margin: 0.6rem 0 0.2rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.post-run-compare-note {
+  margin: 0.2rem 0;
 }
 
 .post-run .menu-notes p {
