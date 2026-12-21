@@ -139,6 +139,8 @@ export interface ComparedStop {
   metres: number;
   /** The distance the drill allows for the part, m, or null (`ScoreBreakdown.stoppingReference`). */
   reference: number | null;
+  /** Speed where braking began, m/s, or null (`ScoreBreakdown.stoppingStartSpeed`). */
+  startSpeed: number | null;
 }
 
 /** The stops of a finished drill of several parts, side by side, and how they compare. */
@@ -147,6 +149,13 @@ export interface StopComparison {
   stops: ComparedStop[];
   /** The last stop's distance over the first's (drill 1: packed snow over dry). */
   ratio: number;
+  /**
+   * The same ratio with the last stop brought to the first stop's speed at braking, or null when
+   * a speed is missing: the last distance times (first speed / last speed) squared, over the first
+   * distance. Braking distance grows with the square of the speed at a steady deceleration, so this
+   * compares the surfaces rather than how fast the driver arrived (owner-review R60).
+   */
+  sameSpeedRatio: number | null;
 }
 
 /**
@@ -164,9 +173,14 @@ export function stopComparison(result: DrillResult): StopComparison | null {
       partId: part.partId,
       metres,
       reference: part.report.score.stoppingReference ?? null,
+      startSpeed: part.report.score.stoppingStartSpeed ?? null,
     });
   }
   const first = stops[0] as ComparedStop;
   const last = stops[stops.length - 1] as ComparedStop;
-  return { stops, ratio: last.metres / first.metres };
+  const sameSpeedRatio =
+    first.startSpeed !== null && last.startSpeed !== null && last.startSpeed > 0
+      ? (last.metres * (first.startSpeed / last.startSpeed) ** 2) / first.metres
+      : null;
+  return { stops, ratio: last.metres / first.metres, sameSpeedRatio };
 }

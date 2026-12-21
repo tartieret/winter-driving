@@ -58,9 +58,22 @@ test('drill 1 runs both stops end to end and ends with a score', async ({ page }
   // The two stops compared at the top, as bars, with the same distances (issue #167).
   const compare = page.getByTestId('post-run-compare');
   await expect(compare).toBeVisible();
-  await expect(compare.getByRole('img', { name: /^Dry road: \d+ m$/ })).toBeVisible();
-  await expect(compare.getByRole('img', { name: /^Packed snow: \d+ m$/ })).toBeVisible();
-  await expect(compare).toContainText(/On packed snow the car needed \d+\.\d times the distance/);
+  // Each bar names the speed at braking; the headline compares at the same speed when the two
+  // speeds differ by more than 2 km/h, and gives the raw ratio otherwise (owner-review R60).
+  await expect(
+    compare.getByRole('img', { name: /^Dry road: \d+ m, braking from \d+ km\/h$/ }),
+  ).toBeVisible();
+  await expect(
+    compare.getByRole('img', { name: /^Packed snow: \d+ m, braking from \d+ km\/h$/ }),
+  ).toBeVisible();
+  await expect(compare.locator('.post-run-compare-speed')).toHaveText([
+    /^from \d+ km\/h$/,
+    /^from \d+ km\/h$/,
+  ]);
+  await expect(compare).toContainText(
+    /On packed snow the car needed \d+\.\d times the distance|At the same speed, the car would need about \d+\.\d times the distance on packed snow/,
+  );
+  await expect(compare).toContainText('The sign on the road counted from the stop line');
   await expect(compare).toContainText('dry road 12 m, packed snow 33 m');
   const distanceCells = stops.getByRole('row', { name: /^Stopping distance/ }).locator('td');
   const [dry, snow] = (await distanceCells.allTextContents()).map((t) =>

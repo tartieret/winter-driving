@@ -867,6 +867,13 @@ body.scene-mode #app {
   font-weight: 600;
 }
 
+.post-run-compare-speed {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
 .post-run-compare-track {
   position: relative;
   height: 1.3rem;

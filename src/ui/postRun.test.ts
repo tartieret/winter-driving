@@ -91,7 +91,7 @@ describe('comparisonView (issue #167)', () => {
   });
 
   it('draws the bars to a scale from 0 that holds the longest stop and the references', () => {
-    const view = comparisonView(result(12, 29));
+    const view = comparisonView(result(12, 29), 'kmh');
     expect(view?.rows.map((r) => [r.value, r.share, r.referenceShare])).toEqual([
       ['12 m', 12 / 35, 12 / 35],
       ['29 m', 29 / 35, 33 / 35],
@@ -101,20 +101,65 @@ describe('comparisonView (issue #167)', () => {
     );
     expect(view?.referenceNote).toContain('dry road 12 m, packed snow 33 m');
     // A snow stop past every reference sets the scale; the bar ends at the scale's end or before.
-    const long = comparisonView(result(12, 41));
+    const long = comparisonView(result(12, 41), 'kmh');
     expect(long?.rows[1]?.share).toBeCloseTo(41 / 45, 10);
     for (const r of long?.rows ?? []) expect(r.share).toBeLessThanOrEqual(1);
   });
 
   it('says when the stops are about the same, or when the snow stop was shorter', () => {
-    expect(comparisonView(result(20, 20.5))?.summary).toBe(
+    expect(comparisonView(result(20, 20.5), 'kmh')?.summary).toBe(
       'On packed snow the car needed about the same distance as on the dry road.',
     );
-    expect(comparisonView(result(20, 16))?.summary).toContain('0.8 times');
+    expect(comparisonView(result(20, 16), 'kmh')?.summary).toContain('0.8 times');
+  });
+
+  it('compares at the same speed when the speeds at braking differ by more than 2 km/h (R60)', () => {
+    const at = (dry: number, snow: number, dryKmh: number, snowKmh: number): DrillResult => ({
+      drillId: 'drill-1',
+      parts: [
+        part(
+          'dry',
+          breakdown({ stoppingDistance: dry, stoppingStartSpeed: kmhToMetresPerSecond(dryKmh) }),
+        ),
+        part(
+          'snow',
+          breakdown({ stoppingDistance: snow, stoppingStartSpeed: kmhToMetresPerSecond(snowKmh) }),
+        ),
+      ],
+      finished: true,
+      outcome: 'completed',
+      total: 90,
+      failedTotalCap: null,
+    });
+    // 10 m from 44 km/h, 17 m from 39 km/h: 1.7 times raw, 17 * (44/39)^2 / 10 = 2.2 at 44 km/h.
+    const apart = comparisonView(at(10, 17, 44, 39), 'kmh');
+    expect(apart?.summary).toBe(
+      'You braked at 44 km/h on the dry road and 39 km/h on packed snow. At the same speed, the car would need about 2.2 times the distance on packed snow (braking distance grows with the square of speed).',
+    );
+    expect(apart?.rows.map((r) => r.speed)).toEqual(['from 44 km/h', 'from 39 km/h']);
+    // The driver's unit: mph.
+    const mph = comparisonView(at(10, 17, 44, 39), 'mph');
+    expect(mph?.rows.map((r) => r.speed)).toEqual(['from 27 mph', 'from 24 mph']);
+    expect(mph?.summary).toContain(
+      'You braked at 27 mph on the dry road and 24 mph on packed snow.',
+    );
+    // Within 2 km/h: the raw ratio, no speed clause.
+    expect(comparisonView(at(10, 17, 44, 42.5), 'kmh')?.summary).toBe(
+      'On packed snow the car needed 1.7 times the distance it needed on the dry road.',
+    );
+    // Scaled to about the same, and scaled below 1.
+    expect(comparisonView(at(20, 16.5, 50, 45), 'kmh')?.summary).toContain(
+      'about the same distance on packed snow',
+    );
+    expect(comparisonView(at(20, 12, 50, 45), 'kmh')?.summary).toContain(
+      'about 0.7 times the distance on packed snow, less this time',
+    );
+    // Every comparison says where its distances count from.
+    expect(apart?.measuredNote).toBe(S.compare.measuredFrom);
   });
 
   it('leaves out the references when the drill gives none', () => {
-    const view = comparisonView(result(12, 29, false));
+    const view = comparisonView(result(12, 29, false), 'kmh');
     expect(view?.referenceNote).toBeNull();
     expect(view?.rows.map((r) => r.referenceShare)).toEqual([null, null]);
   });
@@ -365,20 +410,24 @@ describe('postRunView', () => {
           partId: 'dry',
           label: 'Dry road',
           value: '15 m',
+          speed: 'from 50 km/h',
           share: 14.6 / 45,
           referenceShare: 15 / 45,
-          ariaLabel: 'Dry road: 15 m',
+          ariaLabel: 'Dry road: 15 m, braking from 50 km/h',
         },
         {
           partId: 'snow',
           label: 'Packed snow',
           value: '41 m',
+          speed: 'from 50 km/h',
           share: 41.2 / 45,
           referenceShare: 40 / 45,
-          ariaLabel: 'Packed snow: 41 m',
+          ariaLabel: 'Packed snow: 41 m, braking from 50 km/h',
         },
       ],
+      // 50 and 49.6 km/h: within 2 km/h, so the raw ratio (owner-review R60).
       summary: 'On packed snow the car needed 2.8 times the distance it needed on the dry road.',
+      measuredNote: S.compare.measuredFrom,
       referenceNote:
         'The white tick on each bar is the distance this drill allows, from published brake tests: dry road 15 m, packed snow 40 m.',
     });

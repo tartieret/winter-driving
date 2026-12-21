@@ -24,6 +24,7 @@ import type { FeedbackLine, FeedbackTone } from '../coach/feedback';
 import { endOfSessionMessage } from '../coach/feedback';
 import type { ScoreBreakdown } from '../coach/score';
 import type { RunResult } from '../scenarios/run';
+import { kmhToMetresPerSecond } from '../physics/units';
 import { button, el, screen } from './menus';
 import { STRINGS } from './strings';
 import { speedInUnit, type SpeedUnit } from './units';
@@ -73,6 +74,8 @@ export interface ViewComparisonRow {
   label: string;
   /** The stopping distance, as text ("12 m"). */
   value: string;
+  /** The speed where braking began, in the driver's unit ("from 44 km/h"), or null. */
+  speed: string | null;
   /** The bar's length, as a share of the scale (0 to 1). */
   share: number;
   /** Where the tick of the distance the drill allows falls, as a share of the scale, or null. */
@@ -89,6 +92,8 @@ export interface ViewComparison {
   title: string;
   rows: ViewComparisonRow[];
   summary: string;
+  /** Where the distances count from, against the sign on the road (owner-review R60). */
+  measuredNote: string;
   /** The distances the drill allows, or null when no part has one. */
   referenceNote: string | null;
 }
@@ -322,38 +327,64 @@ function partPhrase(id: string): string {
 export const COMPARISON_SCALE_STEP = 5;
 
 /**
+ * Speeds at braking further apart than this, km/h, and the headline compares the stops at the
+ * same speed (`StopComparison.sameSpeedRatio`, owner-review R60); closer, it gives the raw ratio.
+ */
+export const COMPARISON_SAME_SPEED_KMH = 2;
+
+/**
  * The stops of a finished drill of several parts as bars to one scale, with the ratio of the last
  * to the first and the distances the drill allows (issue #167), or null (`stopComparison`).
  */
-export function comparisonView(result: DrillResult): ViewComparison | null {
+export function comparisonView(result: DrillResult, speedUnit: SpeedUnit): ViewComparison | null {
   const comparison = stopComparison(result);
   if (comparison === null) return null;
   const { stops } = comparison;
+  const unit = STRINGS.settings.unitNames[speedUnit];
+  const speedText = (v: number | null): string | null =>
+    v === null ? null : S.speed(speedInUnit(v, speedUnit), unit);
   const longest = Math.max(...stops.map((s) => Math.max(s.metres, s.reference ?? 0)));
   const scale = Math.ceil(longest / COMPARISON_SCALE_STEP) * COMPARISON_SCALE_STEP;
   const C = S.compare;
   const rows = stops.map((s) => {
     const label = C.label[s.partId] ?? partName(s.partId);
+    const speed = speedText(s.startSpeed);
     return {
       partId: s.partId,
       label,
       value: S.metres(s.metres),
+      speed: speed === null ? null : C.fromSpeed(speed),
       share: s.metres / scale,
       referenceShare: s.reference === null ? null : s.reference / scale,
-      ariaLabel: C.bar(label, s.metres),
+      ariaLabel: C.bar(label, s.metres, speed),
     };
   });
   const first = stops[0];
   const last = stops[stops.length - 1];
   const references = stops.filter((s) => s.reference !== null);
+  const lastName = partPhrase(last?.partId ?? '');
+  const firstName = partPhrase(first?.partId ?? '');
+  const firstSpeed = first?.startSpeed ?? null;
+  const lastSpeed = last?.startSpeed ?? null;
+  const speedsApart =
+    comparison.sameSpeedRatio !== null &&
+    firstSpeed !== null &&
+    lastSpeed !== null &&
+    Math.abs(firstSpeed - lastSpeed) > kmhToMetresPerSecond(COMPARISON_SAME_SPEED_KMH);
   return {
     title: C.title,
     rows,
-    summary: C.ratio(
-      partPhrase(last?.partId ?? ''),
-      partPhrase(first?.partId ?? ''),
-      comparison.ratio,
-    ),
+    summary:
+      speedsApart && comparison.sameSpeedRatio !== null
+        ? C.sameSpeedRatio(
+            lastName,
+            firstName,
+            comparison.sameSpeedRatio,
+            speedText(firstSpeed) ?? '',
+            speedText(lastSpeed) ?? '',
+          )
+        : C.ratio(lastName, firstName, comparison.ratio),
+    measuredNote: C.measuredFrom,
     referenceNote:
       references.length === 0
         ? null
@@ -400,7 +431,7 @@ export function postRunView(input: PostRunInput): PostRunView {
     score: S.score(result.total),
     scoreNotes,
     breakdown: breakdownTable(input),
-    comparison: comparisonView(result),
+    comparison: comparisonView(result, input.speedUnit),
     stops: stopsTable(input),
     events,
     coaching: mergeFeedback(
@@ -478,6 +509,7 @@ function renderComparison(root: HTMLElement, view: ViewComparison | null): void 
   const rows = el('div', 'post-run-compare-rows');
   for (const row of view.rows) {
     const label = el('span', 'post-run-compare-label', row.label);
+    if (row.speed !== null) label.append(el('small', 'post-run-compare-speed', row.speed));
     const track = el('span', 'post-run-compare-track');
     track.setAttribute('role', 'img');
     track.setAttribute('aria-label', row.ariaLabel);
@@ -500,6 +532,7 @@ function renderComparison(root: HTMLElement, view: ViewComparison | null): void 
   ];
   if (view.referenceNote !== null)
     children.push(el('p', 'menu-notes post-run-compare-note', view.referenceNote));
+  children.push(el('p', 'menu-notes post-run-compare-note', view.measuredNote));
   root.replaceChildren(...children);
 }
 

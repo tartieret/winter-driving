@@ -97,6 +97,20 @@ test('the page shows a loading screen until the app takes over (issue #167)', as
   expect(Math.abs((after?.x ?? 0) - (before?.x ?? 0))).toBeLessThan(2);
 });
 
+test('when the app fails to download, the loading line says so (issue #167)', async ({ page }) => {
+  await skipDisclaimer(page);
+  // The entry script loads; the app's own chunk (dist/assets/app-*.js) does not, as when offline.
+  await page.route(/\/assets\/app-[^/]*\.js$/, (route) => route.abort());
+  await page.goto('/');
+  const app = page.locator('#app');
+  await expect(app).toHaveAttribute('data-load-failed', 'true');
+  const status = page.locator('[data-boot-screen]').getByRole('status');
+  await expect(status).toHaveText(
+    'Winter Driving could not load. Check your connection, then reload the page.',
+  );
+  await expect(page.locator('[data-boot-screen] progress')).toHaveCount(0);
+});
+
 test('without JavaScript, the page says it needs JavaScript and WebGL (issue #167)', async ({
   request,
 }) => {

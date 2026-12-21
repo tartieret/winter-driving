@@ -3206,6 +3206,25 @@ R40, R43 and R44
     1.0), and a note naming the ticks. The distances are the ones the drill already scores and
     the Stops table shows: from where braking began to the stop. It shows for any drill of
     several parts that each have a stop; today only drill 1.
+  - **Speed at braking, and a fair headline (review of PR #168):** each row names the speed where
+    braking began, in the driver's unit ("Dry road, from 44 km/h"). The car coasts down more on
+    snow before the line, so a driver who brakes at the same place often brakes slower on snow,
+    and the raw ratio then undersells the surface. When the two speeds differ by more than 2 km/h,
+    the headline brings the snow stop to the dry stop's speed (the snow distance times the square
+    of the dry speed over the snow speed, as braking distance grows with the square of speed at a
+    steady deceleration) and says so plainly: "You braked at 44 km/h on the dry road and 39 km/h
+    on packed snow. At the same speed, the car would need about 2.2 times the distance on packed
+    snow (braking distance grows with the square of speed)." Within 2 km/h it keeps the raw
+    ratio. The bars and the numbers stay the measured distances. Chosen over the raw ratio with a
+    caveat because a caveat leaves the driver to do the sum, and the drill's lesson is the
+    surface, not the approach speed.
+  - **Two numbers for one stop:** a line under the panel says "These distances count from where
+    you started braking. The sign on the road counted from the stop line, so its number can
+    differ."
+  - **Load failure:** if a part of the app fails to download or start (offline, or a stale cache
+    after an update), the loading line becomes "Winter Driving could not load. Check your
+    connection, then reload the page." and the bar goes. That text lives in `src/main.ts`, since
+    it must show when the other chunks cannot load.
   - **Mark on the road:** during the packed snow part, an amber line across the snow lane and a
     small sign on a post between the two lanes, "Your dry stop" and "9 m past the line" (or "before
     the line"), at the same distance past the snow lane's stop line as the car's nose came to rest

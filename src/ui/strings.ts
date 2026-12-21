@@ -584,13 +584,43 @@ export const STRINGS = {
           ? `On ${last} the car needed ${times} times the distance it needed on the ${first}.`
           : `On ${last} the car needed ${times} times the distance it needed on the ${first}: less, this time.`;
       },
+      /**
+       * When the speeds at braking differ by more than `COMPARISON_SAME_SPEED_KMH` (owner-review
+       * R60): the last stop brought to the first stop's speed (the square of the speeds), with the
+       * two speeds, so the ratio compares the surfaces rather than how fast the driver arrived.
+       */
+      sameSpeedRatio: (
+        last: string,
+        first: string,
+        ratio: number,
+        firstSpeed: string,
+        lastSpeed: string,
+      ): string => {
+        const times = ratio.toFixed(1);
+        const speeds = `You braked at ${firstSpeed} on the ${first} and ${lastSpeed} on ${last}.`;
+        const why = '(braking distance grows with the square of speed)';
+        if (times === '1.0')
+          return `${speeds} At the same speed, the car would need about the same distance on ${last} ${why}.`;
+        return ratio > 1
+          ? `${speeds} At the same speed, the car would need about ${times} times the distance on ${last} ${why}.`
+          : `${speeds} At the same speed, the car would need about ${times} times the distance on ${last}, less this time ${why}.`;
+      },
+      /** Under a row's name: the speed where braking began ("from 44 km/h"). */
+      fromSpeed: (speed: string): string => `from ${speed}`,
+      /**
+       * Under the panel: the distances and the sign on the snow lane count from different places
+       * (owner-review R60), so one stop can show two numbers.
+       */
+      measuredFrom:
+        'These distances count from where you started braking. The sign on the road counted from the stop line, so its number can differ.',
       /** What the tick on each bar is, with the distances. */
       references: (refs: readonly { name: string; metres: number }[]): string =>
         `The white tick on each bar is the distance this drill allows, from published brake tests: ${refs
           .map((r) => `${r.name} ${Math.round(r.metres)} m`)
           .join(', ')}.`,
       /** The accessible label of a bar. */
-      bar: (name: string, metres: number): string => `${name}: ${Math.round(metres)} m`,
+      bar: (name: string, metres: number, speed: string | null): string =>
+        `${name}: ${Math.round(metres)} m${speed === null ? '' : `, braking from ${speed}`}`,
     },
     /** The stops of the drill, side by side. */
     stopsTitle: 'Stops',

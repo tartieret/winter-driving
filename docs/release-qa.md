@@ -22,12 +22,16 @@ the checks under `Unreleased`, then rename that heading to the release version.
   screen with "Winter Driving" and "Loading...", never "Under construction" or a white page, and
   that the title does not move when the home screen (or, on a first visit, the disclaimer) takes
   over. With JavaScript turned off, check the message that the app needs JavaScript and WebGL.
+  In the developer tools, block the request URL pattern `*assets/app-*` and reload: check that
+  the loading line turns into "Winter Driving could not load..." rather than "Loading..." forever.
   Then drive drill 1 with the keyboard, once in the chase view and once in the driver view: during
   the packed snow part, check that the amber line and the "Your dry stop" sign are readable on the
   approach and do not hide the stop line or the cones, and that you can tell whether the snow stop
   ran past the mark (in the chase view at rest, a long overshoot leaves the mark behind the camera;
-  the replay's top-down view shows both). On the results screen, check the two bars, the "times
-  the distance" line and the white ticks (12 m and 33 m) at 1280x800 and 1920x1080, with the
+  the replay's top-down view shows both). On the results screen, check the two bars with the speed at
+  braking under each name (in km/h, then in mph after switching the unit in Settings), the "times
+  the distance" line (worded "At the same speed" when the two speeds differ by more than 2 km/h),
+  the note that the sign counted from the stop line, and the white ticks (12 m and 33 m) at 1280x800 and 1920x1080, with the
   Retry and Next drill buttons still in view. Why: the tests check that each piece is there; only
   a person can judge whether the comparison reads at a glance and whether the sign is legible at
   speed on a real screen.
