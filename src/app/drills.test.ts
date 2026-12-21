@@ -3,7 +3,7 @@ import { createDrillRegistry, DRILLS } from '../scenarios/drills';
 import { tinyScenario } from '../scenarios/examples/tiny';
 import { isScenarioId } from '../scenarios/validate';
 import { STRINGS } from '../ui/strings';
-import { drillSlots, PLANNED_DRILLS } from './drills';
+import { drillSlots, nextDrill, PLANNED_DRILLS } from './drills';
 
 const withId = (id: string): typeof tinyScenario => ({ ...structuredClone(tinyScenario), id });
 
@@ -43,5 +43,30 @@ describe('drill list', () => {
       expect(planned, `${drill.id} is not a planned drill id`).toBeDefined();
       expect(drill.titleKey).toBe(planned?.titleKey);
     }
+  });
+});
+
+describe('next drill (issue #165, R59)', () => {
+  const ids = PLANNED_DRILLS.map((p) => p.id);
+
+  it('follows the drill list order through the app drills, and stops after the last', () => {
+    const available = drillSlots(DRILLS).filter((s) => s.drill !== undefined);
+    for (let i = 0; i < available.length - 1; i += 1) {
+      expect(nextDrill(available[i]?.id as string, DRILLS)?.id).toBe(available[i + 1]?.id);
+    }
+    expect(nextDrill(available[available.length - 1]?.id as string, DRILLS)).toBeNull();
+  });
+
+  it('skips drills that are not available yet', () => {
+    const registry = createDrillRegistry([
+      { scenario: withId(ids[0] as string), titleKey: 'feelTheGrip' },
+      { scenario: withId(ids[3] as string), titleKey: 'hillStart' },
+    ]);
+    expect(nextDrill(ids[0] as string, registry)?.id).toBe(ids[3]);
+    expect(nextDrill(ids[3] as string, registry)).toBeNull();
+  });
+
+  it('gives none for a drill that is not in the list', () => {
+    expect(nextDrill('not-a-drill', DRILLS)).toBeNull();
   });
 });

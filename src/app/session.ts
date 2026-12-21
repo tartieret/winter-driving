@@ -4,12 +4,13 @@
  * flow (`./app.ts`) drive it through a few methods; it never decides which screen shows.
  *
  * Flow: `boot()` starts the worker (`init`; Rapier compiles) and resolves on `ready`.
- * `drive(scenario)` sends `loadScenario` and `start`. While a run goes, the input sampler
+ * `drive(scenario)` sends `loadScenario` and `start` (`driveDrill` waits for the start key first). While a run goes, the input sampler
  * (src/input/sampler.ts) posts the driver's devices to the worker as they change (keys) and every
  * 4 ms (gamepad, mouse), whatever the frame rate; the worker smooths them per physics step, and
  * each animation frame draws the newest interpolated snapshot, with the HUD's input display from
  * the newest snapshot (owner review R45).
- * `restart()` sends `reset` and `start` (the loaded world is kept, so a restart is instant);
+ * `restart()` sends `reset` and `start` (the loaded world is kept, so a restart is instant; a drill
+ * then waits for the start key before `start`, see "The ready hold" below);
  * `pause()` and `resume()` stop and restart the simulation clock. Each `loadScenario` and `reset`
  * gets a new run id, with `SnapshotBuffer.startRun()` and `CameraRig.snap()`
  * (src/render/interpolation.ts, src/render/cameras.ts).
@@ -39,10 +40,10 @@
  *
  * A drill (`driveDrill`) runs its parts in order (src/scenarios/drills.ts, `DrillPart`; owner review
  * R38): when a part completes and another follows, the view holds still for `RESET_DELAY_MS` with
- * a notice naming the next part, then `reset` starts it from its own start state, as a free-drive
- * reset does. Each part's replay is scored when it arrives (src/coach/drillResult.ts); the drill's
- * result (`drillResult`, `onDrillResult`) comes once the drill is over, for the post-run screen
- * (#48). When a drill of several stops ends, the end notice shows their distances side by side
+ * a notice naming the next part, then `reset` puts the car at that part's own start state, as a
+ * free-drive reset does, where it waits for the start key (the ready hold). Each part's replay is
+ * scored when it arrives (src/coach/drillResult.ts); the drill's result (`drillResult`,
+ * `onDrillResult`) comes once the drill is over, for the post-run screen (#48). When a drill of several stops ends, the end notice shows their distances side by side
  * (drill 1: dry and packed snow). A restart starts the drill again from its first part.
  *
  * Replay (issue #49, spec 8.3, W6): the session keeps each drill part's decoded replay record
@@ -59,6 +60,15 @@
  * the view shows the frame rate and the main-thread time of each frame callback while a run goes
  * on the road (src/render/frameStats.ts), and the view's (`.scene-view`) data attributes carry them.
  * It is for the reference-laptop check (docs/release-qa.md): nothing changes without the flag.
+ *
+ * The ready hold (issue #165, owner review R59): a drill does not start moving at once. When a
+ * drill starts, restarts or moves on to its next part, the worker loads or resets the run (it
+ * then waits for `start`, src/worker/protocol.ts) and the session holds there: the car shows at
+ * its start pose, the brief and the start key show in the bar, and no `start` is sent until the
+ * driver presses it (`startHeld`). The hold only delays the `start` message: the worker's state
+ * and the run that follows are the same as without it, its clock and its replay begin with the
+ * run, and nothing acts on the car meanwhile (Product Rules 1 and 2). Free drive has no hold. The
+ * scene compiles during the hold, so the start is usually instant.
  *
  * Start without a frozen screen: after a new world loads or the quality changes, `start` and
  * `resume` wait until the scene's shaders are compiled and its textures uploaded (`goWarm`), so
@@ -165,6 +175,8 @@ export interface SessionEvents {
   onDrillPart?: (partId: string) => void;
   /** A drill is over and scored (every part run, or a part failed). */
   onDrillResult?: (result: DrillResult) => void;
+  /** The ready hold began (true: the run waits for the start key) or ended (module doc). */
+  onHold?: (holding: boolean) => void;
 }
 
 /**
@@ -289,6 +301,10 @@ export class DriveSession {
   private warming: 'start' | 'resume' | null = null;
   /** The world or the quality changed since the last warm-up: the next start or resume warms up. */
   private needsWarmUp = true;
+  /** Counts the changes that call for a warm-up, so a warm-up begun before one is not trusted. */
+  private sceneVersion = 0;
+  /** A drill run waits at its start for the driver's start key (module doc, "The ready hold"). */
+  private holding = false;
   /**
    * The start watch (module doc, "Start without a frozen screen"): when the clock last started
    * (`performance.now()`, ms), when a frame was last drawn since, and the longest gap so far.
@@ -434,7 +450,7 @@ export class DriveSession {
     this.trees?.setDensity(this.treeDensity);
     this.trees?.setDetailDistance(render.treeDetailDistance);
     // Settings open only from home or the pause menu: the next start or resume compiles first.
-    this.needsWarmUp = true;
+    this.invalidateWarm();
     for (const mode of CAMERA_MODES)
       this.rig.setFovFor(mode, settings.fieldOfViewDeg[mode] ?? DEFAULT_FOV_DEG[mode]);
     this.hud.setSpeedUnit(settings.speedUnit);
@@ -497,6 +513,7 @@ export class DriveSession {
   private load(scenario: Scenario, scoreOptions: Readonly<ScoreOptions>): void {
     this.feedback.unlock();
     this.cancelReset();
+    this.endHold();
     this.showWorld(scenario);
     this.scenario = scenario;
     this.scoreOptions = scoreOptions;
@@ -515,21 +532,84 @@ export class DriveSession {
       ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
     });
     this.prompts.startRun(scenario, this.partBrief(0));
-    // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header). The
+    // A drill waits for the start key (the ready hold). Free drive starts at once: `start` is
+    // accepted before the start-state snapshot arrives (src/worker/protocol.ts, header), and the
     // clock starts once a new world's shaders are compiled (`goWarm`).
-    this.goWarm('start');
+    if (this.drill) this.holdForStart();
+    else this.goWarm('start');
   }
 
-  /** Back to the start of the loaded scenario, and drives again at once. */
+  /**
+   * Back to the start of the loaded scenario: free drive drives again at once, a drill waits at its
+   * first part's start for the start key (the ready hold).
+   */
   restart(): void {
     this.feedback.unlock();
     this.cancelReset();
     this.cancelWarm();
+    this.endHold();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
     if (this.scenario) this.prompts.startRun(this.scenario, this.partBrief(0));
-    this.goWarm('start');
     // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
-    if (this.drill) this.startDrill();
+    if (this.drill) {
+      this.holdForStart();
+      this.startDrill();
+    } else {
+      this.goWarm('start');
+    }
+  }
+
+  /** Whether the run waits at its start for the start key (the ready hold). */
+  get waitingForStart(): boolean {
+    return this.holding;
+  }
+
+  /**
+   * Ends the ready hold and starts the run (the start key: Space, or A on a gamepad). Returns
+   * whether a run was waiting. Call from a key or button press (audio starts).
+   */
+  startHeld(): boolean {
+    if (!this.holding || this.failed || this.replayDriver !== null) return false;
+    this.endHold();
+    this.feedback.unlock();
+    this.goWarm('start');
+    return true;
+  }
+
+  /**
+   * The ready hold: the run is loaded or reset (the worker waits for `start`), and it stays so
+   * until `startHeld`. The scene compiles meanwhile, so the start that follows is quick.
+   */
+  private holdForStart(): void {
+    this.cancelWarm();
+    this.awaitingStart = false;
+    this.setRunning(false);
+    this.ended = false;
+    this.notice.hidden = true;
+    this.holding = true;
+    this.prompts.setReady(true);
+    this.events.onHold?.(true);
+    if (this.needsWarmUp) {
+      const version = this.sceneVersion;
+      const done = (): void => {
+        if (version === this.sceneVersion) this.needsWarmUp = false;
+      };
+      this.warmUp().then(done, () => undefined);
+    }
+  }
+
+  /** Leaves the ready hold, if the run was in it, without starting anything. */
+  private endHold(): void {
+    if (!this.holding) return;
+    this.holding = false;
+    this.prompts.setReady(false);
+    this.events.onHold?.(false);
+  }
+
+  /** The world or the quality changed: the next start or resume compiles first (`goWarm`). */
+  private invalidateWarm(): void {
+    this.needsWarmUp = true;
+    this.sceneVersion += 1;
   }
 
   /** The instruction bar's brief of the drill's part `index` (none in free drive). */
@@ -571,9 +651,12 @@ export class DriveSession {
     return this.ended;
   }
 
-  /** Restarts the simulation clock after `pause`; does nothing once the run has ended. */
+  /**
+   * Restarts the simulation clock after `pause`; does nothing once the run has ended. A run in its
+   * ready hold stays there: only the start key starts it.
+   */
   resume(): void {
-    if (this.ended) return;
+    if (this.ended || this.holding) return;
     this.feedback.unlock();
     // The worker restarts the input smoothing at `start` and `resume`.
     if (this.awaitingStart) {
@@ -730,7 +813,7 @@ export class DriveSession {
     );
     applyMaterialTier(this.world.group, this.materialTier);
     this.winter.scene.add(this.world.group);
-    this.needsWarmUp = true;
+    this.invalidateWarm();
     // The placeholder ground stays as a far snowfield, just under the lowest terrain.
     this.winter.ground.position.y = this.world.minY - 0.5;
     this.worldScenarioId = scenario.id;
@@ -921,8 +1004,9 @@ export class DriveSession {
       this.drillPart = part;
       this.partOfRun.set(this.runId, part);
       this.events.onDrillPart?.((this.drill.parts[part] as DrillPart).id);
-    }
-    if (drive) {
+      // A drill's next part waits for the start key, as its first part did (the ready hold).
+      this.holdForStart();
+    } else if (drive) {
       this.go('start');
     } else {
       this.awaitingStart = true;

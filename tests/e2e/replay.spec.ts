@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { skipDisclaimer } from './disclaimer';
+import { startHeldRun } from './hold';
 
 /**
  * The replay viewer (issue #49; spec 8.3; W6).
@@ -39,8 +40,10 @@ test('a drill run replays from the post-run screen and returns to it', async ({ 
   await page.getByRole('button', { name: 'Drills' }).click();
   await page.getByRole('button', { name: 'Start: ABS emergency stop' }).click();
   await expect(app).toHaveAttribute('data-screen', 'driving');
-  // Brake from the start and hold it until the run ends (the car stops).
+  // Brake from the start and hold it until the run ends (the car stops): held through the ready
+  // hold, the brake is on from the first step (owner review R59).
   await page.keyboard.down('ArrowDown');
+  await startHeldRun(page);
   await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
   await page.keyboard.up('ArrowDown');
 

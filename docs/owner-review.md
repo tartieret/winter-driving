@@ -3113,13 +3113,75 @@ R40, R43 and R44
   when a weight or a check changes.
 - **Open:** drill 1's run-up to the stop line is about 4 s, so the brief shows only that long
   before the cue replaces it; drill 4's car rolls back down the hill until the driver accelerates.
-  A first-time driver may want a moment before the car moves (alternative 2).
+  A first-time driver may want a moment before the car moves (alternative 2). Answered by R59:
+  every drill now waits at its start for the start key.
 - **Where:** `src/ui/drillGuide.ts`, `src/ui/drillPrompts.ts`, `src/ui/menus.ts`,
   `src/ui/strings.ts` (`drillGuide`, `coach.drills.*.steps` and cues, `postRun.checks`,
   `coach.checksWithAbs`), `src/coach/feedback.ts`, `src/coach/drillReport.ts`,
   `src/coach/sources.ts`,
   `src/scenarios/drill1FeelTheGrip.ts` and `src/scenarios/absOffDrill.ts` (cue markers),
   `src/ui/style.css`.
+
+### R59. Navigation between drills: a ready hold at every drill start, Retry and Next drill after a run, and the pause menu
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #165 ·
+**PR:** #166
+
+- **Decided:** (answers the owner's feedback: "When we are done with one skill, we should easily
+  have an option to retry or go to next skill", and the open point of R58: drills started moving
+  at once, so there was no time to read the brief)
+  - **The map before:** home leads to free drive (road choice, Start), the drill list (Start per
+    drill), settings (and controls) and about. A drill's Start put the car on the road and the
+    clock ran at once (drill 1 and 2 at 50 km/h, drill 4 rolling back on the hill). A drill of
+    two parts held 1.5 s with a notice, then started the next part at once. At the run's end the
+    post-run screen offered Retry (R), Replay (P) and Drill list (Esc); the replay went back to
+    it (Esc). Esc on the road opened the pause menu: Resume, Restart, Settings, Back to the menu.
+    R restarted at any time on the road. No gamepad button worked outside driving.
+  - **Ready hold:** every drill start, Retry, R and each later part of a drill (drill 1's packed
+    snow stop) now waits at the start: the car shows at its start pose, the clock is stopped, the
+    bar shows the brief and "Press Space (or A on a gamepad) to start." in yellow. The camera can
+    be changed (C) and the pause menu opened (Esc) meanwhile; Resume returns to the hold. The hold
+    only delays the worker's `start` message: the worker has already loaded or reset the run and
+    waits for it (src/worker/protocol.ts), so the run, its clock and its replay begin with the run
+    exactly as before, and nothing acts on the car (Product Rules 1 and 2). A worker test checks
+    that a run started after a 7 s wait records the same replay, byte for byte, as one started at
+    once. A key held during the hold (the brake) acts from the first step. Free drive has no hold:
+    it starts at rest, and its resets keep their timed restart (R32).
+  - **Post-run screen:** Retry, Next drill (with the next drill's name: "Next drill: Braking
+    without ABS"), Replay, Drill list, in that order. One of them is the primary action,
+    highlighted (filled blue with a white ring, the others outlined) and focused, so Enter presses
+    it: after a failed run, Retry (the lesson is not learnt yet); after a completed run, Next
+    drill; after the last drill (drill 7), Drill list, where the end-of-session message shows.
+    The list does not wrap back to drill 1. Keys: Enter the highlighted button, R retry, N next
+    drill, P replay, Esc drill list, listed under the buttons with the gamepad's.
+  - **Pause menu:** Resume, Retry (Restart in free drive), Drill list (drills only), Settings,
+    Home (was "Back to the menu"); R retries from the pause menu too, and a line lists the keys.
+    Leaving for the drill list (from the pause menu or the post-run screen) focuses the drill just
+    driven.
+  - **On the road:** the camera hint now says "R: restart" too ("Chase camera. C: change camera.
+    R: restart. Esc: pause."). R, C, Esc and Space were already reserved from the key bindings, so
+    no driving key clashes; N and P act only on the post-run screen.
+  - **Gamepad:** the app read no gamepad button for menus before. Now (standard mapping only, as
+    for driving): A presses the focused button or starts a run in its hold, B goes back as Esc
+    does, X retries as R does, Start pauses and resumes, the D-pad up and down moves the focus
+    through a menu. The triggers and the stick stay the driving controls; no command uses them.
+- **Alternatives:** (1) a countdown ("3, 2, 1") instead of a key (the driver may need longer to
+  read, and a countdown starts whether they are ready or not); (2) a start screen per drill before
+  the road (one more screen; the hold shows the road the brief talks about); (3) Next drill always
+  primary (after a failed run the driver would skip the drill they have not learnt); (4) wrapping
+  from drill 7 to drill 1 (the end-of-session message, with the official links, is where a session
+  of drills should end); (5) the hold in free drive too (it starts at rest, so there is nothing to
+  wait for).
+- **Why:** a first-time driver needs time to read what the drill asks before the car moves, and
+  the drill 4 car should not roll back before the driver is ready. After a run the obvious next
+  step should be one key away: try again when it went wrong, move on when it went right.
+- **Where:** `src/app/session.ts` (`startHeld`, `holdForStart`), `src/app/app.ts` (keys, gamepad,
+  post-run and pause navigation), `src/app/drills.ts` (`nextDrill`), `src/ui/postRun.ts`
+  (`postRunPrimary`, `setNavigation`), `src/ui/menus.ts` (`buildPause`), `src/ui/drillPrompts.ts`
+  (the start line), `src/input/padButtons.ts`, `src/ui/strings.ts` (`postRun`, `pause`,
+  `drillRun.pressToStart`, `drive.camera`), `src/ui/style.css`.
+- **To reverse:** the hold is `holdForStart` in `src/app/session.ts` (calling `goWarm('start')`
+  there instead restores the instant start); the primary action is `postRunPrimary`.
 
 ## Blocked
 

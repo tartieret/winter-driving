@@ -59,3 +59,16 @@ export function drillSlots(registry: DrillRegistry = DRILLS): DrillSlot[] {
     }));
   return [...planned, ...extra];
 }
+
+/**
+ * The drill after `id` in the drill list (`drillSlots` order), skipping drills not available yet,
+ * or null when `id` is the last available drill or not in the list (issue #165, owner review
+ * R59): the post-run screen's "Next drill". The list does not wrap: after the last drill the
+ * driver goes back to the drill list, where the end-of-session message shows.
+ */
+export function nextDrill(id: string, registry: DrillRegistry = DRILLS): DrillEntry | null {
+  const slots = drillSlots(registry);
+  const index = slots.findIndex((s) => s.id === id);
+  if (index < 0) return null;
+  return slots.slice(index + 1).find((s) => s.drill !== undefined)?.drill ?? null;
+}

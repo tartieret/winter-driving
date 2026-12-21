@@ -317,9 +317,16 @@ export const STRINGS = {
   pause: {
     title: 'Paused',
     resume: 'Resume',
+    /** Free drive: back to the road's start, at rest. */
     restart: 'Restart',
+    /** A drill: the drill again from its first part (issue #165, owner review R59). */
+    retry: 'Retry',
+    drillList: 'Drill list',
     settings: 'Settings',
-    menu: 'Back to the menu',
+    menu: 'Home',
+    /** The keys of the pause menu. */
+    keys: (drill: boolean): string =>
+      `Esc: resume. R: ${drill ? 'retry' : 'restart'}. Gamepad: Start or B resumes, A presses the highlighted button, X ${drill ? 'retries' : 'restarts'}.`,
   },
 
   drive: {
@@ -328,7 +335,7 @@ export const STRINGS = {
     mouseCentre: 'Mouse steering: the centre mark is straight ahead, the end marks full lock.',
     /** The `?perf` frame-cost readout before a run goes on the road (developer-facing, #53). */
     perfWaiting: 'Frame cost: measured while driving.',
-    camera: (name: string): string => `${name} camera. C: change camera. Esc: pause.`,
+    camera: (name: string): string => `${name} camera. C: change camera. R: restart. Esc: pause.`,
     recordingLimit: 'This drive reached the 10 minute recording limit. Press R to drive again.',
     /**
      * A drill run reached its end (src/app/session.ts): shown while its result is computed, then
@@ -358,6 +365,11 @@ export const STRINGS = {
     } as Readonly<Record<string, string>>,
     /** For a next part with no line of its own. */
     nextPartOther: 'Next part of the drill.',
+    /**
+     * The ready hold (issue #165, owner review R59): the car waits at its start pose, the clock
+     * stopped, until the driver presses the start key. Under the part's brief in the bar.
+     */
+    pressToStart: 'Press Space (or A on a gamepad) to start.',
     /** A part's name in the end notice's stopping distances, by part id. */
     partName: {
       dry: 'dry',
@@ -611,7 +623,24 @@ export const STRINGS = {
     /** Shown next to the replay button when the run left no replay to show. */
     replaySoon: 'No replay was recorded for this run.',
     drillList: 'Drill list',
-    keys: 'R: retry. P: replay. Esc: drill list.',
+    /** The drill after this one in the list (issue #165, owner review R59). */
+    next: 'Next drill',
+    /** The Next drill button, with the next drill's name. */
+    nextTitle: (drill: string): string => `Next drill: ${drill}`,
+    /**
+     * The keys of the post-run screen; Enter presses the focused button, which is the primary
+     * action when the screen opens (`postRunPrimary`).
+     */
+    keys: (hasNext: boolean, hasReplay: boolean): string =>
+      [
+        'Enter: the highlighted button.',
+        'R: retry.',
+        ...(hasNext ? ['N: next drill.'] : []),
+        ...(hasReplay ? ['P: replay.'] : []),
+        'Esc: drill list.',
+      ].join(' '),
+    /** The gamepad's buttons on the post-run screen and the pause menu (owner review R59). */
+    padKeys: 'Gamepad: A presses the highlighted button, X retries, B goes back.',
   },
 
   /**

@@ -10,6 +10,7 @@ import {
   eventText,
   MAX_EVENTS_PER_PART,
   mergeFeedback,
+  postRunPrimary,
   postRunView,
   reactionKind,
   runEvents,
@@ -413,5 +414,28 @@ describe('postRunView', () => {
 
   it('never words a recording-limit end as anything but the limit', () => {
     expect(S.outcome.failed.recordLimit).toContain('recording limit');
+  });
+});
+
+describe('postRunPrimary (issue #165, R59)', () => {
+  it('offers Retry first after a failed run, with or without a next drill', () => {
+    expect(postRunPrimary('failed', true)).toBe('retry');
+    expect(postRunPrimary('failed', false)).toBe('retry');
+  });
+
+  it('offers the next drill after a completed run, or the drill list after the last one', () => {
+    expect(postRunPrimary('completed', true)).toBe('next');
+    expect(postRunPrimary('completed', false)).toBe('drillList');
+  });
+});
+
+describe('post-run keys line', () => {
+  it('names N and P only when the next drill and the replay are there', () => {
+    expect(STRINGS.postRun.keys(true, true)).toBe(
+      'Enter: the highlighted button. R: retry. N: next drill. P: replay. Esc: drill list.',
+    );
+    expect(STRINGS.postRun.keys(false, false)).toBe(
+      'Enter: the highlighted button. R: retry. Esc: drill list.',
+    );
   });
 });

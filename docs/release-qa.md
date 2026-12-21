@@ -16,6 +16,22 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Navigation between drills and the ready hold (issue #165, R59, PR #166).** With the keyboard only, then
+  with an Xbox or PlayStation gamepad only (no keyboard), on a laptop at 1280x800: start drill 1
+  from the drill list and check that the car waits at its start with the brief and "Press Space
+  (or A on a gamepad) to start." in the bar, the speed on the HUD not changing, for as long as you
+  wait; change the camera (C) and open and close the pause menu during the wait; then start it.
+  Check that drill 1's packed snow part waits again, and that drill 4's car does not roll back
+  before you start. Finish a drill well and one badly: after the good run "Next drill" is
+  highlighted and Enter (or A) starts the next drill, waiting at its start; after the bad run
+  "Retry" is highlighted; after drill 7, "Drill list". Try R, N, P and Esc on the results screen,
+  and Resume, Retry, Drill list and Home in the pause menu (R retries there too). With the gamepad:
+  A presses the highlighted button, the D-pad moves between buttons, B goes back, X retries, Start
+  pauses and resumes. Check that holding the brake through the wait brakes from the first moment,
+  and that a gamepad button never moves the car. Why: the end-to-end tests drive the keyboard
+  only; whether the wait feels natural, whether the highlighted action is the one a driver wants,
+  and how a real gamepad behaves need a person and a pad.
+
 - **Drill instructions at the bottom, what to do and when, and the score explained (issue #163,
   R58, PR #164).** With someone who has never used the simulator, on a laptop at 1280x800 and on a
   1920x1080 screen: open the drill list and ask them, without help, what drill 1 asks, when to

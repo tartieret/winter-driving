@@ -739,19 +739,33 @@ function buildMyData(clearData: () => Promise<void>): {
 export interface PauseScreen {
   root: HTMLElement;
   resume: HTMLButtonElement;
+  /** Restart (free drive) or Retry (a drill): the run again from its start. */
   restart: HTMLButtonElement;
+  /** Back to the drill list (drills only). */
+  drillList: HTMLButtonElement;
   settings: HTMLButtonElement;
   menu: HTMLButtonElement;
+  /** Labels the menu for a drill (Retry, Drill list) or free drive (Restart, no drill list). */
+  setDrill: (drill: boolean) => void;
 }
 
+/** The pause menu (issue #165, owner review R59): Resume, Retry, Drill list, Settings, Home. */
 export function buildPause(): PauseScreen {
   const root = screen('pause', el('h2', undefined, STRINGS.pause.title));
   const nav = el('nav', 'menu-nav');
   const resume = button(STRINGS.pause.resume);
   const restart = button(STRINGS.pause.restart);
+  const drillList = button(STRINGS.pause.drillList);
   const settings = button(STRINGS.pause.settings);
   const menu = button(STRINGS.pause.menu);
-  nav.append(resume, restart, settings, menu);
-  root.append(nav);
-  return { root, resume, restart, settings, menu };
+  nav.append(resume, restart, drillList, settings, menu);
+  const keys = el('p', 'menu-notes');
+  root.append(nav, keys);
+  const setDrill = (drill: boolean): void => {
+    restart.textContent = drill ? STRINGS.pause.retry : STRINGS.pause.restart;
+    drillList.hidden = !drill;
+    keys.textContent = STRINGS.pause.keys(drill);
+  };
+  setDrill(false);
+  return { root, resume, restart, drillList, settings, menu, setDrill };
 }

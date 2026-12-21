@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { skipDisclaimer } from './disclaimer';
+import { startHeldRun } from './hold';
 
 // The app shell on the default page (src/app/app.ts): home, free drive, pause, restart, drills and
 // settings. This runs the real worker, Rapier, input and rendering together.
@@ -42,7 +43,7 @@ async function speed(page: Page): Promise<number> {
 
 /**
  * Arms the brake for the next run, in the page: the HUD speed is integrated every 10 ms over the
- * page's own clock while the driving screen shows, and once the car has covered `metres` (or a
+ * page's own clock while the driving screen shows and the run goes (not in the ready hold), and once the car has covered `metres` (or a
  * drill cue shows, if that comes first) the page presses the brake key itself, at once. Call it
  * before starting the run. The press happens where the distance is measured, so no Playwright
  * round trip or polling interval delays it. With software WebGL on a loaded runner the main thread
@@ -58,7 +59,9 @@ async function armBrakeAtDistance(page: Page, metres: number): Promise<void> {
     let last = performance.now();
     const timer = setInterval(() => {
       const now = performance.now();
-      if (document.getElementById('app')?.dataset['screen'] === 'driving') {
+      const host = document.getElementById('app');
+      // Not while the drill waits at its start (the ready hold): the car is not moving yet.
+      if (host?.dataset['screen'] === 'driving' && host.dataset['hold'] === undefined) {
         const kmh = Number(document.querySelector('[data-testid="speed"]')?.textContent ?? 0);
         w.travelled += ((kmh / 3.6) * (now - last)) / 1000;
         w.peakKmh = Math.max(w.peakKmh, kmh);
@@ -169,10 +172,10 @@ test('the training area loads and drives (issue #36)', async ({ page }) => {
   await page.keyboard.down('ArrowUp');
   await expect.poll(() => speed(page)).toBeGreaterThan(5);
   await page.keyboard.up('ArrowUp');
-  // Back to the menu, then the loop still loads after it.
+  // Home, then the loop still loads after it.
   await page.keyboard.press('Escape');
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'pause');
-  await page.getByRole('button', { name: 'Back to the menu' }).click();
+  await page.getByRole('button', { name: 'Home' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'home');
   await page.getByRole('button', { name: 'Free drive' }).click();
   await page.getByRole('radio', { name: 'Loop on packed snow', exact: true }).check();
@@ -245,12 +248,12 @@ test('pause: restart is instant, resume and back to the menu work', async ({ pag
   );
   expect(restartMs).toBeLessThan(1000);
 
-  // Esc then Resume drives on; Esc then Back to the menu shows home.
+  // Esc then Resume drives on; Esc then Home shows home.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(app).toHaveAttribute('data-screen', 'driving');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Back to the menu' }).click();
+  await page.getByRole('button', { name: 'Home' }).click();
   await expect(app).toHaveAttribute('data-screen', 'home');
   expect(errors).toEqual([]);
 });
@@ -316,6 +319,7 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
+  await startHeldRun(page);
   // At 50 km/h, 30 m (about 2.2 s) before the braking line: brake 10 m after the start, or at
   // the drill's cue if that comes first, and hold it until the run ends (the keyboard ramps it to
   // full in 0.5 s). The car stops near the line, well short of the cones 35 m after it.
@@ -351,21 +355,30 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   // The stop, with the speed at braking.
   await expect(postRun.getByRole('rowheader', { name: 'Speed at braking' })).toBeVisible();
   await expect(postRun.getByRole('button', { name: 'Replay' })).toBeEnabled();
-  await expect(postRun.getByRole('button', { name: 'Retry' })).toBeFocused();
+  // After a completed run, the next drill is the primary action, focused (owner review R59).
+  await expect(postRun.getByRole('button', { name: /^Next drill: / })).toBeFocused();
+  await expect(postRun.getByRole('button', { name: 'Retry' })).toBeVisible();
   await shoot(page, 'post-run-drill-2');
-  // Retry starts the drill again in under 1 s (issue #48): from the click to the car back at
-  // 50 km/h on the road, timed in the page (Playwright's own round trips do not count).
+  // Retry starts the drill again in under 1 s (issue #48): from the click to the car back at its
+  // start at 50 km/h, waiting for the start key (the ready hold, R59), timed in the page
+  // (Playwright's own round trips do not count).
   await page.evaluate(() => {
     const w = window as unknown as { retryMs?: number };
     const speedNode = document.querySelector('[data-testid="speed"]');
-    const retry = document.querySelector<HTMLButtonElement>('[data-menu="postRun"] .menu-button');
+    const retry = [
+      ...document.querySelectorAll<HTMLButtonElement>('[data-menu="postRun"] .menu-button'),
+    ].find((b) => b.textContent === 'Retry');
     retry?.addEventListener(
       'click',
       () => {
         const t0 = performance.now();
         const observer = new MutationObserver(() => {
           const app = document.getElementById('app');
-          if (app?.dataset['screen'] === 'driving' && Number(speedNode?.textContent) > 40) {
+          if (
+            app?.dataset['screen'] === 'driving' &&
+            app.dataset['hold'] === 'ready' &&
+            Number(speedNode?.textContent) > 40
+          ) {
             w.retryMs = performance.now() - t0;
             observer.disconnect();
           }
@@ -384,10 +397,11 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
     })
     .then((h) => h.jsonValue() as Promise<number>);
   process.stdout.write(
-    `drill 2 retry: driving at speed ${retryMs.toFixed(0)} ms after the click\n`,
+    `drill 2 retry: back at the start at speed ${retryMs.toFixed(0)} ms after the click\n`,
   );
   expect(retryMs).toBeLessThan(1000);
   await expect(app).not.toHaveAttribute('data-run-outcome', /.*/);
+  await startHeldRun(page);
   // The run ends again; R on the post-run screen retries too, Esc goes to the drill list with
   // the end-of-session message and its official links.
   await page.waitForTimeout(1500);
@@ -396,6 +410,7 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   await page.keyboard.up('ArrowDown');
   await page.keyboard.press('KeyR');
   await expect(app).toHaveAttribute('data-screen', 'driving');
+  await startHeldRun(page);
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
   await page.waitForTimeout(1500);
   await page.keyboard.down('ArrowDown');
@@ -415,6 +430,97 @@ test('drill 2: press the brake and hold it, the run ends on the post-run screen,
   expect(errors).toEqual([]);
 });
 
+test('after a drill: Next drill waits at its start for Space; Retry and R hold it again (issue #165)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await openHome(page);
+  await page.getByRole('button', { name: 'Drills' }).click();
+  await armBrakeAtDistance(page, 10);
+  await page.locator('.drill-item[data-drill="drill-2-abs-stop"]').getByRole('button').click();
+  const app = page.locator('#app');
+  // Drill 2 waits at its start (owner review R59): the car at 50 km/h on the HUD, the clock
+  // stopped (the speed does not change), the start key in the bar.
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(app).toHaveAttribute('data-hold', 'ready');
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  const held = await speed(page);
+  await page.waitForTimeout(1500);
+  expect(await speed(page)).toBe(held);
+  await expect(app).toHaveAttribute('data-hold', 'ready');
+  await page.keyboard.press('Space');
+  await expect(app).not.toHaveAttribute('data-hold', /.*/);
+  await holdArmedBrake(page);
+  await expect(app).toHaveAttribute('data-screen', 'postRun', { timeout: 30_000 });
+  await page.keyboard.up('ArrowDown');
+  await expect(app).toHaveAttribute('data-drill-outcome', 'completed', { timeout: 10_000 });
+
+  // A completed run: Next drill is the primary action, focused, with Retry beside it.
+  const postRun = page.locator('[data-menu="postRun"]');
+  const next = postRun.getByRole('button', { name: 'Next drill: Braking without ABS' });
+  await expect(next).toBeFocused();
+  await expect(next).toHaveAttribute('data-primary', 'true');
+  await expect(postRun.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(postRun.locator('.post-run-keys')).toContainText('N: next drill.');
+  await shoot(page, 'post-run-completed');
+
+  // Enter presses it: drill 3, waiting at its start for the start key.
+  await page.keyboard.press('Enter');
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(app).toHaveAttribute('data-hold', 'ready');
+  const prompt = page.getByTestId('drill-prompt');
+  await expect(prompt).toContainText('Stop without ABS');
+  await expect(prompt).toContainText('Press Space (or A on a gamepad) to start.');
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  const held3 = await speed(page);
+  await page.waitForTimeout(1000);
+  expect(await speed(page)).toBe(held3);
+  // Space starts it: the brake now slows the car.
+  await page.keyboard.press('Space');
+  await expect(app).not.toHaveAttribute('data-hold', /.*/);
+  await page.keyboard.down('ArrowDown');
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeLessThan(30);
+  await page.keyboard.up('ArrowDown');
+
+  // The pause menu: Resume, Retry, Drill list, Settings, Home. Retry holds the drill at its
+  // start again.
+  await page.keyboard.press('Escape');
+  await expect(app).toHaveAttribute('data-screen', 'pause');
+  const pause = page.locator('[data-menu="pause"]');
+  await expect(pause.getByRole('button')).toHaveText([
+    'Resume',
+    'Retry',
+    'Drill list',
+    'Settings',
+    'Home',
+  ]);
+  await shoot(page, 'pause-drill');
+  await pause.getByRole('button', { name: 'Retry' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(app).toHaveAttribute('data-hold', 'ready');
+  await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
+  // Resume from a pause during the hold keeps the hold: only the start key starts the run.
+  await page.keyboard.press('Escape');
+  await pause.getByRole('button', { name: 'Resume' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'driving');
+  await expect(app).toHaveAttribute('data-hold', 'ready');
+  await page.keyboard.press('Space');
+  await expect(app).not.toHaveAttribute('data-hold', /.*/);
+  // R restarts at once: back at the start, waiting.
+  await page.waitForTimeout(500);
+  await page.keyboard.press('KeyR');
+  await expect(app).toHaveAttribute('data-hold', 'ready');
+  // Pause, then Drill list: the list, with drill 3's Start focused.
+  await page.keyboard.press('Escape');
+  await pause.getByRole('button', { name: 'Drill list' }).click();
+  await expect(app).toHaveAttribute('data-screen', 'drills');
+  await expect(
+    page.locator('.drill-item[data-drill="drill-3-abs-off"]').locator('.drill-start'),
+  ).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test('drill 3 (braking without ABS) runs from the drill list to its end (issue #39)', async ({
   page,
 }) => {
@@ -426,6 +532,7 @@ test('drill 3 (braking without ABS) runs from the drill list to its end (issue #
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
+  await startHeldRun(page);
   // The drill starts at 50 km/h with ABS off; holding the brake stops the car short of the
   // cones (locked) and ends the run, completed, on the post-run screen (#48).
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
@@ -440,6 +547,7 @@ test('drill 3 (braking without ABS) runs from the drill list to its end (issue #
   await page.keyboard.press('KeyR');
   await expect(app).toHaveAttribute('data-screen', 'driving');
   await expect(app).not.toHaveAttribute('data-run-outcome', /.*/);
+  await startHeldRun(page);
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(40);
   expect(errors).toEqual([]);
 });
@@ -453,6 +561,7 @@ test('drill 4: pull away up the hill, the run ends at the top with a score', asy
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
+  await startHeldRun(page);
   // At rest halfway up the 8 % climb, TCS on: hold the accelerator until the car crosses the top
   // of the climb, 50 m ahead (about 10 s with TCS holding the wheels near their peak).
   await page.keyboard.down('ArrowUp');
@@ -478,6 +587,7 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
+  await startHeldRun(page);
   // At 72 km/h, 60 m before the curve: without steering the car leaves the road at the curve
   // (the drill never steers for the driver), and the run ends failed, with a report.
   await expect.poll(() => speed(page), { timeout: 10_000 }).toBeGreaterThan(60);
@@ -492,6 +602,16 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await expect(
     page.getByText(/^A failed run scores at most 60: this run would have scored \d+\.$/),
   ).toBeVisible();
+  // After a failed run, Retry is the primary action, focused (owner review R59); the next drill
+  // is offered too.
+  const postRun = page.locator('[data-menu="postRun"]');
+  await expect(postRun.getByRole('button', { name: 'Retry' })).toBeFocused();
+  await expect(postRun.getByRole('button', { name: 'Retry' })).toHaveAttribute(
+    'data-primary',
+    'true',
+  );
+  await expect(postRun.getByRole('button', { name: /^Next drill: / })).toBeVisible();
+  await shoot(page, 'post-run-failed');
   expect(errors).toEqual([]);
 });
 
@@ -529,6 +649,13 @@ test('a drill shows its brief at the bottom at the start, then its cue at the ma
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
   const prompt = page.getByTestId('drill-prompt');
+  // The ready hold (R59): the brief and the start key show while the car waits at its start.
+  await expect(prompt).toBeVisible();
+  await expect(prompt.locator('.drill-prompt-start')).toHaveText(
+    'Press Space (or A on a gamepad) to start.',
+  );
+  await startHeldRun(page);
+  await expect(prompt.locator('.drill-prompt-start')).toBeHidden();
   // Drill 2: the brief first (goal, then what to do and when; issue #163), then at the braking
   // line (about 2.2 s at 50 km/h) its cue, in place of the brief.
   const seen = (await page
@@ -577,8 +704,9 @@ test('drill 6: braking to a stop before the curve ends the run failed, with a sc
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
-  // The drill's brief shows over the road as the run starts.
+  // The drill's brief shows over the road while it waits at its start.
   await expect(page.getByTestId('drill-prompt')).toContainText('Stability control is off');
+  await startHeldRun(page);
   // At 62 km/h, 60 m before the curve: brake straight away and hold it. The car stops on the
   // straight (about 2.5 s with ABS on packed snow), and a car that stops does not complete the
   // drill, which is about driving through the curve.
@@ -607,6 +735,7 @@ test('drill 7: change lanes at 70 km/h, the run ends with a score', async ({ pag
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');
+  await startHeldRun(page);
   // At 70 km/h in the right lane, 75 m (about 3.9 s) before the cones that close it: a short tap
   // left, then a short tap right to straighten (the keyboard's range at this speed is about half
   // of full lock, so holding a key turns far more than a lane change needs). Whether the car
