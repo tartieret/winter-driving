@@ -4,12 +4,13 @@
  * flow (`./app.ts`) drive it through a few methods; it never decides which screen shows.
  *
  * Flow: `boot()` starts the worker (`init`; Rapier compiles) and resolves on `ready`.
- * `drive(scenario)` sends `loadScenario` and `start`. While a run goes, the input sampler
+ * `drive(scenario)` sends `loadScenario` and `start` (`driveDrill` waits for the start key first). While a run goes, the input sampler
  * (src/input/sampler.ts) posts the driver's devices to the worker as they change (keys) and every
  * 4 ms (gamepad, mouse), whatever the frame rate; the worker smooths them per physics step, and
  * each animation frame draws the newest interpolated snapshot, with the HUD's input display from
  * the newest snapshot (owner review R45).
- * `restart()` sends `reset` and `start` (the loaded world is kept, so a restart is instant);
+ * `restart()` sends `reset` and `start` (the loaded world is kept, so a restart is instant; a drill
+ * then waits for the start key before `start`, see "The ready hold" below);
  * `pause()` and `resume()` stop and restart the simulation clock. Each `loadScenario` and `reset`
  * gets a new run id, with `SnapshotBuffer.startRun()` and `CameraRig.snap()`
  * (src/render/interpolation.ts, src/render/cameras.ts).
@@ -39,11 +40,18 @@
  *
  * A drill (`driveDrill`) runs its parts in order (src/scenarios/drills.ts, `DrillPart`; owner review
  * R38): when a part completes and another follows, the view holds still for `RESET_DELAY_MS` with
- * a notice naming the next part, then `reset` starts it from its own start state, as a free-drive
- * reset does. Each part's replay is scored when it arrives (src/coach/drillResult.ts); the drill's
- * result (`drillResult`, `onDrillResult`) comes once the drill is over, for the post-run screen
- * (#48). When a drill of several stops ends, the end notice shows their distances side by side
+ * a notice naming the next part, then `reset` puts the car at that part's own start state, as a
+ * free-drive reset does, where it waits for the start key (the ready hold). Each part's replay is
+ * scored when it arrives (src/coach/drillResult.ts); the drill's result (`drillResult`,
+ * `onDrillResult`) comes once the drill is over, for the post-run screen (#48). When a drill of several stops ends, the end notice shows their distances side by side
  * (drill 1: dry and packed snow). A restart starts the drill again from its first part.
+ *
+ * Stop marks (issue #167): a drill whose parts brake at stop lines of their own (drill 1) shows,
+ * from its second part on, where each earlier part's car stopped, as an amber line and a sign
+ * across the current part's lane, at the same distance past its line ("Your dry stop", "9 m past
+ * the line"; src/render/stopMarks.ts). The replay shows each part's stop on the other parts'
+ * lanes. The view's `data-stop-marks` lists the parts whose stops show. Render only: the marks
+ * are not in the physics world, and nothing reads them back (Product Rule 1).
  *
  * Replay (issue #49, spec 8.3, W6): the session keeps each drill part's decoded replay record
  * (`drillReplays`). `startReplay(driver)` hands the view to a replay driver (the replay viewer,
@@ -59,6 +67,15 @@
  * the view shows the frame rate and the main-thread time of each frame callback while a run goes
  * on the road (src/render/frameStats.ts), and the view's (`.scene-view`) data attributes carry them.
  * It is for the reference-laptop check (docs/release-qa.md): nothing changes without the flag.
+ *
+ * The ready hold (issue #165, owner review R59): a drill does not start moving at once. When a
+ * drill starts, restarts or moves on to its next part, the worker loads or resets the run (it
+ * then waits for `start`, src/worker/protocol.ts) and the session holds there: the car shows at
+ * its start pose, the brief and the start key show in the bar, and no `start` is sent until the
+ * driver presses it (`startHeld`). The hold only delays the `start` message: the worker's state
+ * and the run that follows are the same as without it, its clock and its replay begin with the
+ * run, and nothing acts on the car meanwhile (Product Rules 1 and 2). Free drive has no hold. The
+ * scene compiles during the hold, so the start is usually instant.
  *
  * Start without a frozen screen: after a new world loads or the quality changes, `start` and
  * `resume` wait until the scene's shaders are compiled and its textures uploaded (`goWarm`), so
@@ -76,6 +93,13 @@ import {
   type DrillResult,
 } from '../coach/drillResult';
 import { drillRunReport, type DrillRunReport } from '../coach/drillReport';
+import {
+  partStop,
+  replayStopMarks,
+  stopMarksOnLane,
+  type PartStop,
+  type StopMark,
+} from '../coach/stopMarks';
 import { decodeReplay, type ReplayRecord } from '../coach/replay';
 import { outcomeForEnd, type ScoreOptions } from '../coach/score';
 import { CarFeedback } from '../feedback/feedback';
@@ -122,12 +146,15 @@ import {
   type WinterScene,
 } from '../render/scene';
 import { GENERIC_SEDAN_DIMENSIONS, SedanModel } from '../render/sedan';
+import { CAR_NOSE_AHEAD, StopMarks, type StopMarkView } from '../render/stopMarks';
 import type { DrillEntry, DrillPart } from '../scenarios/drills';
 import { buildRoadGeometry, type RoadGeometry } from '../scenarios/geometry';
 import { RUN_EVENT } from '../scenarios/run';
 import { safeResetStart } from '../scenarios/safeReset';
 import type { Scenario, StartState } from '../scenarios/types';
 import { DrillPrompts } from '../ui/drillPrompts';
+import { drillBrief, type DrillBrief } from '../ui/drillGuide';
+import { DEFAULT_SPEED_UNIT, type SpeedUnit } from '../ui/units';
 import { Hud } from '../ui/hud';
 import { LowFrameRateMonitor } from '../ui/hudModel';
 import type { Settings } from '../ui/storage';
@@ -163,6 +190,8 @@ export interface SessionEvents {
   onDrillPart?: (partId: string) => void;
   /** A drill is over and scored (every part run, or a part failed). */
   onDrillResult?: (result: DrillResult) => void;
+  /** The ready hold began (true: the run waits for the start key) or ended (module doc). */
+  onHold?: (holding: boolean) => void;
 }
 
 /**
@@ -202,6 +231,8 @@ export class DriveSession {
   readonly hud = new Hud();
   /** The drill's brief and its markers' prompts over the view (src/ui/drillPrompts.ts). */
   private readonly prompts = new DrillPrompts();
+  /** The speed unit of the settings, for the instruction bar's speeds. */
+  private speedUnit: SpeedUnit = DEFAULT_SPEED_UNIT;
   /** The low-frame-rate warning (spec 10), fed only while a run goes on the road. */
   private readonly frameRate = new LowFrameRateMonitor();
   /**
@@ -271,6 +302,12 @@ export class DriveSession {
   private result: DrillResult | null = null;
   /** The decoded replay record of each part of the drill scored so far, in order. */
   private replays: DrillPartReplay[] = [];
+  /** The stop marks drawn on the road (module doc, "Stop marks"). */
+  private readonly stopMarks = new StopMarks();
+  /** Where each part of the drill run so far stopped, against its own stop line. */
+  private partStops: PartStop[] = [];
+  /** The stop marks of the live run (none in free drive and in a drill's first part). */
+  private liveMarks: StopMarkView[] = [];
   /** The replay shown instead of the live run, or null. */
   private replayDriver: ReplayDriver | null = null;
   /** The live camera, restored when a replay ends. */
@@ -285,6 +322,10 @@ export class DriveSession {
   private warming: 'start' | 'resume' | null = null;
   /** The world or the quality changed since the last warm-up: the next start or resume warms up. */
   private needsWarmUp = true;
+  /** Counts the changes that call for a warm-up, so a warm-up begun before one is not trusted. */
+  private sceneVersion = 0;
+  /** A drill run waits at its start for the driver's start key (module doc, "The ready hold"). */
+  private holding = false;
   /**
    * The start watch (module doc, "Start without a frozen screen"): when the clock last started
    * (`performance.now()`, ms), when a frame was last drawn since, and the longest gap so far.
@@ -339,7 +380,12 @@ export class DriveSession {
     this.frameRenderer = new FrameRenderer(this.renderer, this.winter);
     const dims = GENERIC_SEDAN_DIMENSIONS;
     this.car = new SedanModel(dims);
-    this.winter.scene.add(this.car.root, this.car.contactShadow, this.car.effects.group);
+    this.winter.scene.add(
+      this.car.root,
+      this.car.contactShadow,
+      this.car.effects.group,
+      this.stopMarks.group,
+    );
     this.rig = new CameraRig(this.winter.camera, dims, START_CAMERA);
 
     // Input: the merged keyboard, gamepad and mouse layer, with the driver's bindings. The aids
@@ -430,10 +476,11 @@ export class DriveSession {
     this.trees?.setDensity(this.treeDensity);
     this.trees?.setDetailDistance(render.treeDetailDistance);
     // Settings open only from home or the pause menu: the next start or resume compiles first.
-    this.needsWarmUp = true;
+    this.invalidateWarm();
     for (const mode of CAMERA_MODES)
       this.rig.setFovFor(mode, settings.fieldOfViewDeg[mode] ?? DEFAULT_FOV_DEG[mode]);
     this.hud.setSpeedUnit(settings.speedUnit);
+    this.speedUnit = settings.speedUnit;
     this.feedback.applySettings(settings);
     this.resize();
   }
@@ -469,6 +516,7 @@ export class DriveSession {
   startReplay(driver: ReplayDriver): void {
     if (this.replayDriver === null) this.liveCamera = this.rig.mode;
     this.replayDriver = driver;
+    this.showStopMarks(this.replayMarks());
     this.replayFramer.reset();
     this.rig.snap();
   }
@@ -477,6 +525,7 @@ export class DriveSession {
   stopReplay(): void {
     if (this.replayDriver === null) return;
     this.replayDriver = null;
+    this.showStopMarks(this.liveMarks);
     this.rig.setMode(this.liveCamera);
     this.rig.snap();
     this.world?.objects.restore();
@@ -492,9 +541,11 @@ export class DriveSession {
   private load(scenario: Scenario, scoreOptions: Readonly<ScoreOptions>): void {
     this.feedback.unlock();
     this.cancelReset();
+    this.endHold();
     this.showWorld(scenario);
     this.scenario = scenario;
     this.scoreOptions = scoreOptions;
+    this.clearStopMarks();
     const freeDrive = scenario.kind === 'freeDrive';
     this.geometries =
       freeDrive && scenario.run.endConditions.length > 0
@@ -509,22 +560,91 @@ export class DriveSession {
       // Free drive never ends at the recording cap (R32).
       ...(freeDrive ? { recordLimit: 'continue' as const } : {}),
     });
-    this.prompts.startRun(scenario, this.drill?.titleKey ?? null, true);
-    // Accepted before the start-state snapshot arrives (src/worker/protocol.ts, header). The
+    this.prompts.startRun(scenario, this.partBrief(0));
+    // A drill waits for the start key (the ready hold). Free drive starts at once: `start` is
+    // accepted before the start-state snapshot arrives (src/worker/protocol.ts, header), and the
     // clock starts once a new world's shaders are compiled (`goWarm`).
-    this.goWarm('start');
+    if (this.drill) this.holdForStart();
+    else this.goWarm('start');
   }
 
-  /** Back to the start of the loaded scenario, and drives again at once. */
+  /**
+   * Back to the start of the loaded scenario: free drive drives again at once, a drill waits at its
+   * first part's start for the start key (the ready hold).
+   */
   restart(): void {
     this.feedback.unlock();
     this.cancelReset();
     this.cancelWarm();
+    this.endHold();
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun() });
-    if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, true);
-    this.goWarm('start');
+    this.clearStopMarks();
+    if (this.scenario) this.prompts.startRun(this.scenario, this.partBrief(0));
     // The loaded scenario's start is the drill's first part's (src/scenarios/drills.ts).
-    if (this.drill) this.startDrill();
+    if (this.drill) {
+      this.holdForStart();
+      this.startDrill();
+    } else {
+      this.goWarm('start');
+    }
+  }
+
+  /** Whether the run waits at its start for the start key (the ready hold). */
+  get waitingForStart(): boolean {
+    return this.holding;
+  }
+
+  /**
+   * Ends the ready hold and starts the run (the start key: Space, or A on a gamepad). Returns
+   * whether a run was waiting. Call from a key or button press (audio starts).
+   */
+  startHeld(): boolean {
+    if (!this.holding || this.failed || this.replayDriver !== null) return false;
+    this.endHold();
+    this.feedback.unlock();
+    this.goWarm('start');
+    return true;
+  }
+
+  /**
+   * The ready hold: the run is loaded or reset (the worker waits for `start`), and it stays so
+   * until `startHeld`. The scene compiles meanwhile, so the start that follows is quick.
+   */
+  private holdForStart(): void {
+    this.cancelWarm();
+    this.awaitingStart = false;
+    this.setRunning(false);
+    this.ended = false;
+    this.notice.hidden = true;
+    this.holding = true;
+    this.prompts.setReady(true);
+    this.events.onHold?.(true);
+    if (this.needsWarmUp) {
+      const version = this.sceneVersion;
+      const done = (): void => {
+        if (version === this.sceneVersion) this.needsWarmUp = false;
+      };
+      this.warmUp().then(done, () => undefined);
+    }
+  }
+
+  /** Leaves the ready hold, if the run was in it, without starting anything. */
+  private endHold(): void {
+    if (!this.holding) return;
+    this.holding = false;
+    this.prompts.setReady(false);
+    this.events.onHold?.(false);
+  }
+
+  /** The world or the quality changed: the next start or resume compiles first (`goWarm`). */
+  private invalidateWarm(): void {
+    this.needsWarmUp = true;
+    this.sceneVersion += 1;
+  }
+
+  /** The instruction bar's brief of the drill's part `index` (none in free drive). */
+  private partBrief(index: number): DrillBrief | null {
+    return this.drill ? drillBrief(this.drill, index, this.speedUnit) : null;
   }
 
   /** The drill starts over at its first part, on the run just started. */
@@ -561,9 +681,12 @@ export class DriveSession {
     return this.ended;
   }
 
-  /** Restarts the simulation clock after `pause`; does nothing once the run has ended. */
+  /**
+   * Restarts the simulation clock after `pause`; does nothing once the run has ended. A run in its
+   * ready hold stays there: only the start key starts it.
+   */
   resume(): void {
-    if (this.ended) return;
+    if (this.ended || this.holding) return;
     this.feedback.unlock();
     // The worker restarts the input smoothing at `start` and `resume`.
     if (this.awaitingStart) {
@@ -720,7 +843,7 @@ export class DriveSession {
     );
     applyMaterialTier(this.world.group, this.materialTier);
     this.winter.scene.add(this.world.group);
-    this.needsWarmUp = true;
+    this.invalidateWarm();
     // The placeholder ground stays as a far snowfield, just under the lowest terrain.
     this.winter.ground.position.y = this.world.minY - 0.5;
     this.worldScenarioId = scenario.id;
@@ -823,6 +946,14 @@ export class DriveSession {
     this.running = false;
     this.sampler.stop();
     this.syncFeedback();
+    // Where this part's car stopped (the run's last snapshot is its end state), for the marks of
+    // the parts that follow.
+    const end = this.buffer.newest;
+    const stop =
+      end === undefined
+        ? null
+        : partStop(drill, this.drillPart, this.world?.geometries ?? [], end, CAR_NOSE_AHEAD);
+    if (stop !== null) this.partStops.push(stop);
     this.pendingReset = { ...next.start, aids: { ...next.start.aids } };
     this.pendingPart = this.drillPart + 1;
     this.notice.textContent = STRINGS.drillRun.nextPart[next.id] ?? STRINGS.drillRun.nextPartOther;
@@ -904,19 +1035,64 @@ export class DriveSession {
     // throttle held from the slide starts again from centre and released, so the reset run
     // begins like a fresh start.
     this.send({ type: 'reset', v: PROTOCOL_VERSION, runId: this.newRun(), start });
-    // A later part of a drill, or a free-drive reset: the markers' prompts, not the brief again.
-    if (this.scenario) this.prompts.startRun(this.scenario, this.drill?.titleKey ?? null, false);
+    // A later part of a drill shows its own brief ("Part 2 of 2: ..."); a free-drive reset none.
+    if (this.scenario)
+      this.prompts.startRun(this.scenario, part === null ? null : this.partBrief(part));
     if (part !== null && this.drill) {
       this.drillPart = part;
+      // The earlier parts' stops across this part's lane (module doc, "Stop marks").
+      this.liveMarks = this.markViews(stopMarksOnLane(this.drill, part, this.partStops));
+      this.showStopMarks(this.liveMarks);
       this.partOfRun.set(this.runId, part);
       this.events.onDrillPart?.((this.drill.parts[part] as DrillPart).id);
-    }
-    if (drive) {
+      // A drill's next part waits for the start key, as its first part did (the ready hold).
+      this.holdForStart();
+    } else if (drive) {
       this.go('start');
     } else {
       this.awaitingStart = true;
     }
     this.notice.hidden = true;
+  }
+
+  /** No stop marks, and no stops remembered (a new scenario, a restart). */
+  private clearStopMarks(): void {
+    this.partStops = [];
+    this.liveMarks = [];
+    this.showStopMarks([]);
+  }
+
+  /** Draws `marks` on the road, and lists their parts on the view (`data-stop-marks`). */
+  private showStopMarks(marks: readonly StopMarkView[]): void {
+    this.stopMarks.set(marks, this.world?.geometries ?? []);
+    const parts = this.stopMarks.partIds;
+    if (parts.length > 0) this.view.dataset['stopMarks'] = parts.join(' ');
+    else delete this.view.dataset['stopMarks'];
+  }
+
+  /** The marks with their signs' texts. */
+  private markViews(marks: readonly StopMark[]): StopMarkView[] {
+    const S = STRINGS.drillRun;
+    return marks.map((m) => ({
+      ...m,
+      label: S.stopMark.label(S.partName[m.partId] ?? m.partId),
+      detail: S.stopMark.detail(m.pastLine),
+    }));
+  }
+
+  /** The marks of the replay: each part's stop, from its record's last state, on the other lanes. */
+  private replayMarks(): StopMarkView[] {
+    const drill = this.drill;
+    if (drill === null) return [];
+    const stops: PartStop[] = [];
+    for (const replay of this.replays) {
+      const index = drill.parts.findIndex((p) => p.id === replay.partId);
+      const end = replay.record.snapshots[replay.record.snapshots.length - 1];
+      if (index < 0 || end === undefined) continue;
+      const stop = partStop(drill, index, this.world?.geometries ?? [], end, CAR_NOSE_AHEAD);
+      if (stop !== null) stops.push(stop);
+    }
+    return this.markViews(replayStopMarks(drill, stops));
   }
 
   private cancelReset(): void {

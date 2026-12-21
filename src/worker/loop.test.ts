@@ -395,6 +395,32 @@ describe('PhysicsLoop: runs and replays', () => {
     );
   });
 
+  it('records the same run when start waits at the start state (the ready hold, R59)', async () => {
+    // The app holds a drill at its start until the driver presses the start key: the worker has
+    // loaded or reset the run and only `start` comes later. The run and its replay are the same.
+    const drive = async (holdMs: number, viaReset: boolean): Promise<Uint8Array> => {
+      const h = await loaded(scenarioWith((s) => (s.run.timeLimit = 0.5)));
+      if (viaReset) {
+        await h.send('start');
+        h.run(200);
+        await h.send('reset', { runId: 2 });
+      }
+      h.run(holdMs);
+      await h.send('start');
+      for (let frame = 0; frame < 40; frame++) {
+        await h.send('input', {
+          input: input({ steer: frame / 40, throttle: 0.6 }),
+          sampledAtMs: frame,
+        });
+        h.run(16, 4);
+      }
+      return new Uint8Array(h.messages('replay')[0]?.record as ArrayBuffer);
+    };
+    const atOnce = await drive(0, false);
+    expect(await drive(7000, false)).toEqual(atOnce);
+    expect(await drive(7000, true)).toEqual(atOnce);
+  });
+
   it('reset drops the run (no runEnd, no replay) and returns to the same start state', async () => {
     const h = await loaded();
     const first = h.messages('snapshot')[0]?.state as ArrayBuffer;

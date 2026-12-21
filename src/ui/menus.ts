@@ -175,11 +175,34 @@ export interface DrillRow {
   available: boolean;
 }
 
+/** What an available drill asks and how it is scored (src/ui/drillGuide.ts; issue #163). */
+export interface DrillInfo {
+  /** The drill's goal, one sentence. */
+  goal: string;
+  /** What to do and when. */
+  steps: string;
+  /** What the score rewards: a heading, then one short line per part of the score. */
+  score: { title: string; lines: readonly string[] };
+  /** The technique the drill teaches (the cited coaching brief). */
+  technique: string;
+}
+
 export interface DrillsScreen {
   root: HTMLElement;
   back: HTMLButtonElement;
   /** The Start button of each available drill, by drill id. */
   starts: Map<string, HTMLButtonElement>;
+  /** Shows an available drill's goal, steps, score line and technique (again when they change). */
+  setInfo: (id: string, info: DrillInfo) => void;
+}
+
+/** The score line of the drill list: its heading, then one item per part of the score. */
+function scoreBlock(score: DrillInfo['score']): HTMLElement {
+  const block = el('div', 'drill-score');
+  const lines = el('ul', 'drill-score-lines');
+  lines.append(...score.lines.map((line) => el('li', undefined, line)));
+  block.append(el('p', 'drill-score-title', score.title), lines);
+  return block;
 }
 
 export function buildDrills(rows: readonly DrillRow[]): DrillsScreen {
@@ -187,28 +210,46 @@ export function buildDrills(rows: readonly DrillRow[]): DrillsScreen {
   const intro = el('p', undefined, STRINGS.drills.intro);
   const list = el('ol', 'drill-list');
   const starts = new Map<string, HTMLButtonElement>();
+  const infos = new Map<string, HTMLElement>();
   for (const row of rows) {
     const item = el('li', 'drill-item');
     item.dataset['drill'] = row.id;
     const number = el('span', 'drill-number', STRINGS.drills.number(row.number));
+    const body = el('div', 'drill-body');
     const title = el('span', 'drill-title', row.title);
-    item.append(number, title);
+    body.append(title);
+    item.append(number, body);
     if (row.available) {
+      const info = el('div', 'drill-info');
+      body.append(info);
+      infos.set(row.id, info);
       const start = button(STRINGS.freeDrive.start, 'menu-button drill-start');
       start.setAttribute('aria-label', STRINGS.drills.start(row.title));
       // Enabled by the app shell once the physics worker is ready.
       start.disabled = true;
       starts.set(row.id, start);
       item.append(start);
-    } else {
-      item.classList.add('coming-soon');
-      item.append(el('span', 'drill-soon', STRINGS.drills.comingSoon));
     }
     list.append(item);
   }
   const back = button(STRINGS.common.back, 'menu-button menu-back');
   root.append(intro, list, back);
-  return { root, back, starts };
+  const setInfo = (id: string, info: DrillInfo): void => {
+    const box = infos.get(id);
+    if (box === undefined) return;
+    // The goal shows; what to do, the score and the technique open on demand, so the list of
+    // seven drills stays short enough to scan.
+    const more = el('details', 'drill-more');
+    more.append(
+      el('summary', undefined, STRINGS.drillGuide.moreTitle),
+      el('p', 'drill-steps', info.steps),
+      scoreBlock(info.score),
+      el('p', 'drill-technique-title', STRINGS.drillGuide.techniqueTitle),
+      el('p', 'drill-technique', info.technique),
+    );
+    box.replaceChildren(el('p', 'drill-goal', info.goal), more);
+  };
+  return { root, back, starts, setInfo };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -698,19 +739,33 @@ function buildMyData(clearData: () => Promise<void>): {
 export interface PauseScreen {
   root: HTMLElement;
   resume: HTMLButtonElement;
+  /** Restart (free drive) or Retry (a drill): the run again from its start. */
   restart: HTMLButtonElement;
+  /** Back to the drill list (drills only). */
+  drillList: HTMLButtonElement;
   settings: HTMLButtonElement;
   menu: HTMLButtonElement;
+  /** Labels the menu for a drill (Retry, Drill list) or free drive (Restart, no drill list). */
+  setDrill: (drill: boolean) => void;
 }
 
+/** The pause menu (issue #165, owner review R59): Resume, Retry, Drill list, Settings, Home. */
 export function buildPause(): PauseScreen {
   const root = screen('pause', el('h2', undefined, STRINGS.pause.title));
   const nav = el('nav', 'menu-nav');
   const resume = button(STRINGS.pause.resume);
   const restart = button(STRINGS.pause.restart);
+  const drillList = button(STRINGS.pause.drillList);
   const settings = button(STRINGS.pause.settings);
   const menu = button(STRINGS.pause.menu);
-  nav.append(resume, restart, settings, menu);
-  root.append(nav);
-  return { root, resume, restart, settings, menu };
+  nav.append(resume, restart, drillList, settings, menu);
+  const keys = el('p', 'menu-notes');
+  root.append(nav, keys);
+  const setDrill = (drill: boolean): void => {
+    restart.textContent = drill ? STRINGS.pause.retry : STRINGS.pause.restart;
+    drillList.hidden = !drill;
+    keys.textContent = STRINGS.pause.keys(drill);
+  };
+  setDrill(false);
+  return { root, resume, restart, drillList, settings, menu, setDrill };
 }

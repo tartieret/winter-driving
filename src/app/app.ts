@@ -11,18 +11,29 @@
  * - **controls** (from settings): mouse steering and the key bindings (issue #27, owner review
  *   R37), stored and applied the same way;
  * - **driving** (and **ended**, once a run reached its end): the road, the HUD;
- * - **postRun** (issue #48, owner review R46): after a drill, its result (`src/ui/postRun.ts`):
+ * - **ready hold** (issue #165, owner review R59): a drill, its retry and each of its parts start
+ *   with the car at its start pose and the clock stopped (`DriveSession.startHeld`), the brief in
+ *   the bar, until the driver presses Space (or A on a gamepad); shown as `data-hold="ready"`;
+ * - **postRun** (issue #48, owner review R46, R59): after a drill, its result (`src/ui/postRun.ts`):
  *   outcome, score and its parts, the key events with their times, the coaching lines, and Retry
- *   (also R), Replay (also P) and Drill list (also Esc). Leaving it for the drill list
+ *   (also R), Next drill (also N; hidden after the last drill), Replay (also P) and Drill list
+ *   (also Esc). The primary action (`postRunPrimary`: Retry after a failed run, Next drill after a
+ *   completed one, Drill list after the last drill) is highlighted and focused, so Enter presses
+ *   it. Leaving it for the drill list
  *   shows the end-of-session message there, with its official links. It replaces the drill-end
  *   notice, which stays only while the result is computed or if it cannot be (W10); free drive
  *   never gets it (no score; its resets keep their notice);
  * - **replay** (issue #49, owner review R47): from the post-run screen, the drill's run played back
  *   on the road from its recorded snapshots (`src/ui/replayViewer.ts`, W6), with the telemetry
  *   strip; Esc or "Back to the results" returns to the post-run screen;
- * - **pause** (Esc, or the tab hidden while driving): resume, restart, settings, back to the menu;
+ * - **pause** (Esc, or the tab hidden while driving): resume, retry (restart in free drive; also R),
+ *   the drill list (drills only), settings, home;
  * - **about**: the disclaimer (spec 13; issue #32, owner review R35), shown first on a first launch
  *   until acknowledged, then reachable from home's "About and safety".
+ *
+ * A gamepad works the same actions (owner review R59; `src/input/padButtons.ts`): A presses the
+ * focused button or starts a run in its ready hold, B goes back as Esc does, X retries as R does,
+ * Start pauses and resumes, and the D-pad moves the focus through a menu's buttons.
  *
  * Settings also hold "clear my data" (spec 13), which empties `localStorage` and IndexedDB through
  * `AppStorage.clearMyData`. On a phone or tablet (`src/ui/device.ts`) the shell starts with the
@@ -50,13 +61,17 @@ import {
   el,
   type MenuId,
 } from '../ui/menus';
-import { buildEndOfSession, buildPostRun, postRunView } from '../ui/postRun';
+import { buildEndOfSession, buildPostRun, postRunPrimary, postRunView } from '../ui/postRun';
+import { PAD_BUTTON, PadButtonEdges } from '../input/padButtons';
+import { browserGetGamepads } from '../input/gamepad';
 import { ReplayViewer, type ReplaySource } from '../ui/replayViewer';
 import { STRINGS } from '../ui/strings';
+import { drillInfo } from '../ui/drillGuide';
+import type { SpeedUnit } from '../ui/units';
 import { DRILLS, type DrillEntry, type DrillRegistry } from '../scenarios/drills';
 import type { DrillResult } from '../coach/drillResult';
 import { replaySource } from './replay';
-import { drillSlots } from './drills';
+import { drillSlots, nextDrill } from './drills';
 import { FREE_DRIVE_CHOICES, freeDriveChoice, type FreeDriveChoiceId } from './freeDrive';
 import { DriveSession, NoWebglError } from './session';
 
@@ -73,6 +88,9 @@ const FIRST_CONTROL: Partial<Record<MenuId, string>> = {
   // The checked quality preset (the first field), not Back at the bottom.
   settings: 'input[type="radio"]:checked, input:not([type="radio"]), select',
   controls: 'input',
+  // The first drill's Start, not Back pinned at the top or a "What to do" summary, so the first
+  // gamepad A or Enter starts a drill.
+  drills: '.drill-start:not([disabled])',
 };
 
 export interface AppOptions {
@@ -115,6 +133,14 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     available: s.drill !== undefined,
   }));
   const drillScreen = buildDrills(drillRows);
+  // What each drill asks and how it scores, in the settings' speed unit (issue #163).
+  const showDrillInfo = (unit: SpeedUnit): void => {
+    for (const slot of drillSlots(drills)) {
+      const info = slot.drill ? drillInfo(slot.drill, unit) : null;
+      if (info !== null) drillScreen.setInfo(slot.id, info);
+    }
+  };
+  showDrillInfo(settings.speedUnit);
   const freeDrive = buildFreeDrive(
     FREE_DRIVE_CHOICES.map((c) => c.id),
     Object.fromEntries(FREE_DRIVE_CHOICES.map((c) => [c.id, c.label])) as Record<
@@ -219,6 +245,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     settings = next;
     session?.applySettings(settings);
     replayViewer.setSpeedUnit(settings.speedUnit);
+    showDrillInfo(settings.speedUnit);
     freeDrive.setKeys(settings.bindings, settings.mouseSteering);
     const saved = storage.saveSettings(settings);
     if (!saved.ok && saved.reason !== 'unavailable')
@@ -302,22 +329,31 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     session.drive(freeDriveChoice(freeDrive.surface()).scenario());
     show('driving');
   });
+  /** Loads `entry` and shows it in its ready hold (it starts on the start key). */
+  const startDrill = (entry: DrillEntry): void => {
+    if (!session || !ready) return;
+    clearRunReport();
+    drill = entry;
+    result = null;
+    session.driveDrill(entry);
+    show('driving');
+  };
   for (const [id, start] of drillScreen.starts) {
     start.addEventListener('click', () => {
       const entry = drills.get(id);
-      if (!session || !ready || !entry) return;
-      clearRunReport();
-      drill = entry;
-      result = null;
-      session.driveDrill(entry);
-      show('driving');
+      if (entry) startDrill(entry);
     });
   }
 
-  /** Shows the post-run screen of the drill just over. */
+  /** Shows the post-run screen of the drill just over, its primary action focused (R59). */
   const showPostRun = (): void => {
     if (drill === null || result === null) return;
+    const next = nextDrill(drill.id, drills);
     postRun.setReplayAvailable(replayFor(drill, result) !== null);
+    postRun.setNavigation(
+      next === null ? null : STRINGS.drills.planned[next.titleKey],
+      postRunPrimary(result.outcome, next !== null),
+    );
     postRun.show(
       postRunView({
         drillTitle: STRINGS.drills.planned[drill.titleKey],
@@ -327,6 +363,12 @@ function startShell(host: HTMLElement, options: AppOptions): void {
       }),
     );
     show('postRun');
+    postRun.primaryButton().focus();
+  };
+  /** The drill list, with the focus on the drill just driven (or the first button). */
+  const showDrills = (): void => {
+    show('drills');
+    if (drill !== null) drillScreen.starts.get(drill.id)?.focus();
   };
   /** From the post-run screen to the drill list, with the end-of-session message. */
   const leavePostRun = (): void => {
@@ -334,9 +376,15 @@ function startShell(host: HTMLElement, options: AppOptions): void {
     // while the driver is in the menus, as every other way into a menu does.
     session?.pause();
     endOfSession.hidden = false;
-    show('drills');
+    showDrills();
+  };
+  /** From the post-run screen to the next drill in the list, in its ready hold. */
+  const goNextDrill = (): void => {
+    const next = drill === null ? null : nextDrill(drill.id, drills);
+    if (next !== null) startDrill(next);
   };
   postRun.retry.addEventListener('click', () => restart());
+  postRun.next.addEventListener('click', goNextDrill);
   postRun.drillList.addEventListener('click', leavePostRun);
 
   /** The replay of the drill just over, or null when its parts left no replay (#49). */
@@ -368,6 +416,7 @@ function startShell(host: HTMLElement, options: AppOptions): void {
 
   const openPause = (): void => {
     session?.pause();
+    pause.setDrill(drill !== null);
     show('pause');
   };
   const resume = (): void => {
@@ -384,47 +433,122 @@ function startShell(host: HTMLElement, options: AppOptions): void {
   };
   pause.resume.addEventListener('click', resume);
   pause.restart.addEventListener('click', restart);
+  pause.drillList.addEventListener('click', () => {
+    session?.pause();
+    showDrills();
+  });
   pause.settings.addEventListener('click', () => openSettings('pause'));
   pause.menu.addEventListener('click', () => {
     session?.pause();
     show('home');
   });
 
+  /**
+   * The app's keys, by `KeyboardEvent.code`, on the screen showing; the gamepad's buttons come here
+   * as the keys they stand for. Returns whether the key did something.
+   */
+  const command = (code: string, s: Screen): boolean => {
+    if (ON_ROAD.has(s)) {
+      if (code === 'Space') return session?.startHeld() ?? false;
+      if (code === 'KeyR') restart();
+      else if (code === 'KeyC') {
+        session?.cycleCamera();
+        if (session) host.dataset['camera'] = session.cameraMode;
+      } else if (code === 'Escape') openPause();
+      else return false;
+      return true;
+    }
+    if (s === 'postRun') {
+      if (code === 'KeyR') restart();
+      else if (code === 'KeyN' && !postRun.next.hidden) goNextDrill();
+      else if (code === 'KeyP' && !postRun.replay.disabled) openReplay();
+      else if (code === 'Escape') leavePostRun();
+      // Enter with no button focused (after a click on the page) presses the primary action.
+      else if (code === 'Enter' && !(document.activeElement instanceof HTMLButtonElement))
+        postRun.primaryButton().click();
+      else return false;
+      return true;
+    }
+    if (s === 'pause' && code === 'KeyR') {
+      restart();
+      return true;
+    }
+    if (code !== 'Escape') return false;
+    if (s === 'pause') resume();
+    else if (s === 'settings') show(settingsReturn);
+    // A key button waiting for a key takes Esc itself (cancel), before this listener.
+    else if (s === 'controls' && !controlsScreen.capturing()) backToSettings();
+    else if (s === 'drills' || s === 'freeDrive') show('home');
+    // The first-launch disclaimer stays until "I understand".
+    else if (s === 'about' && settings.disclaimerAcknowledged) show('home');
+    else return false;
+    return true;
+  };
+
   window.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const s = screenValue;
     // Key repeat only steps the replay (a held arrow); every other key acts once.
     if (event.repeat && s !== 'replay') return;
-    if (ON_ROAD.has(s)) {
-      if (event.code === 'KeyR') restart();
-      else if (event.code === 'KeyC') {
-        session?.cycleCamera();
-        if (session) host.dataset['camera'] = session.cameraMode;
-      } else if (event.code === 'Escape') openPause();
-      else return;
-    } else if (s === 'replay') {
-      if (!replayViewer.handleKey(event)) return;
-    } else if (
-      s === 'postRun' &&
-      (event.code === 'KeyR' || event.code === 'Escape' || event.code === 'KeyP')
-    ) {
-      if (event.code === 'KeyR') restart();
-      else if (event.code === 'KeyP') {
-        if (postRun.replay.disabled) return;
-        openReplay();
-      } else leavePostRun();
-    } else if (event.code === 'Escape') {
-      if (s === 'pause') resume();
-      else if (s === 'settings') show(settingsReturn);
-      // A key button waiting for a key takes Esc itself (cancel), before this listener.
-      else if (s === 'controls' && !controlsScreen.capturing()) backToSettings();
-      else if (s === 'drills' || s === 'freeDrive') show('home');
-      // The first-launch disclaimer stays until "I understand".
-      else if (s === 'about' && settings.disclaimerAcknowledged) show('home');
-      else return;
-    } else return;
-    event.preventDefault();
+    const handled = s === 'replay' ? replayViewer.handleKey(event) : command(event.code, s);
+    if (handled) event.preventDefault();
   });
+
+  /**
+   * The gamepad's buttons (owner review R59): polled every animation frame, each press acts once.
+   * A presses the focused button (or starts a run in its ready hold), B goes back as Esc does, X
+   * retries as R does, Start pauses and resumes, the D-pad moves the focus through a menu.
+   */
+  const pad = new PadButtonEdges(browserGetGamepads());
+  const padPress = (button: number): void => {
+    const s = screenValue;
+    if (s === 'replay') {
+      if (button === PAD_BUTTON.b)
+        replayViewer.handleKey(new KeyboardEvent('keydown', { code: 'Escape' }));
+      else if (button === PAD_BUTTON.a)
+        replayViewer.handleKey(new KeyboardEvent('keydown', { code: 'Space' }));
+      return;
+    }
+    if (button === PAD_BUTTON.start) {
+      if (ON_ROAD.has(s) || s === 'pause') command('Escape', s);
+      return;
+    }
+    if (button === PAD_BUTTON.x) {
+      command('KeyR', s);
+      return;
+    }
+    if (ON_ROAD.has(s)) {
+      if (button === PAD_BUTTON.a) command('Space', s);
+      return;
+    }
+    if (button === PAD_BUTTON.b) command('Escape', s);
+    else if (button === PAD_BUTTON.a) {
+      const focused = document.activeElement;
+      const menu = menus[s as MenuId] as HTMLElement | undefined;
+      if (menu && focused instanceof HTMLElement && menu.contains(focused)) focused.click();
+    } else if (button === PAD_BUTTON.up || button === PAD_BUTTON.down) {
+      moveFocus(s, button === PAD_BUTTON.down ? 1 : -1);
+    }
+  };
+  /** Moves the focus to the next (1) or previous (-1) control of the menu showing. */
+  const moveFocus = (s: Screen, step: 1 | -1): void => {
+    const menu = menus[s as MenuId] as HTMLElement | undefined;
+    if (!menu) return;
+    const controls = [
+      ...menu.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), summary, a[href]',
+      ),
+    ].filter((c) => c.offsetParent !== null);
+    if (controls.length === 0) return;
+    const at = controls.indexOf(document.activeElement as HTMLElement);
+    const next = at < 0 ? 0 : (at + step + controls.length) % controls.length;
+    controls[next]?.focus();
+  };
+  const pollPad = (): void => {
+    if (document.visibilityState === 'visible') for (const b of pad.poll()) padPress(b);
+    requestAnimationFrame(pollPad);
+  };
+  requestAnimationFrame(pollPad);
 
   // A hidden tab pauses the drive (the keyboard adapter already releases the keys).
   document.addEventListener('visibilitychange', () => {
@@ -452,6 +576,10 @@ function startShell(host: HTMLElement, options: AppOptions): void {
           host.dataset['drillPart'] = partId;
           delete host.dataset['drillScore'];
           delete host.dataset['drillOutcome'];
+        },
+        onHold: (holding) => {
+          if (holding) host.dataset['hold'] = 'ready';
+          else delete host.dataset['hold'];
         },
         onDrillResult: (drillResult) => {
           host.dataset['drillScore'] = String(Math.round(drillResult.total));

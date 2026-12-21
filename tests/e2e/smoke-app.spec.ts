@@ -1,4 +1,5 @@
 import { expect, test } from './guard';
+import { startHeldRun } from './hold';
 
 // The smoke tests (issue #52, docs/spec.md section 12), tagged @smoke: CI runs them on Chromium on
 // every pull request (`npm run test:smoke`), and Firefox and WebKit run them locally
@@ -51,6 +52,8 @@ test(
     await page.getByRole('button', { name: 'Drills' }).click();
     await page.locator('.drill-item[data-drill="drill-2-abs-stop"]').getByRole('button').click();
     await expect(app).toHaveAttribute('data-screen', 'driving');
+    // The drill waits at its start until Space (the ready hold, owner review R59).
+    await startHeldRun(page);
     // The speed on the HUD comes from the physics worker: the drill sets the car rolling at
     // 50 km/h, so a reading over 40 km/h means the worker is stepping.
     const speed = page.locator('[data-testid="speed"]');

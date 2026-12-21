@@ -7,11 +7,33 @@
     <title>Winter Driving</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/ui/style.css" />
+    <noscript>
+      <style>
+        .menu-boot.boot-loading {
+          display: none;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
     <main id="app">
-      <h1>Winter Driving</h1>
-      <p>Under construction: a free practice aid for driving on snow in BC.</p>
+      <!-- What shows until the app takes over (issue #167): the home screen's title and a loading
+           line, in its colours and places, so nothing jumps. src/main.ts and the app replace it. -->
+      <div class="menu-layer boot-screen" data-boot-screen>
+        <section class="menu" aria-labelledby="boot-title">
+          <h1 id="boot-title">Winter Driving</h1>
+          <div class="menu-boot boot-loading">
+            <progress aria-label="Start-up progress"></progress>
+            <p class="menu-status" role="status">Loading...</p>
+          </div>
+          <noscript>
+            <p class="menu-warning">
+              Winter Driving needs JavaScript and WebGL. Turn JavaScript on in your browser, or open
+              the page in a current version of Chrome, Edge, Firefox or Safari.
+            </p>
+          </noscript>
+        </section>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

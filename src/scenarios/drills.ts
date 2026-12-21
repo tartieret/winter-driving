@@ -72,6 +72,13 @@ export interface DrillPart {
    * that has a trace lists its part (id `SINGLE_PART_ID`, the scenario's start) to carry it.
    */
   readonly referenceTrace?: ReferenceInputTrace;
+  /**
+   * Id of the visible marker the part brakes at (its stop line), or undefined for none. A drill
+   * whose parts brake at lines of their own (drill 1: the dry lane's, then the snow lane's) shows
+   * where an earlier part stopped on a later part's lane (issue #167; src/coach/stopMarks.ts).
+   * Render only: nothing reads it back into the run (Product Rule 1).
+   */
+  readonly stopLine?: string;
 }
 
 /** The id of the one part of a drill that lists no parts. */
@@ -209,6 +216,9 @@ function drillParts(scenario: Scenario, parts: readonly DrillPart[] | undefined)
       );
     }
     const start = checked.scenario.start;
+    if (part.stopLine !== undefined && !scenario.markers.some((m) => m.id === part.stopLine)) {
+      throw new Error(`drill "${scenario.id}": part "${part.id}" stop line "${part.stopLine}"`);
+    }
     if (part.referenceTrace !== undefined) {
       const error = referenceTraceError(part.referenceTrace);
       if (error !== null) {
@@ -220,6 +230,7 @@ function drillParts(scenario: Scenario, parts: readonly DrillPart[] | undefined)
       start,
       ...(reference === undefined ? {} : { stoppingDistanceReference: reference }),
       ...(part.referenceTrace === undefined ? {} : { referenceTrace: part.referenceTrace }),
+      ...(part.stopLine === undefined ? {} : { stopLine: part.stopLine }),
     });
   });
 }

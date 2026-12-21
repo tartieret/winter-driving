@@ -84,10 +84,12 @@ describe('drill 3: braking without ABS (issue #39)', () => {
     const prompt = drillPrompt('drill', 'absOff');
     expect(prompt).toEqual({
       brief: STRINGS.coach.drills.absOff.brief,
+      steps: STRINGS.coach.drills.absOff.steps,
       cue: STRINGS.coach.drills.absOff.cue,
     });
     const keys = [
       'drills.absOff.brief',
+      'drills.absOff.steps',
       'drills.absOff.cue',
       'checks.progressiveBraking',
       'checks.releaseLockedBrakesToSteer',
