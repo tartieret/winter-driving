@@ -17,7 +17,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 ## Unreleased
 
 - **Loading screen, and drill 1's stops side by side and on the road (issue #167, R60, PR
-  (this PR)).** On a slow connection (browser developer tools, "Slow 4G" and CPU slowed 4x), in
+  #168).** On a slow connection (browser developer tools, "Slow 4G" and CPU slowed 4x), in
   Chrome, Firefox and Safari: open the site and check that the first thing shown is the dark
   screen with "Winter Driving" and "Loading...", never "Under construction" or a white page, and
   that the title does not move when the home screen (or, on a first visit, the disclaimer) takes

@@ -3186,7 +3186,7 @@ R40, R43 and R44
 ### R60. Loading screen, and drill 1's two stops compared on the results screen and marked on the road
 
 **Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #167 ·
-**PR:** (this PR)
+**PR:** #168
 
 - **Decided:** (answers the owner's feedback: "when i load the page, it still show 'page in
   construction' before switching to the new UI", and "it would be great to have a way to see at
