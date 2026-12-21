@@ -14,7 +14,7 @@
  *    `frontSkidAbsStop`, which repeats press and hold instead of naming braking while steering.
  * 2. **What to work on** (`fix`), most points lost first:
  *    - each technique check of the drill that lost at least `minLostPoints` of the run's 100: its
- *      instruction (`STRINGS.coach.checks`). Worded as what to do, so it reads right when the
+ *      instruction (`STRINGS.coach.checks`, or `checksWithAbs` in a run with ABS on). Worded as what to do, so it reads right when the
  *      driver never did the action the drill teaches (the check then scores 0);
  *    - overcorrection, pumping: from the events, unless a check already says the same
  *      (`straightenAsCarRecovers`, `noAbsPumping`); shown even without a score (free drive);
@@ -37,6 +37,7 @@ type CoachStrings = typeof STRINGS.coach;
 export type FeedbackKey =
   | `events.${keyof CoachStrings['events'] & string}`
   | `checks.${TechniqueCheckId}`
+  | `checksWithAbs.${keyof CoachStrings['checksWithAbs'] & string}`
   | `components.${keyof CoachStrings['components'] & string}`
   | 'allGood';
 
@@ -55,6 +56,13 @@ export interface FeedbackOptions {
    * owner-review R34), so a near-perfect part does not crowd out the lesson.
    */
   minLostPoints?: number;
+  /**
+   * ABS was on for the run (the drill's start aids, which a drill fixes). A check with an ABS
+   * wording (`STRINGS.coach.checksWithAbs`) then gets it in place of `checks`: drill 1 scores
+   * `progressiveBraking` with ABS on, where the technique is press and hold, not the threshold
+   * braking of drill 3. Default false.
+   */
+  abs?: boolean;
 }
 
 /** Default of `FeedbackOptions.minLostPoints` (owner-review R34). */
@@ -106,12 +114,19 @@ export function endOfSessionMessage(): CoachStrings['endOfSession'] {
 function textOf(key: FeedbackKey): string {
   if (key === 'allGood') return STRINGS.coach.allGood;
   const [group, name] = key.split('.') as [string, string];
-  const table = STRINGS.coach[group as 'events' | 'checks' | 'components'] as Readonly<
-    Record<string, string>
-  >;
+  const table = STRINGS.coach[
+    group as 'events' | 'checks' | 'checksWithAbs' | 'components'
+  ] as Readonly<Record<string, string>>;
   const text = table[name];
   if (text === undefined) throw new RangeError(`No coaching text for ${key}`);
   return text;
+}
+
+/** The feedback key of a check: its ABS wording when the run had ABS on and it has one. */
+function checkKey(id: TechniqueCheckId, abs: boolean): FeedbackKey {
+  return abs && id in STRINGS.coach.checksWithAbs
+    ? `checksWithAbs.${id as keyof CoachStrings['checksWithAbs']}`
+    : `checks.${id}`;
 }
 
 interface Candidate {
@@ -156,7 +171,7 @@ export function feedbackLines(
     if (technique !== undefined && checkWeight > 0) {
       for (const ch of breakdown.techniqueChecks) {
         const lost = ((1 - ch.score) * ch.weight * technique.weight) / checkWeight;
-        if (lost >= minLost) fixes.push({ key: `checks.${ch.id}`, lost });
+        if (lost >= minLost) fixes.push({ key: checkKey(ch.id, options.abs ?? false), lost });
       }
     }
   }

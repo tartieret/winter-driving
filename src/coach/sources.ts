@@ -186,6 +186,7 @@ export const COACH_MESSAGE_SOURCES: Readonly<Record<string, CoachMessageSource>>
 
   'checks.progressiveBraking': { cites: [LTDS('p. 116'), LTDS('p. 122')], topics: [] },
   'checks.gentleThrottle': { cites: [LTDS('p. 122')], topics: [] },
+  'checksWithAbs.progressiveBraking': { cites: [LTDS('p. 116'), LTDS('p. 122')], topics: ['abs'] },
   'checks.pressAndHoldWithAbs': { cites: [LTDS('p. 116'), CSC], topics: ['abs'] },
   'checks.noAbsPumping': { cites: [LTDS('p. 116'), CSC], topics: ['abs'] },
   'checks.steerAroundObstacle': { cites: [LTDS('p. 116')], topics: ['abs'] },

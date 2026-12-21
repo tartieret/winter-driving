@@ -255,34 +255,34 @@ test('pause: restart is instant, resume and back to the menu work', async ({ pag
   expect(errors).toEqual([]);
 });
 
-test('the drill list shows drills 1 to 7, those not landed yet coming soon', async ({ page }) => {
+test('the drill list shows drills 1 to 7, each with its Start button', async ({ page }) => {
   const errors = collectErrors(page);
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'drills');
   await expect(page.locator('.drill-item')).toHaveCount(7);
   // Drill 2 is playable (#38).
-  await expect(page.locator('.drill-item[data-drill="drill-2-abs-stop"]')).not.toHaveClass(
-    /coming-soon/,
-  );
+  await expect(
+    page.locator('.drill-item[data-drill="drill-2-abs-stop"]').locator('.drill-start'),
+  ).toHaveCount(1);
   // Drill 3 is playable (#39).
-  await expect(page.locator('.drill-item[data-drill="drill-3-abs-off"]')).not.toHaveClass(
-    /coming-soon/,
-  );
+  await expect(
+    page.locator('.drill-item[data-drill="drill-3-abs-off"]').locator('.drill-start'),
+  ).toHaveCount(1);
   await expect(page.getByText('ABS emergency stop', { exact: true })).toBeVisible();
   // Drill 4 is playable (#40).
-  await expect(page.locator('.drill-item[data-drill="drill-4-hill-start"]')).not.toHaveClass(
-    /coming-soon/,
-  );
+  await expect(
+    page.locator('.drill-item[data-drill="drill-4-hill-start"]').locator('.drill-start'),
+  ).toHaveCount(1);
   await expect(page.getByText('Gentle start on a hill', { exact: true })).toBeVisible();
   // Drill 6 is playable (#42).
-  await expect(page.locator('.drill-item[data-drill="drill-6-lift-off"]')).not.toHaveClass(
-    /coming-soon/,
-  );
+  await expect(
+    page.locator('.drill-item[data-drill="drill-6-lift-off"]').locator('.drill-start'),
+  ).toHaveCount(1);
   // Drill 7 is playable (#43).
-  await expect(page.locator('.drill-item[data-drill="drill-7-overcorrection"]')).not.toHaveClass(
-    /coming-soon/,
-  );
+  await expect(
+    page.locator('.drill-item[data-drill="drill-7-overcorrection"]').locator('.drill-start'),
+  ).toHaveCount(1);
   await expect(page.getByText('Overcorrection', { exact: true })).toBeVisible();
   // Each drill says what it asks and what its score rewards before it starts (issue #163).
   const grip = page.locator('.drill-item[data-drill="drill-1-feel-the-grip"]');
@@ -293,8 +293,8 @@ test('the drill list shows drills 1 to 7, those not landed yet coming soon', asy
   await expect(grip.locator('.drill-steps')).toContainText(
     'At the stop line, press the brake hard and hold it down until the car stops.',
   );
-  await expect(grip.locator('.drill-score')).toContainText(
-    'Correct technique 30: progressive braking.',
+  await expect(grip.locator('.drill-score li').first()).toHaveText(
+    'Correct technique 30: no wheel locked while braking (with ABS on: press hard and hold, do not pump).',
   );
   await expect(grip.locator('.drill-score')).toContainText('scores 60 at most.');
   await expect(page.locator('.drill-score')).toHaveCount(7);
@@ -474,7 +474,7 @@ test('drill 5: with no steering the car runs wide off the curve, the run fails w
   await openHome(page);
   await page.getByRole('button', { name: 'Drills' }).click();
   const item = page.locator('.drill-item[data-drill="drill-5-understeer"]');
-  await expect(item).not.toHaveClass(/coming-soon/);
+  await expect(item.locator('.drill-start')).toHaveCount(1);
   await item.getByRole('button').click();
   const app = page.locator('#app');
   await expect(app).toHaveAttribute('data-screen', 'driving');

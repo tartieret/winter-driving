@@ -60,8 +60,11 @@ export function drillBrief(
   if (!aids.abs) lines.push(off.abs);
   if (!aids.tcs) lines.push(off.tcs);
   if (!aids.esc) lines.push(off.esc);
-  if (part.start.speed > 0)
-    lines.push(STRINGS.drillGuide.keepSpeed(speedText(part.start.speed, unit)));
+  if (part.start.speed > 0) {
+    const G = STRINGS.drillGuide;
+    const keep = G.speedIsSetup.includes(drill.titleKey) ? G.keepSpeedSetup : G.keepSpeed;
+    lines.push(keep(speedText(part.start.speed, unit)));
+  }
   lines.push(prompt.steps);
   return {
     part:
@@ -99,18 +102,28 @@ function checkName(label: string): string {
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
+/** The drill's score line: a heading, then one short line per part of the score. */
+export interface DrillScoreSummary {
+  title: string;
+  lines: string[];
+}
+
 /**
  * What the drill's score rewards, from its scoring (see the file header): each component with its
  * points, the technique checks and how they weigh, the safe speed and where it applies, the
- * reference stopping distances, how parts combine and the failed-run cap.
+ * reference stopping distances, how parts combine and the failed-run cap. One line each.
  */
-export function drillScoreSummary(drill: DrillEntry, unit: SpeedUnit): string {
+export function drillScoreSummary(drill: DrillEntry, unit: SpeedUnit): DrillScoreSummary {
   const S = STRINGS.drillGuide.score;
   const weights = drillWeights(drill);
-  const sentences: string[] = [S.title];
+  const sentences: string[] = [];
+  // A check with an ABS wording gets it when every part runs with ABS on (drill 1).
+  const absOn = drill.parts.every((p) => p.start.aids.abs);
   if (weights.technique > 0) {
     const checks = drill.successCriteria.techniqueChecks.map((id) => {
-      const name = checkName(STRINGS.postRun.checks[id]);
+      const label = checkName(STRINGS.postRun.checks[id]);
+      const how = absOn ? S.withAbs[id] : undefined;
+      const name = how === undefined ? label : `${label} (${how})`;
       const weight = drill.scoreOptions.techniqueWeights?.[id] ?? 1;
       return weight === 1 ? name : S.weighted(name, weight);
     });
@@ -144,7 +157,7 @@ export function drillScoreSummary(drill: DrillEntry, unit: SpeedUnit): string {
   const cap = drill.scoreOptions.failedTotalCap;
   if (cap !== undefined)
     sentences.push(S.capped(listText(failReasons(drill), STRINGS.drillGuide.or), cap));
-  return sentences.join(' ');
+  return { title: S.title, lines: sentences };
 }
 
 /** The ways a run of the drill fails, in the order of its end conditions, then the time limit. */
@@ -164,7 +177,7 @@ export function failReasons(drill: DrillEntry): string[] {
 export function drillInfo(
   drill: DrillEntry,
   unit: SpeedUnit,
-): { goal: string; steps: string; score: string; technique: string } | null {
+): { goal: string; steps: string; score: DrillScoreSummary; technique: string } | null {
   const brief = drillBrief(drill, 0, unit);
   const prompt = drillPrompt(drill.scenario.kind, drill.titleKey);
   if (brief === null || prompt === null) return null;

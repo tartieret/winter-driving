@@ -17,7 +17,7 @@ the checks under `Unreleased`, then rename that heading to the release version.
 ## Unreleased
 
 - **Drill instructions at the bottom, what to do and when, and the score explained (issue #163,
-  R58).** With someone who has never used the simulator, on a laptop at 1280x800 and on a
+  R58, PR #164).** With someone who has never used the simulator, on a laptop at 1280x800 and on a
   1920x1080 screen: open the drill list and ask them, without help, what drill 1 asks, when to
   brake and what earns points (open "What to do, and how it is scored"). Then run drills 1, 2, 3,
   6 and 7 in the driver view and in the chase view. Check that the bar at the bottom never hides

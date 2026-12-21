@@ -23,7 +23,7 @@ describe('drill instruction bar', () => {
       kind: 'brief',
       part: null,
       goal: STRINGS.drillGuide.goals['liftOff'],
-      text: `${STRINGS.drillGuide.aidOff.esc} Hold about 62 km/h, no faster. ${STRINGS.coach.drills.liftOff.steps}`,
+      text: `${STRINGS.drillGuide.aidOff.esc} For this drill, hold about 62 km/h, no faster. ${STRINGS.coach.drills.liftOff.steps}`,
     });
   });
 

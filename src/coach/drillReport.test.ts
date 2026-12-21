@@ -66,6 +66,28 @@ describe('drill run report', () => {
     expect(built.ok && built.report.score.total).toBe(0);
   });
 
+  it("words the checks for the drill's ABS setting (drill 1 with ABS on, drill 3 off)", () => {
+    // The tiny run never brakes, so the no-locked-wheel check scores 0 and gets its line.
+    const withCheck = (abs: boolean) => ({
+      scenario: {
+        ...tinyScenario,
+        start: { ...tinyScenario.start, aids: { ...tinyScenario.start.aids, abs } },
+        scoring: {
+          ...(tinyScenario.scoring as NonNullable<typeof tinyScenario.scoring>),
+          techniqueChecks: ['progressiveBraking' as const],
+        },
+      },
+      scoreOptions: {},
+    });
+    const keys = (abs: boolean) => {
+      const built = drillRunReport(withCheck(abs), timedOut());
+      return built.ok ? built.report.feedback.map((l) => l.key) : [];
+    };
+    expect(keys(true)).toContain('checksWithAbs.progressiveBraking');
+    expect(keys(true)).not.toContain('checks.progressiveBraking');
+    expect(keys(false)).toContain('checks.progressiveBraking');
+  });
+
   it('fails on a record that does not decode, of another scenario, or of free drive', () => {
     expect(drillRunReport(tiny, new ArrayBuffer(8)).ok).toBe(false);
     expect(drillRunReport(tiny, timedOut('other')).ok).toBe(false);

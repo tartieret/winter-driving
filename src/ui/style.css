@@ -259,6 +259,22 @@ body.scene-mode #app {
   opacity: 0.85;
 }
 
+/* The score line: one short item per part of the score (issue #163). */
+.drill-more .drill-score-title {
+  margin-top: 0.4rem;
+  font-weight: 600;
+}
+
+.drill-more .drill-score-lines {
+  margin: 0.1rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.drill-more .drill-score-lines li {
+  margin-top: 0.1rem;
+}
+
 .drill-more .drill-technique-title {
   margin-top: 0.4rem;
   font-weight: 600;

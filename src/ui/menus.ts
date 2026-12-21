@@ -181,8 +181,8 @@ export interface DrillInfo {
   goal: string;
   /** What to do and when. */
   steps: string;
-  /** What the score rewards. */
-  score: string;
+  /** What the score rewards: a heading, then one short line per part of the score. */
+  score: { title: string; lines: readonly string[] };
   /** The technique the drill teaches (the cited coaching brief). */
   technique: string;
 }
@@ -194,6 +194,15 @@ export interface DrillsScreen {
   starts: Map<string, HTMLButtonElement>;
   /** Shows an available drill's goal, steps, score line and technique (again when they change). */
   setInfo: (id: string, info: DrillInfo) => void;
+}
+
+/** The score line of the drill list: its heading, then one item per part of the score. */
+function scoreBlock(score: DrillInfo['score']): HTMLElement {
+  const block = el('div', 'drill-score');
+  const lines = el('ul', 'drill-score-lines');
+  lines.append(...score.lines.map((line) => el('li', undefined, line)));
+  block.append(el('p', 'drill-score-title', score.title), lines);
+  return block;
 }
 
 export function buildDrills(rows: readonly DrillRow[]): DrillsScreen {
@@ -214,17 +223,12 @@ export function buildDrills(rows: readonly DrillRow[]): DrillsScreen {
       const info = el('div', 'drill-info');
       body.append(info);
       infos.set(row.id, info);
-    }
-    if (row.available) {
       const start = button(STRINGS.freeDrive.start, 'menu-button drill-start');
       start.setAttribute('aria-label', STRINGS.drills.start(row.title));
       // Enabled by the app shell once the physics worker is ready.
       start.disabled = true;
       starts.set(row.id, start);
       item.append(start);
-    } else {
-      item.classList.add('coming-soon');
-      item.append(el('span', 'drill-soon', STRINGS.drills.comingSoon));
     }
     list.append(item);
   }
@@ -239,7 +243,7 @@ export function buildDrills(rows: readonly DrillRow[]): DrillsScreen {
     more.append(
       el('summary', undefined, STRINGS.drillGuide.moreTitle),
       el('p', 'drill-steps', info.steps),
-      el('p', 'drill-score', info.score),
+      scoreBlock(info.score),
       el('p', 'drill-technique-title', STRINGS.drillGuide.techniqueTitle),
       el('p', 'drill-technique', info.technique),
     );

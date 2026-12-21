@@ -120,7 +120,6 @@ export const STRINGS = {
     title: 'Drills',
     intro:
       'Short exercises on a training area. Each one sets the speed, surface and road; the car does the rest.',
-    comingSoon: 'Coming soon',
     /** The drills of the MVP (concept, drills 1 to 7), in order. */
     planned: {
       feelTheGrip: 'Feel the grip',
@@ -408,6 +407,14 @@ export const STRINGS = {
     } as Readonly<Record<string, string>>,
     /** The speed to keep up to the drill's action point. */
     keepSpeed: (speed: string): string => `Hold about ${speed}, no faster.`,
+    /**
+     * The same, in a drill whose speed is set high on purpose so the skid happens (drills 5 and 6):
+     * said as the drill's set-up, so it does not read as advice against "slow down before
+     * entering curves" (icbcLtds8 p. 123), which the drill's technique text keeps.
+     */
+    keepSpeedSetup: (speed: string): string => `For this drill, hold about ${speed}, no faster.`,
+    /** The drills whose speed to hold is the set-up of the skid (`keepSpeedSetup`). */
+    speedIsSetup: ['understeer', 'liftOff'] as readonly string[],
     /** An aid the drill switches off, said before the instructions. */
     aidOff: {
       abs: 'ABS is off in this drill.',
@@ -423,9 +430,18 @@ export const STRINGS = {
     or: 'or',
     /** The drill list: what the score rewards, from the drill's scoring (src/ui/drillGuide.ts). */
     score: {
-      title: 'Score out of 100.',
+      title: 'Score out of 100:',
       technique: (points: number, checks: string): string =>
         `Correct technique ${points}: ${checks}.`,
+      /**
+       * How a check is passed in a drill run with ABS on, after its name, by check id. Our
+       * paraphrase of icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down
+       * until you come to a complete stop." "Do not pump the brakes." With ABS on, that keeps
+       * the wheels from locking, which is what `progressiveBraking` measures (src/coach/score.ts).
+       */
+      withAbs: {
+        progressiveBraking: 'with ABS on: press hard and hold, do not pump',
+      } as Readonly<Record<string, string>>,
       /** A technique check that weighs more than the others. */
       weighted: (check: string, weight: number): string =>
         weight === 2 ? `${check} (counts twice)` : `${check} (counts ${weight} times)`,
@@ -496,7 +512,9 @@ export const STRINGS = {
     } satisfies Readonly<Record<ScoreComponentId, string>>,
     /** The technique checks under "Correct technique", by `TechniqueCheckId`. */
     checks: {
-      progressiveBraking: 'Progressive braking',
+      // What the check measures (the share of braking with no wheel locked, src/coach/score.ts),
+      // so it reads right with ABS on (drill 1: press hard and hold) and off (drill 3).
+      progressiveBraking: 'No wheel locked while braking',
       gentleThrottle: 'Gentle on the accelerator',
       pressAndHoldWithAbs: 'Press and hold with ABS',
       noAbsPumping: 'No pumping with ABS',
@@ -933,6 +951,19 @@ export const STRINGS = {
       // the front wheels "to prevent a skid in the opposite direction."
       straightenAsCarRecovers:
         'As the car straightens out, straighten the front wheels to prevent a skid in the opposite direction.',
+    },
+
+    /**
+     * The feedback of a check in place of `checks` when the run had ABS on (`feedbackLines`,
+     * `FeedbackOptions.abs`): `checks.progressiveBraking` teaches the technique without ABS,
+     * which is wrong in drill 1, where ABS is on (Product Rule 3).
+     */
+    checksWithAbs: {
+      // icbcLtds8 p. 116: "Press down hard on the brake pedal, and hold it down until you come to
+      // a complete stop." "Do not pump the brakes."
+      // icbcLtds8 p. 122: "Lack of traction causes the wheels ... to lock when braking."
+      progressiveBraking:
+        'On snow, lack of traction makes the wheels lock when braking. With ABS, press down hard on the brake pedal, and hold it down until you come to a complete stop. Do not pump the brakes.',
     },
 
     /** Post-run feedback per score component that lost marks (spec 8.4), `feedbackLines`. */
