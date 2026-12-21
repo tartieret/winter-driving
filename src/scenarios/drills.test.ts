@@ -137,6 +137,8 @@ describe('drill registry', () => {
       ]),
     ).toThrow(/part "b": .*start\.speed/);
     expect(withParts([{ id: 'a', start, stoppingDistanceReference: 0 }])).toThrow(/reference/);
+    // A part's stop line must be one of the scenario's markers (issue #167).
+    expect(withParts([{ id: 'a', start, stopLine: 'no-such-line' }])).toThrow(/stop line/);
   });
 
   it('lists drill 1: the same stop on the dry strip, then on the snow beside it', () => {

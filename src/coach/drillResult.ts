@@ -130,3 +130,57 @@ export function stoppingDistancesLine(result: DrillResult): string | null {
   }
   return STRINGS.drillRun.stoppingDistances(stops);
 }
+
+/** One stop of a drill of several parts, for the side-by-side comparison (issue #167). */
+export interface ComparedStop {
+  /** `DrillPart.id`. */
+  partId: string;
+  /** Stopping distance from where braking began to the stop, m (`ScoreBreakdown.stoppingDistance`). */
+  metres: number;
+  /** The distance the drill allows for the part, m, or null (`ScoreBreakdown.stoppingReference`). */
+  reference: number | null;
+  /** Speed where braking began, m/s, or null (`ScoreBreakdown.stoppingStartSpeed`). */
+  startSpeed: number | null;
+}
+
+/** The stops of a finished drill of several parts, side by side, and how they compare. */
+export interface StopComparison {
+  /** In the drill's part order. */
+  stops: ComparedStop[];
+  /** The last stop's distance over the first's (drill 1: packed snow over dry). */
+  ratio: number;
+  /**
+   * The same ratio with the last stop brought to the first stop's speed at braking, or null when
+   * a speed is missing: the last distance times (first speed / last speed) squared, over the first
+   * distance. Braking distance grows with the square of the speed at a steady deceleration, so this
+   * compares the surfaces rather than how fast the driver arrived (owner-review R60).
+   */
+  sameSpeedRatio: number | null;
+}
+
+/**
+ * The stops of a finished drill of several parts (drill 1: dry, then packed snow), with the ratio
+ * of the last to the first, or null when the drill has one part, was not finished, or a part has
+ * no stop. The distances are the score's: from where braking began to the stop.
+ */
+export function stopComparison(result: DrillResult): StopComparison | null {
+  if (!result.finished || result.parts.length < 2) return null;
+  const stops: ComparedStop[] = [];
+  for (const part of result.parts) {
+    const metres = part.report.score.stoppingDistance;
+    if (metres === null || !(metres > 0)) return null;
+    stops.push({
+      partId: part.partId,
+      metres,
+      reference: part.report.score.stoppingReference ?? null,
+      startSpeed: part.report.score.stoppingStartSpeed ?? null,
+    });
+  }
+  const first = stops[0] as ComparedStop;
+  const last = stops[stops.length - 1] as ComparedStop;
+  const sameSpeedRatio =
+    first.startSpeed !== null && last.startSpeed !== null && last.startSpeed > 0
+      ? (last.metres * (first.startSpeed / last.startSpeed) ** 2) / first.metres
+      : null;
+  return { stops, ratio: last.metres / first.metres, sameSpeedRatio };
+}

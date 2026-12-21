@@ -3040,6 +3040,222 @@ R40, R43 and R44
   `src/render/materials/car.ts`, `src/render/cameras.ts` (`DRIVER_EYE_HEIGHT`).
 - **To reverse:** revert the PR (the sedan's profiles come back with it).
 
+### R58. Drill instructions: a bar at the bottom, what to do and when, a cue at every action point, and the score explained before the drill
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #163 ·
+**PR:** #164
+
+- **Decided:** (answers the owner's feedback after trying the release: the drill text blocked part
+  of the view, and drill 1 did not say what to do, when to brake or how the score works; treated
+  as a bug in every drill)
+  - **Where:** the drill text is a bar at the bottom of the view, like subtitles, over the hood and
+    dashboard in the driver view and over the lower part of the car in the chase view; clear of
+    the road ahead and the HUD panels at the top, above the mouse steering mark.
+  - **What the bar shows as a drill part starts:** in a drill of several parts, which part it is
+    ("Part 1 of 2: dry road"); the drill's goal in one sentence (bold); then what to do and when:
+    the aid the drill switches off, if any ("Stability control is off in this drill."), the speed
+    to hold, read off the part's start speed in the unit of the settings ("Hold about 50 km/h, no
+    faster."; in drills 5 and 6, where the speed is set high on purpose so the skid happens, said
+    as the drill's set-up: "For this drill, hold about 72 km/h, no faster.", so it does not read
+    against "slow down before entering curves"), and the drill's steps ("At the stop line, press the brake hard and hold it down
+    until the car stops."). A later part shows its own brief again (before, it showed nothing).
+  - **At the action point:** a short cue in large type that says the action, under the part's
+    name: drill 1 "Brake now: press hard and hold." at both stop lines (drill 1 had no cue
+    before; its unused cue was "Allow extra space."); drill 2 "Brake now: press hard and hold. Do
+    not pump." (before: "Press hard and hold. Do not pump."); drill 3 "Brake now: firm, but not
+    hard enough to lock the wheels." at the painted line (drill 3 had no cue before); drill 7
+    "Change lanes now. As the car straightens, straighten the wheels." at the painted line
+    (before: only the second sentence). Drills 5 and 6 keep their cues. Drill 4 starts at rest,
+    so its action is at the start and its steps say it ("Accelerate gently and drive up past the
+    line at the top."); it has no cue line.
+  - **The drill list:** each drill shows its goal under its title, and "What to do, and how it is
+    scored" opens the steps, a score line and the drill's cited technique (the brief the bar
+    showed before, now too long for a subtitle). The score line is built from the drill's
+    scoring code (`src/ui/drillGuide.ts`): each component with its points, the technique checks
+    with the ones that count twice, the safe speed and where it applies, the reference stopping
+    distances, the mean of the parts, and the failed-run cap with the ways the drill's run can
+    fail, one short line each under "Score out of 100:". Drill 1: "Correct technique 30: no wheel
+    locked while braking (with ABS on: press hard and hold, do not pump)." / "Prevention (speed)
+    25: 50 km/h or less before the stop line." / "Reaction time, smoothness and overcorrection 40:
+    ..." / "Outcome 5: finish the drill, and stop within 12 m (dry road) and 33 m (packed snow),
+    measured from where you start braking." / "Each part is scored, and the drill score is their
+    mean." / "A failed run (off the road, a hit or out of time) scores 60 at most." A unit test
+    ties each drill's hand-written zone phrase ("before the stop line", "before the cones") to
+    where its scored zone ends in the scenario. The drill list's Back button stays at the bottom
+    of the screen while the list scrolls.
+  - **The no-locked-wheel check:** its label was "Progressive braking", which reads as "brake
+    gently" next to drill 1's "press hard and hold". It measures the share of braking with no
+    wheel locked (`src/coach/score.ts`), so its label is now "No wheel locked while braking", in
+    the drill list and on the post-run screen, and drill 1 (ABS on) adds how to pass it with ABS.
+    Its post-run feedback in a run with ABS on (drill 1) is now press and hold (ICBC p. 116, p.
+    122: "On snow, lack of traction makes the wheels lock when braking. With ABS, press down hard
+    on the brake pedal, and hold it down until you come to a complete stop. Do not pump the
+    brakes."); with ABS off (drill 3) it keeps "Press firmly, but not hard enough to lock the
+    wheels." Before, drill 1 would have got the no-ABS line.
+  - **Wording:** the steps and the changed cues are coaching text, so each cites ICBC Learn to
+    Drive Smart (p. 116, 117, 122, 123) or Manitoba Public Insurance in `src/ui/strings.ts` and
+    `src/coach/sources.ts`, and passes the technique checks of `src/coach/sources.test.ts` (no
+    pumping with ABS, no braking in a rear skid, no added steering in understeer). Where a step is
+    the drill's set-up rather than the official technique ("at the stop line", "at the first
+    cue, brake, for this drill only", "change lanes now"), `sources.ts` says so (`ownWording`).
+    The goals, the part names, "Hold about ... no faster" and the score line are drill
+    instructions and labels, not coaching (the score line's "with ABS on: press hard and hold, do
+    not pump" paraphrases ICBC p. 116, cited in `strings.ts`).
+- **Alternatives:** (1) keep the long cited brief in the bar, moved to the bottom (it covered
+  most of the lower view and took longer to read than drill 1's run-up, about 4 s); (2) a start
+  screen per drill that holds the car until the driver presses a key (a change to the run flow,
+  left as an open question); (3) the score line always visible in the drill list (seven drills
+  then fill more than a 1280x800 screen); (4) hand-written score lines (they would drift from the
+  scoring code).
+- **Why:** a first-time driver needs to know what the drill asks, when to act and what earns
+  points before the run, and a cue at the moment to act that says the action. The bar at the
+  bottom keeps the road ahead clear. Building the score line from the scoring code keeps it true
+  when a weight or a check changes.
+- **Open:** drill 1's run-up to the stop line is about 4 s, so the brief shows only that long
+  before the cue replaces it; drill 4's car rolls back down the hill until the driver accelerates.
+  A first-time driver may want a moment before the car moves (alternative 2). Answered by R59:
+  every drill now waits at its start for the start key.
+- **Where:** `src/ui/drillGuide.ts`, `src/ui/drillPrompts.ts`, `src/ui/menus.ts`,
+  `src/ui/strings.ts` (`drillGuide`, `coach.drills.*.steps` and cues, `postRun.checks`,
+  `coach.checksWithAbs`), `src/coach/feedback.ts`, `src/coach/drillReport.ts`,
+  `src/coach/sources.ts`,
+  `src/scenarios/drill1FeelTheGrip.ts` and `src/scenarios/absOffDrill.ts` (cue markers),
+  `src/ui/style.css`.
+
+### R59. Navigation between drills: a ready hold at every drill start, Retry and Next drill after a run, and the pause menu
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #165 ·
+**PR:** #166
+
+- **Decided:** (answers the owner's feedback: "When we are done with one skill, we should easily
+  have an option to retry or go to next skill", and the open point of R58: drills started moving
+  at once, so there was no time to read the brief)
+  - **The map before:** home leads to free drive (road choice, Start), the drill list (Start per
+    drill), settings (and controls) and about. A drill's Start put the car on the road and the
+    clock ran at once (drill 1 and 2 at 50 km/h, drill 4 rolling back on the hill). A drill of
+    two parts held 1.5 s with a notice, then started the next part at once. At the run's end the
+    post-run screen offered Retry (R), Replay (P) and Drill list (Esc); the replay went back to
+    it (Esc). Esc on the road opened the pause menu: Resume, Restart, Settings, Back to the menu.
+    R restarted at any time on the road. No gamepad button worked outside driving.
+  - **Ready hold:** every drill start, Retry, R and each later part of a drill (drill 1's packed
+    snow stop) now waits at the start: the car shows at its start pose, the clock is stopped, the
+    bar shows the brief and "Press Space (or A on a gamepad) to start." in yellow. The camera can
+    be changed (C) and the pause menu opened (Esc) meanwhile; Resume returns to the hold. The hold
+    only delays the worker's `start` message: the worker has already loaded or reset the run and
+    waits for it (src/worker/protocol.ts), so the run, its clock and its replay begin with the run
+    exactly as before, and nothing acts on the car (Product Rules 1 and 2). A worker test checks
+    that a run started after a 7 s wait records the same replay, byte for byte, as one started at
+    once. A key held during the hold (the brake) acts from the first step. Free drive has no hold:
+    it starts at rest, and its resets keep their timed restart (R32).
+  - **Post-run screen:** Retry, Next drill (with the next drill's name: "Next drill: Braking
+    without ABS"), Replay, Drill list, in that order. One of them is the primary action,
+    highlighted (filled blue with a white ring, the others outlined) and focused, so Enter presses
+    it: after a failed run, Retry (the lesson is not learnt yet); after a completed run, Next
+    drill; after the last drill (drill 7), Drill list, where the end-of-session message shows.
+    The list does not wrap back to drill 1. Keys: Enter the highlighted button, R retry, N next
+    drill, P replay, Esc drill list, listed under the buttons with the gamepad's.
+  - **Pause menu:** Resume, Retry (Restart in free drive), Drill list (drills only), Settings,
+    Home (was "Back to the menu"); R retries from the pause menu too, and a line lists the keys.
+    Leaving for the drill list (from the pause menu or the post-run screen) focuses the drill just
+    driven.
+  - **On the road:** the camera hint now says "R: restart" too ("Chase camera. C: change camera.
+    R: restart. Esc: pause."). R, C, Esc and Space were already reserved from the key bindings, so
+    no driving key clashes; N and P act only on the post-run screen.
+  - **Gamepad:** the app read no gamepad button for menus before. Now (standard mapping only, as
+    for driving): A presses the focused button or starts a run in its hold, B goes back as Esc
+    does, X retries as R does, Start pauses and resumes, the D-pad up and down moves the focus
+    through a menu. The triggers and the stick stay the driving controls; no command uses them.
+- **Alternatives:** (1) a countdown ("3, 2, 1") instead of a key (the driver may need longer to
+  read, and a countdown starts whether they are ready or not); (2) a start screen per drill before
+  the road (one more screen; the hold shows the road the brief talks about); (3) Next drill always
+  primary (after a failed run the driver would skip the drill they have not learnt); (4) wrapping
+  from drill 7 to drill 1 (the end-of-session message, with the official links, is where a session
+  of drills should end); (5) the hold in free drive too (it starts at rest, so there is nothing to
+  wait for).
+- **Why:** a first-time driver needs time to read what the drill asks before the car moves, and
+  the drill 4 car should not roll back before the driver is ready. After a run the obvious next
+  step should be one key away: try again when it went wrong, move on when it went right.
+- **Where:** `src/app/session.ts` (`startHeld`, `holdForStart`), `src/app/app.ts` (keys, gamepad,
+  post-run and pause navigation), `src/app/drills.ts` (`nextDrill`), `src/ui/postRun.ts`
+  (`postRunPrimary`, `setNavigation`), `src/ui/menus.ts` (`buildPause`), `src/ui/drillPrompts.ts`
+  (the start line), `src/input/padButtons.ts`, `src/ui/strings.ts` (`postRun`, `pause`,
+  `drillRun.pressToStart`, `drive.camera`), `src/ui/style.css`.
+- **To reverse:** the hold is `holdForStart` in `src/app/session.ts` (calling `goWarm('start')`
+  there instead restores the instant start); the primary action is `postRunPrimary`.
+
+### R60. Loading screen, and drill 1's two stops compared on the results screen and marked on the road
+
+**Status:** Confirmed by delegation, pending owner review · **Date:** 2026-12-21 · **Issue:** #167 ·
+**PR:** #168
+
+- **Decided:** (answers the owner's feedback: "when i load the page, it still show 'page in
+  construction' before switching to the new UI", and "it would be great to have a way to see at
+  which distance we stopped on normal road vs snow")
+  - **Loading screen:** the page's own HTML now shows the home screen's title and a "Loading..."
+    line with an animated bar, on a dark backdrop close to the 3D view under the menus, in the
+    same place and fonts as the home screen, until the app takes over (no "Under construction",
+    no white page, the title does not move). Without JavaScript, the page says: "Winter Driving
+    needs JavaScript and WebGL. Turn JavaScript on in your browser, or open the page in a current
+    version of Chrome, Edge, Firefox or Safari." These two texts live in `index.html`, the only
+    texts outside `src/ui/strings.ts`, because they must show before any script runs.
+  - **Results screen of drill 1:** under the score, a panel "Stopping distance, from where you
+    started braking" with one bar per part (dry road, packed snow) drawn to one scale from 0, the
+    distance in large type at the end of each row, a white tick on each bar at the distance the
+    drill allows (12 m and 33 m, R38), the line "On packed snow the car needed 2.4 times the
+    distance it needed on the dry road." (one decimal; "about the same distance" when it rounds to
+    1.0), and a note naming the ticks. The distances are the ones the drill already scores and
+    the Stops table shows: from where braking began to the stop. It shows for any drill of
+    several parts that each have a stop; today only drill 1.
+  - **Speed at braking, and a fair headline (review of PR #168):** each row names the speed where
+    braking began, in the driver's unit ("Dry road, from 44 km/h"). The car coasts down more on
+    snow before the line, so a driver who brakes at the same place often brakes slower on snow,
+    and the raw ratio then undersells the surface. When the two speeds differ by more than 2 km/h,
+    the headline brings the snow stop to the dry stop's speed (the snow distance times the square
+    of the dry speed over the snow speed, as braking distance grows with the square of speed at a
+    steady deceleration) and says so plainly: "You braked at 44 km/h on the dry road and 39 km/h
+    on packed snow. At the same speed, the car would need about 2.2 times the distance on packed
+    snow (braking distance grows with the square of speed)." Within 2 km/h it keeps the raw
+    ratio. The bars and the numbers stay the measured distances. Chosen over the raw ratio with a
+    caveat because a caveat leaves the driver to do the sum, and the drill's lesson is the
+    surface, not the approach speed.
+  - **Two numbers for one stop:** a line under the panel says "These distances count from where
+    you started braking. The sign on the road counted from the stop line, so its number can
+    differ."
+  - **Load failure:** if a part of the app fails to download or start (offline, or a stale cache
+    after an update), the loading line becomes "Winter Driving could not load. Check your
+    connection, then reload the page." and the bar goes. That text lives in `src/main.ts`, since
+    it must show when the other chunks cannot load.
+  - **Mark on the road:** during the packed snow part, an amber line across the snow lane and a
+    small sign on a post between the two lanes, "Your dry stop" and "9 m past the line" (or "before
+    the line"), at the same distance past the snow lane's stop line as the car's nose came to rest
+    past the dry lane's line. It shows from the snow part's ready hold on, only after the dry part
+    ran, and goes with a restart. It is measured from the stop line, not from where braking began,
+    so it says "past the line" rather than repeating the stopping distance: a driver who braked
+    late or early on the dry part sees where the car actually ended up. The nose, not the centre of
+    the car, so the line meets what the driver sees. In the replay, each lane shows the other
+    part's stop ("Your dry stop" on the snow lane, "Your packed snow stop" on the dry lane), so
+    the top-down view shows both stops at once.
+  - **Render only (Product Rule 1):** the marks are drawn in the scene only: no collider, the
+    worker never hears of them, nothing reads them back. A drill part now names its stop line
+    (`DrillPart.stopLine`, optional, checked against the scenario's markers); nothing in the run
+    uses it.
+- **Alternatives:** (1) a sign labelled with the stopping distance ("Your dry stop: 12 m") at the
+  stop line plus that distance (wrong place when the driver did not brake at the line); (2) the
+  mark at the car's centre (it sits under the car when the stops match); (3) a sign at the snow
+  lane's left edge (out of the chase view at the moment it matters, and behind the mirror from the
+  driver's seat); (4) a separate comparison screen (one more step before Retry or Next drill).
+- **Why:** the drill's lesson is the difference between the two stops; the bars make it a
+  glance, and the mark lets the driver see it happen on the snow lane. The loading screen removes
+  a placeholder that looked like an unfinished site.
+- **Where:** `index.html`, `src/main.ts`, `src/ui/style.css` (`.boot-screen`,
+  `.post-run-compare`), `src/coach/drillResult.ts` (`stopComparison`), `src/coach/stopMarks.ts`,
+  `src/render/stopMarks.ts`, `src/app/session.ts` (stop marks), `src/ui/postRun.ts`
+  (`comparisonView`), `src/scenarios/drills.ts` (`DrillPart.stopLine`),
+  `src/scenarios/drill1FeelTheGrip.ts`, `src/ui/strings.ts` (`postRun.compare`,
+  `drillRun.stopMark`).
+- **To reverse:** remove `stopLine` from drill 1's parts (no marks); `comparisonView` returning
+  null hides the panel; the loading screen is the `[data-boot-screen]` block of `index.html`.
+
 ## Blocked
 
 ### B1. Hosting for the public site

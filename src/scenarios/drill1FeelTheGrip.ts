@@ -35,6 +35,9 @@ export const FEEL_THE_GRIP_REFERENCE_STOP = {
   snow: 33,
 } as const;
 
+/** Ids of the stop lines where the driver brakes: the dry part's, then the snow part's. */
+export const FEEL_THE_GRIP_STOP_MARKERS: readonly string[] = ['pad-brake-dry', 'pad-brake-snow'];
+
 /** Time limit of each part, s: the run-up (about 4.3 s), the stop and the wait, with room. */
 const TIME_LIMIT = 30;
 
@@ -44,10 +47,16 @@ export function feelTheGripScenario(): Scenario {
   const start = TRAINING_STARTS.drill1Dry;
   const line = scenario.markers.find((m) => m.id === 'pad-brake-dry');
   if (line === undefined) throw new Error('the training area has no drill 1 stop line');
+  // The drill's cue (STRINGS.coach.drills.feelTheGrip.cue, "Brake now") at both stop lines: the
+  // dry part's and, beside it, the snow part's (issue #163).
+  const markers = scenario.markers.map((m) =>
+    FEEL_THE_GRIP_STOP_MARKERS.includes(m.id) ? { ...m, prompt: 'feelTheGrip' } : m,
+  );
   return {
     ...scenario,
     id: FEEL_THE_GRIP_ID,
     kind: 'drill',
+    markers,
     run: {
       timeLimit: TIME_LIMIT,
       endConditions: [
@@ -79,11 +88,13 @@ export const FEEL_THE_GRIP: DrillSource = {
       id: 'dry',
       start: TRAINING_STARTS.drill1Dry,
       stoppingDistanceReference: FEEL_THE_GRIP_REFERENCE_STOP.dry,
+      stopLine: 'pad-brake-dry',
     },
     {
       id: 'snow',
       start: TRAINING_STARTS.drill1Snow,
       stoppingDistanceReference: FEEL_THE_GRIP_REFERENCE_STOP.snow,
+      stopLine: 'pad-brake-snow',
     },
   ],
   scoreOptions: {

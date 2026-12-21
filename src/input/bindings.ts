@@ -65,7 +65,8 @@ export const KEY_SLOTS_PER_ACTION = 2;
 export const MAX_KEYS_PER_ACTION = 8;
 
 /**
- * Keys that cannot drive: the app's own keys (R restart, C camera, Esc pause; `src/app/app.ts`),
+ * Keys that cannot drive: the app's own keys (R restart, C camera, Esc pause, Space starts a drill
+ * waiting at its start; `src/app/app.ts`),
  * the keys that work the menus (Tab moves the focus, Enter and Space press the focused button or
  * toggle a checkbox: bound, they would be taken from the menus), and the modifiers the keyboard
  * adapter leaves to the browser (a key held with Ctrl, Alt or Meta never drives, so those keys

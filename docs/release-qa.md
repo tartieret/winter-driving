@@ -16,6 +16,55 @@ the checks under `Unreleased`, then rename that heading to the release version.
 
 ## Unreleased
 
+- **Loading screen, and drill 1's stops side by side and on the road (issue #167, R60, PR
+  #168).** On a slow connection (browser developer tools, "Slow 4G" and CPU slowed 4x), in
+  Chrome, Firefox and Safari: open the site and check that the first thing shown is the dark
+  screen with "Winter Driving" and "Loading...", never "Under construction" or a white page, and
+  that the title does not move when the home screen (or, on a first visit, the disclaimer) takes
+  over. With JavaScript turned off, check the message that the app needs JavaScript and WebGL.
+  In the developer tools, block the request URL pattern `*assets/app-*` and reload: check that
+  the loading line turns into "Winter Driving could not load..." rather than "Loading..." forever.
+  Then drive drill 1 with the keyboard, once in the chase view and once in the driver view: during
+  the packed snow part, check that the amber line and the "Your dry stop" sign are readable on the
+  approach and do not hide the stop line or the cones, and that you can tell whether the snow stop
+  ran past the mark (in the chase view at rest, a long overshoot leaves the mark behind the camera;
+  the replay's top-down view shows both). On the results screen, check the two bars with the speed at
+  braking under each name (in km/h, then in mph after switching the unit in Settings), the "times
+  the distance" line (worded "At the same speed" when the two speeds differ by more than 2 km/h),
+  the note that the sign counted from the stop line, and the white ticks (12 m and 33 m) at 1280x800 and 1920x1080, with the
+  Retry and Next drill buttons still in view. Why: the tests check that each piece is there; only
+  a person can judge whether the comparison reads at a glance and whether the sign is legible at
+  speed on a real screen.
+
+- **Navigation between drills and the ready hold (issue #165, R59, PR #166).** With the keyboard only, then
+  with an Xbox or PlayStation gamepad only (no keyboard), on a laptop at 1280x800: start drill 1
+  from the drill list and check that the car waits at its start with the brief and "Press Space
+  (or A on a gamepad) to start." in the bar, the speed on the HUD not changing, for as long as you
+  wait; change the camera (C) and open and close the pause menu during the wait; then start it.
+  Check that drill 1's packed snow part waits again, and that drill 4's car does not roll back
+  before you start. Finish a drill well and one badly: after the good run "Next drill" is
+  highlighted and Enter (or A) starts the next drill, waiting at its start; after the bad run
+  "Retry" is highlighted; after drill 7, "Drill list". Try R, N, P and Esc on the results screen,
+  and Resume, Retry, Drill list and Home in the pause menu (R retries there too). With the gamepad:
+  A presses the highlighted button, the D-pad moves between buttons, B goes back, X retries, Start
+  pauses and resumes. Check that holding the brake through the wait brakes from the first moment,
+  and that a gamepad button never moves the car. Why: the end-to-end tests drive the keyboard
+  only; whether the wait feels natural, whether the highlighted action is the one a driver wants,
+  and how a real gamepad behaves need a person and a pad.
+
+- **Drill instructions at the bottom, what to do and when, and the score explained (issue #163,
+  R58, PR #164).** With someone who has never used the simulator, on a laptop at 1280x800 and on a
+  1920x1080 screen: open the drill list and ask them, without help, what drill 1 asks, when to
+  brake and what earns points (open "What to do, and how it is scored"). Then run drills 1, 2, 3,
+  6 and 7 in the driver view and in the chase view. Check that the bar at the bottom never hides
+  the road ahead, the stop line or the cones, and does not cover the HUD or the mouse steering
+  mark (Settings, Controls, Steer with the mouse); that the brief can be read before the cue
+  replaces it (drill 1 gives about 4 s); that each cue appears at the line where the action is
+  due and says the action plainly; and that drill 1 says "Part 2 of 2: packed snow" on the second
+  stop. Ask them afterwards whether they knew what to do and when, and whether the score
+  breakdown matched what the list told them. Why: the tests check the text, the cue markers and
+  the bar's position, not whether a first-time driver understands them in time.
+
 - **The car looks like a compact hatchback after the second-generation Toyota Matrix (issue #158,
   R57, PR #159).** On a real GPU, at medium and high, in the free drive: look at the car with the
   chase camera in the sun, and turn the camera round it in a replay (or open

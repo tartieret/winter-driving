@@ -266,7 +266,9 @@ are calibration values; changes are recorded in `docs/owner-review.md`.
 - ABS, TCS and ESC lights when they act.
 - Top-down inset showing heading against direction of travel.
 - Steering wheel angle and pedal positions.
-- Drill prompts ("ease off", "look and steer where you want to go"), off in free drive.
+- Drill prompts, off in free drive: a bar at the bottom of the view with the drill's goal and what
+  to do and when as each part starts, then a short cue at each action point ("Brake now: press hard
+  and hold.", "ease off", "look and steer where you want to go"); owner-review R58.
 
 ### 8.2 Events
 

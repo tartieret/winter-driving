@@ -239,6 +239,24 @@ describe('feedback lines', () => {
     expect(front).toMatch(/braking hard while steering/i);
   });
 
+  it('words the no-locked-wheel check as press and hold with ABS on (drill 1), not as threshold braking', () => {
+    const lost = breakdown({}, { progressiveBraking: 0 });
+    // ABS on (drill 1): press hard and hold, never "not hard enough to lock".
+    const withAbs = feedbackLines([], lost, { abs: true });
+    expect(keys(withAbs)).toEqual(['checksWithAbs.progressiveBraking']);
+    expect(withAbs[0]?.text).toMatch(/press down hard on the brake pedal, and hold it down/i);
+    expect(withAbs[0]?.text).not.toMatch(/not hard enough|progressively/i);
+    // ABS off (drill 3) and the default: the technique without ABS.
+    for (const lines of [feedbackLines([], lost, { abs: false }), feedbackLines([], lost)]) {
+      expect(keys(lines)).toEqual(['checks.progressiveBraking']);
+      expect(lines[0]?.text).toMatch(/not hard enough to lock the wheels/);
+    }
+    // A check with no ABS wording keeps its own with ABS on.
+    expect(keys(feedbackLines([], breakdown({}, { gentleThrottle: 0 }), { abs: true }))).toEqual([
+      'checks.gentleThrottle',
+    ]);
+  });
+
   it('gives the ABS stop drill (2) a front-skid line that does not blame braking and steering', () => {
     const lines = feedbackLines(
       [onset(0, 'front'), recovery(0)],

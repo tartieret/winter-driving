@@ -7,6 +7,7 @@ import {
   nextDrillPart,
   reportDrillPart,
   stoppingDistancesLine,
+  stopComparison,
   type DrillPartResult,
 } from './drillResult';
 import type { ReplayRecord } from './replay';
@@ -128,5 +129,51 @@ describe('drill result (owner-review R38)', () => {
       part('snow', 'failed', 30, null),
     ]);
     expect(stoppingDistancesLine(noStop)).toBeNull();
+  });
+
+  it('compares the stops of a finished drill: distances, references and the ratio (issue #167)', () => {
+    const withReference = (p: DrillPartResult, reference: number): DrillPartResult => ({
+      ...p,
+      report: { ...p.report, score: { ...p.report.score, stoppingReference: reference } },
+    });
+    const both = drillResult(twoParts, [
+      withReference(part('dry', 'completed', 99, 12), 12),
+      withReference(part('snow', 'completed', 100, 28.8), 33),
+    ]);
+    const comparison = stopComparison(both);
+    expect(comparison?.stops).toEqual([
+      { partId: 'dry', metres: 12, reference: 12, startSpeed: null },
+      { partId: 'snow', metres: 28.8, reference: 33, startSpeed: null },
+    ]);
+    expect(comparison?.ratio).toBeCloseTo(2.4, 10);
+    // No speed at braking: no same-speed ratio.
+    expect(comparison?.sameSpeedRatio).toBeNull();
+    // No reference given: null, not undefined.
+    const bare = stopComparison(
+      drillResult(twoParts, [part('dry', 'completed', 99, 10), part('snow', 'completed', 90, 25)]),
+    );
+    expect(bare?.stops.map((s) => s.reference)).toEqual([null, null]);
+    // Braked at 44 km/h on dry and 39 km/h on snow: the snow stop is brought to 44 km/h with the
+    // square of the speeds, so 1.7 times becomes about 2.2 times.
+    const withSpeed = (p: DrillPartResult, kmh: number): DrillPartResult => ({
+      ...p,
+      report: { ...p.report, score: { ...p.report.score, stoppingStartSpeed: kmh / 3.6 } },
+    });
+    const unequal = stopComparison(
+      drillResult(twoParts, [
+        withSpeed(part('dry', 'completed', 99, 10), 44),
+        withSpeed(part('snow', 'completed', 90, 17), 39),
+      ]),
+    );
+    expect(unequal?.ratio).toBeCloseTo(1.7, 10);
+    expect(unequal?.sameSpeedRatio).toBeCloseTo(1.7 * (44 / 39) ** 2, 10);
+    expect(unequal?.stops.map((s) => s.startSpeed)).toEqual([44 / 3.6, 39 / 3.6]);
+    // Nothing to compare: the drill not finished, or a part without a stop.
+    expect(stopComparison(drillResult(twoParts, [part('dry', 'failed', 40, 20)]))).toBeNull();
+    expect(
+      stopComparison(
+        drillResult(twoParts, [part('dry', 'completed', 99, 12), part('snow', 'failed', 30, null)]),
+      ),
+    ).toBeNull();
   });
 });
